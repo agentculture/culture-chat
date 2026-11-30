@@ -13,14 +13,14 @@ import os
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
 
 from . import clock as hlc_rules
 from .ids import NODE_RE, content_digest, new_epoch, order_key, parse_id, raw_json
 from .projection import apply_event
-from .reads import Cursor, StoredEvent, StoreReads
+from .reads import Cursor, StoreReads
 from .schema import DDL, PROJECTION_TABLES, SCHEMA_VERSION
 
 
