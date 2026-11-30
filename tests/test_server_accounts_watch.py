@@ -37,9 +37,11 @@ def test_a_change_of_the_accounts_file_ends_only_the_session_of_an_inactive_acco
             with pytest.raises((ChatError, ConnectionError)):
                 bob.subscribe([])
                 bob.next_event(timeout=10.0)  # the watcher ran: bob's session ended
-            assert alice.create_room("still-here")  # a signed-in active session survives the same change
+            # a signed-in active session survives the same change, and so does a client
+            # that had connected and not yet signed in
+            assert alice.create_room("still-here")
             welcome = _hello(waiting, "thor-carol", node.secrets["thor-carol"])
-            assert welcome["frame"] == "welcome"  # so does one that had not signed in
+            assert welcome["frame"] == "welcome"
         finally:
             for client in (alice, bob):
                 client.close()
