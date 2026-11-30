@@ -8,6 +8,7 @@ the node's :meth:`~culture_chat.server.node.Node.commit` stores and delivers it.
 from __future__ import annotations
 
 import asyncio
+import sys
 from typing import TYPE_CHECKING, Any
 
 from culture_chat.protocol.contract import ROOMLESS_TYPES, problems
@@ -37,6 +38,12 @@ class Session:
         self.sub: delivery.Subscription | None = None
         self.live = False
         self.pending: list[StoredEvent] = []
+        #: Why the node itself ends this session; ``close`` logs it, one line, to stderr.
+        self.why = ""
+
+    def end(self, why: str) -> None:
+        """Record why the node ends the session (the first reason stands)."""
+        self.why = self.why or why
 
     # -- frames -------------------------------------------------------------
 
@@ -59,6 +66,7 @@ class Session:
             line = await self.reader.readline()
         except ValueError:  # the line ran past the reader's limit (1 MiB)
             self.error("too_large", "a frame is longer than 1 MiB")
+            self.end("protocol error: too_large (a frame is longer than 1 MiB)")
             raise Closed from None
         if not line:
             raise Closed
@@ -67,6 +75,7 @@ class Session:
         except FrameError as err:
             self.error(err.code, err.detail)
             if err.code == "too_large":
+                self.end(f"protocol error: {err.code}")
                 raise Closed from None
             return {}
 
@@ -84,10 +93,20 @@ class Session:
                 await self.writer.drain()
         except (Closed, ConnectionError, asyncio.IncompleteReadError):
             pass
+        except Exception as err:
+            self.end(f"crash in the handler: {type(err).__name__}")
+            raise
         finally:
             await self.close()
 
     async def close(self) -> None:
+        if self.why:
+            who = self.agent or "a client that did not sign in"
+            print(
+                f"culture-chat: session of {who} closed by the node: {self.why}",
+                file=sys.stderr,
+                flush=True,
+            )
         self.server.left(self)
         if not self.writer.is_closing():
             try:
@@ -101,17 +120,21 @@ class Session:
             hello = await asyncio.wait_for(self.read(), HELLO_TIMEOUT)
         except TimeoutError:
             self.error("unauthenticated", "no hello within 5 seconds")
+            self.end("no hello within 5 seconds")
             return False
         if hello.get("frame") == "hello" and hello.get("protocol") != 1:
             self.error("unsupported_version", "this node speaks protocol 1")
+            self.end("protocol error: unsupported_version")
             return False
         wrong = problems("client.json#/$defs/hello", hello)
         if wrong:
             self.error("invalid", "the first frame must be a valid hello: " + wrong[0])
+            self.end("protocol error: the first frame was not a valid hello")
             return False
         agent = hello["as"]["id"]
         if agent.split("-", 1)[0] != self.node.name:
             self.error("unauthenticated", f"this node speaks only for agents of {self.node.name}")
+            self.end(f"unauthenticated: {agent} is not an agent of {self.node.name}")
             return False
         loop = asyncio.get_running_loop()
         state = await loop.run_in_executor(
@@ -119,9 +142,11 @@ class Session:
         )
         if state is None:
             self.error("unauthenticated", "unknown agent or wrong credential")
+            self.end(f"unauthenticated: unknown agent or wrong credential for {agent}")
             return False
         if state != "active":
             self.error("suspended", f"the account is {state}")
+            self.end(f"suspended: the account of {agent} is {state}")
             return False
         self.agent, self.participant = agent, {"kind": "agent", "id": agent}
         self.write(
@@ -139,6 +164,7 @@ class Session:
         """Answer one frame; ``False`` ends the session."""
         if self.server.accounts.state(self.agent) != "active":
             self.error("suspended", "the account is no longer active")
+            self.end("suspended: the account is no longer active")
             return False
         kind = frame.get("frame")
         if kind == "ping":

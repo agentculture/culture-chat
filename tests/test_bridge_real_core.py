@@ -10,7 +10,6 @@ and OpenCode report ``answer`` unsupported.
 from __future__ import annotations
 
 import json
-import subprocess
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 
@@ -123,8 +122,13 @@ def test_real_core_owner_answers_through_chat_and_others_do_not():
             assert "mentions" not in result["data"]
             with pytest.raises(TimeoutError):  # bob was named and told what to do: no mention
                 bob.wait_for(lambda f: f["event"]["id"] == result["id"], timeout=1.0)
-        found = trace.find_posts(rig["alice"].history(rig["room"]), trace.trace_id_of(run_id))
+        shown = rig["client"].run(run_id)["trace"]["traceparent"]
+        _, trace_id, root, _ = shown.split("-")
+        found = trace.find_posts(rig["alice"].history(rig["room"]), trace_id)
         assert {e["id"] for e in found} >= {question["id"], result["id"]}
+        for event in found:  # a child of the run's root span, never the root itself
+            version, got_id, span, _ = event["trace"]["traceparent"].split("-")
+            assert (version, got_id) == ("00", trace_id) and span != root
 
 
 def test_real_core_with_the_bridge_stopped_agents_runs_answer_still_answers():
@@ -163,13 +167,3 @@ def test_real_core_with_the_switch_off_the_owner_is_not_passed_on_and_agents_ans
         _ended(rig, bridge, run_id)
         answers = [e for e in _events(rig, run_id) if e["kind"] == "run.answer"]
         assert [a["data"]["answer"] for a in answers] == ["blue"]
-
-
-def test_real_core_trace_id_is_the_one_the_cores_exporter_derives():
-    root = checkout()
-    run_id = "thor-worker.run.01JDQ5V7M2K8X9Y0Z1A2B3C4D5"
-    otlp = root / "core" / "dist" / "src" / "trace" / "otlp.js"
-    script = f"import('{otlp.as_uri()}').then(m => console.log(m.traceIdOf('{run_id}')))"
-    done = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
-    assert done.returncode == 0, done.stderr
-    assert done.stdout.strip() == trace.trace_id_of(run_id)

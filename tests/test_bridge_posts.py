@@ -7,14 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from culture_chat.bridge import trace
 from culture_chat.bridge.submit import SubmitError, new_record
 from culture_chat.client import ChatError
 from culture_chat.protocol.contract import problems
 from tests.bridge_support import BOB, rig, steps
 from tests.server_support import connect
 
-OTHER_RUN = "thor-worker.run.01JDQ5V7M2K8X9Y0Z1A2B3C4D5"
 BRIDGE_PACKAGE = Path(__file__).resolve().parent.parent / "culture_chat" / "bridge"
 
 
@@ -107,21 +105,6 @@ def test_a_run_on_another_member_is_not_served():
         assert not any(remote in req[1] for req in r.core.requests)  # never asked the core
         assert r.store.record(remote)["skip"] == "other_member"
         assert r.store.audit_lines()[-1]["what"] == "run_not_served"
-
-
-def test_a_message_posted_by_the_bridge_can_be_found_from_the_runs_trace():
-    with rig() as r:
-        bridge = r.bridge()
-        run_id = r.submit()
-        r.core.ask(run_id, "Which?")
-        r.core.state(run_id, "failed", "the harness stopped")
-        steps(bridge)
-        found = trace.find_posts(r.history(), trace.trace_id_of(run_id))
-        assert [e["data"]["run"]["kind"] for e in found] == ["question", "result"]
-        assert all(e["data"]["run"]["run_id"] == run_id for e in found)
-        assert trace.find_posts(r.history(), trace.trace_id_of(OTHER_RUN)) == []
-        spans = {e["trace"]["traceparent"].split("-")[2] for e in found}
-        assert len(spans) == 2  # one span per run event
 
 
 def test_with_the_bridge_stopped_no_presence_shows_run_state():

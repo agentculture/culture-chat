@@ -96,6 +96,7 @@ class Server:
         loop = asyncio.get_running_loop()
         for session in await loop.run_in_executor(None, self._inactive):
             session.error("suspended", "the account is no longer active")
+            session.end("suspended: the account is no longer active")
             session.writer.close()
 
     async def watch_accounts(self, every: float = 0.5) -> None:
@@ -118,6 +119,7 @@ class Server:
             self._offline(who)
         self.stopping = True
         for session in list(self.sessions):
+            session.end("the node is shutting down")
             session.writer.close()
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:

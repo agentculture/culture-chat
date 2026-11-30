@@ -62,6 +62,10 @@
       "description": "The caller reference the submit carried (4.0), exactly as sent. Absent when the submit carried none. Opaque to the core, which never acts on it.",
       "$ref": "common.json#/$defs/caller_ref"
     },
+    "trace": {
+      "description": "The run's W3C trace context (4.0, deviation d3). A 4.0 core puts it on every run it serves (runs.show, runs.list, the submit response); it is computed on each read and absent only from what the core stores on disk (README: trace context).",
+      "$ref": "common.json#/$defs/trace_context"
+    },
     "idempotency_key": {
       "oneOf": [
         {

@@ -28,6 +28,19 @@ class Node:
     proc: subprocess.Popen
     ready: dict
     secrets: dict[str, str] = field(default_factory=dict)
+    err: Path | None = None  # the node's stderr, kept in a file so a failure can show it
+
+    def stderr_text(self) -> str:
+        try:
+            return self.err.read_text("utf-8", errors="replace") if self.err else ""
+        except OSError:
+            return ""
+
+    def diagnostics(self) -> str:
+        """The node's exit status (or that it is still running) and its stderr."""
+        status = self.proc.poll()
+        state = "still running" if status is None else f"exited with status {status}"
+        return f"node {self.name} {state}; its stderr:\n{self.stderr_text() or '(nothing)'}"
 
     def env(self, agent: str) -> dict[str, str]:
         """The environment a CLI client of this node runs with, signed in as ``agent``."""
@@ -53,12 +66,20 @@ def _read_line(proc: subprocess.Popen, timeout: float) -> str:
             raise TimeoutError("the node printed no readiness line")
         chunk = os.read(proc.stdout.fileno(), 4096)
         if not chunk:
-            raise RuntimeError(f"the node exited: {proc.wait()} {proc.stderr.read().decode()}")
+            raise RuntimeError(f"the node exited with status {proc.wait()}")
         buf += chunk
     return buf.split(b"\n", 1)[0].decode()
 
 
-def start_node(name: str, socket: Path, state: Path) -> subprocess.Popen:
+def start_node(name: str, socket: Path, state: Path, err: Path | None = None) -> subprocess.Popen:
+    """The node process; its stderr goes to the file ``err``, else to a pipe the caller reads."""
+    if err is None:
+        return _popen(name, socket, state, subprocess.PIPE)
+    with open(err, "ab") as stderr:
+        return _popen(name, socket, state, stderr)
+
+
+def _popen(name: str, socket: Path, state: Path, stderr) -> subprocess.Popen:
     return subprocess.Popen(
         [
             sys.executable,
@@ -75,7 +96,7 @@ def start_node(name: str, socket: Path, state: Path) -> subprocess.Popen:
             "--json",
         ],
         stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stderr=stderr,
     )
 
 
@@ -113,14 +134,24 @@ def running_node(
         secrets = {agent: accounts.add(agent) for agent in agents}
         for agent in bridges:
             accounts.set_bridge(agent, True)
-        proc = start_node(name, socket, state)
+        err = base / "node.err"
+        proc = start_node(name, socket, state, err)
         try:
-            ready = json.loads(_read_line(proc, READY_TIMEOUT))
-            yield Node(name, socket, state, proc, ready, secrets)
+            try:
+                ready = json.loads(_read_line(proc, READY_TIMEOUT))
+            except Exception as exc:
+                exc.add_note(Node(name, socket, state, proc, {}, err=err).diagnostics())
+                raise
+            node = Node(name, socket, state, proc, ready, secrets, err)
+            try:
+                yield node
+            except Exception as exc:
+                if proc.poll() is not None or "node closed" in str(exc) or "broke" in str(exc):
+                    exc.add_note(node.diagnostics())
+                raise
         finally:
             stop_node(proc)
             proc.stdout.close()
-            proc.stderr.close()
 
 
 def connect(node: Node, agent: str):

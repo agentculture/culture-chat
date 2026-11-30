@@ -53,6 +53,8 @@ _STATUS = {
 class FakeCore:
     def __init__(self, socket_path: Path, node: str = "thor", api: str = "4.0"):
         self.path, self.node, self.api = Path(socket_path), node, api
+        #: The flags the fake puts on a run's ``trace`` ("01": exporting); ``None``: no trace.
+        self.flags: str | None = "01"
         self.runs: dict[str, dict[str, Any]] = {}
         self.requests: list[tuple[str, str, Any]] = []
         self.problems: list[str] = []
@@ -182,7 +184,7 @@ class FakeCore:
             if run is None:
                 return 404, "error", _error("not_found", f"no run {parts[2]}", run_id=parts[2])
             if method == "GET" and len(parts) == 3:
-                return 200, "run", run["run"]
+                return 200, "run", self._served(run)
             if method == "GET" and parts[3:] == ["events"]:
                 query = parse_qs(url.query)
                 after = int(query.get("after", ["0"])[0])
@@ -235,7 +237,24 @@ class FakeCore:
             "pending": {},
         }
         self.event(run["id"], "run.state", {"from": None, "to": "queued", "reason": None})
-        return 201, "submit_response", {"run": dict(run), "run_token": token}
+        self.runs[run["id"]]["ids"] = (secrets.token_hex(16), secrets.token_hex(8))
+        return (
+            201,
+            "submit_response",
+            {"run": self._served(self.runs[run["id"]]), "run_token": token},
+        )
+
+    def traceparent(self, run_id: str) -> str:
+        """The run's ``traceparent`` as the core serves it now (random ids, never derived)."""
+        trace_id, root = self.runs[run_id]["ids"]
+        return f"00-{trace_id}-{root}-{self.flags}"
+
+    def _served(self, run: dict[str, Any]) -> dict[str, Any]:
+        """The run as the core serves it: with ``trace``, which it never stores."""
+        served = dict(run["run"])
+        if self.flags is not None and "ids" in run:
+            served["trace"] = {"traceparent": self.traceparent(served["id"])}
+        return served
 
     def _answer(self, run: dict[str, Any], body: Any) -> tuple[int, str, Any]:
         wrong = contract.problems("answer_request", body)

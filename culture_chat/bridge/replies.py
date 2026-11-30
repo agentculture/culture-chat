@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from culture_chat.bridge import posts, trace
+from culture_chat.bridge import posts
 from culture_chat.bridge.core import CoreError
 from culture_chat.bridge.submit import principal
 
@@ -129,5 +129,5 @@ class ReplyHandler:
     def _notice(self, record: dict, event: dict, text: str) -> None:
         """Say in the thread what happened to a reply; carries the run's trace, not ``run``."""
         data = {"text": text, "thread": record["root"], "reply_to": event["id"]}
-        context = trace.context_for(record["run_id"], event["id"])
+        context = self.bridge.trace_for(record, f"notice:{event['id']}")
         self.bridge.send(record, data, context, ("notice", event["id"]), stop=False)
