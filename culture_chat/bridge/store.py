@@ -33,6 +33,9 @@ RUN_ID = re.compile(r"^[a-z0-9]{1,32}-[a-z0-9_]+(-[a-z0-9_]+)*\.run\.[0-9A-HJKMN
 TOKEN = re.compile(r"^[A-Za-z0-9_-]{43}$")
 
 
+_SETTINGS = "settings.json"
+
+
 class StoreError(ValueError):
     """A path or a value the bridge refuses to keep."""
 
@@ -98,7 +101,7 @@ class BridgeStore:
     def token(self, run_id: str) -> str | None:
         try:
             found = self._token_path(run_id).read_text(encoding="ascii").strip()
-        except (OSError, ValueError, StoreError):
+        except (OSError, ValueError):  # StoreError is a ValueError
             return None
         return found if TOKEN.fullmatch(found) else None
 
@@ -131,12 +134,12 @@ class BridgeStore:
 
     def pass_replies(self) -> bool:
         """Read at every reply, so switching it off takes effect without a restart."""
-        return _read_json(self._dir() / "settings.json", {}).get("pass_replies", True) is not False
+        return _read_json(self._dir() / _SETTINGS, {}).get("pass_replies", True) is not False
 
     def set_pass_replies(self, on: bool) -> None:
-        settings = _read_json(self._dir() / "settings.json", {})
+        settings = _read_json(self._dir() / _SETTINGS, {})
         settings["pass_replies"] = bool(on)
-        _write(self._dir() / "settings.json", json.dumps(settings, sort_keys=True))
+        _write(self._dir() / _SETTINGS, json.dumps(settings, sort_keys=True))
 
     # -- counts and audit ---------------------------------------------------------
 

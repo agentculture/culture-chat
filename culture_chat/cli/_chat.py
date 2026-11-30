@@ -17,6 +17,8 @@ from typing import Any
 from culture_chat.cli._commands.overview import emit_overview
 from culture_chat.cli._errors import EXIT_ENV_ERROR, EXIT_USER_ERROR, CliError
 
+_JSON_HELP = "Emit structured JSON."
+
 _REMEDIES = {
     "unauthenticated": "check --as / CULTURE_CHAT_AGENT and the secret 'accounts add' printed",
     "suspended": "ask the node's operator to reactivate the account",
@@ -43,11 +45,11 @@ def noun(
         return 0
 
     p = sub.add_parser(name, help=help_text)
-    p.add_argument("--json", action="store_true", help="Emit structured JSON.")
+    p.add_argument("--json", action="store_true", help=_JSON_HELP)
     p.set_defaults(func=overview, json=False)
     verbs = p.add_subparsers(dest=f"{name}_command", parser_class=type(p))
     ov = verbs.add_parser("overview", help=f"Describe the {name} verbs.")
-    ov.add_argument("--json", action="store_true", help="Emit structured JSON.")
+    ov.add_argument("--json", action="store_true", help=_JSON_HELP)
     ov.set_defaults(func=overview)
     return verbs
 
@@ -56,7 +58,7 @@ def verb(
     verbs: argparse._SubParsersAction, name: str, help_text: str, func: Callable[..., Any]
 ) -> argparse.ArgumentParser:
     p = verbs.add_parser(name, help=help_text)
-    p.add_argument("--json", action="store_true", help="Emit structured JSON.")
+    p.add_argument("--json", action="store_true", help=_JSON_HELP)
     p.set_defaults(func=func)
     return p
 

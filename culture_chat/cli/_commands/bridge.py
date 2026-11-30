@@ -207,13 +207,13 @@ def cmd_status(args: argparse.Namespace) -> int:
     status = {"pass_replies": store.pass_replies(), "not_passed": store.counts(), "runs": runs}
     if args.json:
         emit_result(status, json_mode=True)
-        return 0
-    lines = [f"replies passed on: {'on' if status['pass_replies'] else 'off'}"]
-    lines.append("not passed on: " + json.dumps(status["not_passed"], sort_keys=True))
-    lines += [
-        f"{r['run_id']} {r['state']}{' (' + r['skip'] + ')' if r['skip'] else ''}" for r in runs
-    ]
-    emit_result("\n".join(lines), json_mode=False)
+    else:
+        lines = [f"replies passed on: {'on' if status['pass_replies'] else 'off'}"]
+        lines.append("not passed on: " + json.dumps(status["not_passed"], sort_keys=True))
+        lines += [
+            f"{r['run_id']} {r['state']}{' (' + r['skip'] + ')' if r['skip'] else ''}" for r in runs
+        ]
+        emit_result("\n".join(lines), json_mode=False)
     return 0
 
 

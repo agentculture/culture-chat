@@ -22,7 +22,7 @@ from culture_chat.federation.audit import Audit, write_status
 from culture_chat.federation.link import Link
 from culture_chat.federation.trust import TrustList, parse_address, read_peers
 from culture_chat.protocol.contract import problems
-from culture_chat.protocol.framing import MAX_LINE, FrameError, decode, encode
+from culture_chat.protocol.framing import MAX_LINE, decode, encode
 from culture_chat.server.node import SOFTWARE, Node
 from culture_chat.store import StoredEvent
 
@@ -57,8 +57,8 @@ class Mesh:
         if mtime != self._trust_mtime:
             try:
                 self._trust = TrustList.load(self.trust_path)
-            except ValueError as err:  # refuse every peer until the file is fixed
-                log.error("the trust list is invalid, every peer is refused: %s", err)
+            except ValueError:  # refuse every peer until the file is fixed
+                log.exception("the trust list is invalid, every peer is refused")
                 self._trust = TrustList([])
             self._trust_mtime = mtime
         return self._trust
@@ -87,7 +87,7 @@ class Mesh:
             self._server.close()
         for task in self._tasks:
             task.cancel()
-        for link in list(self.links.values()):
+        for link in tuple(self.links.values()):  # a snapshot: closing a link drops it from the dict
             link.close("shutdown")
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(link.writer.wait_closed(), 2)
@@ -142,7 +142,7 @@ class Mesh:
             await writer.start_tls(
                 self._context(server=True), ssl_handshake_timeout=tlsctx.HANDSHAKE_TIMEOUT
             )
-        except (ssl.SSLError, OSError, TimeoutError) as err:
+        except OSError as err:  # includes ssl.SSLError and TimeoutError
             log.info("refused a link before any frame: %s", err)
             writer.close()
             return
@@ -168,7 +168,7 @@ class Mesh:
                         ),
                         tlsctx.HANDSHAKE_TIMEOUT * 2,
                     )
-                except (OSError, ssl.SSLError, TimeoutError) as err:
+                except OSError as err:  # includes ssl.SSLError and TimeoutError
                     log.info("cannot reach %s: %s", name, err)
                 else:
                     if await self._handshake(
@@ -202,7 +202,7 @@ class Mesh:
         )
         try:
             hello = decode(await asyncio.wait_for(reader.readline(), tlsctx.HANDSHAKE_TIMEOUT))
-        except (TimeoutError, ValueError, FrameError, ConnectionError, OSError):
+        except (ValueError, OSError):  # includes FrameError, TimeoutError, ConnectionError
             writer.close()
             return False
         bye = None

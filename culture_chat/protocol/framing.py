@@ -32,7 +32,7 @@ def decode(line: bytes) -> dict[str, Any]:
         raise FrameError("too_large", "a frame is longer than 1 MiB")
     try:
         frame = json.loads(line.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError) as err:
+    except ValueError as err:  # UnicodeDecodeError is a ValueError
         raise FrameError("invalid", f"not one JSON object: {err.__class__.__name__}") from None
     if not isinstance(frame, dict):
         raise FrameError("invalid", "a frame is a JSON object")

@@ -13,7 +13,6 @@
 from __future__ import annotations
 
 import base64
-import binascii
 import ipaddress
 import json
 import os
@@ -24,7 +23,7 @@ from typing import Any
 from culture_chat.store.ids import NODE_RE
 
 MAX_FILE = 1024 * 1024
-_ADDRESS = re.compile(r"^(?:\[([0-9A-Fa-f:.]+)\]|([0-9.]+)):([0-9]{1,5})$")
+_ADDRESS = re.compile(r"^(?:\[([0-9A-Fa-f:.]+)\]|([0-9.]+)):(\d{1,5})$", re.ASCII)
 
 
 class TrustError(ValueError):
@@ -94,7 +93,7 @@ class TrustList:
             try:
                 der = base64.b64decode(str(cert), validate=True)
                 key = public_key_b64(der)
-            except (binascii.Error, ValueError) as err:
+            except ValueError as err:  # binascii.Error is a ValueError
                 raise TrustError(f"the certificate of {name} is not usable: {err}") from None
             if any(name == e[0] for e in entries):
                 raise TrustError(f"the trust list gives {name} two entries")

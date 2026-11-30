@@ -14,6 +14,8 @@ COMMANDS = [
     (("rooms", "history"), "a room's events in display order"),
 ]
 
+_ROOM_ID = "Room id."
+
 _SIGN_IN = """\
 Signs in as `--as` (else `$CULTURE_CHAT_AGENT`) with the secret in
 `--credential-file` (else `$CULTURE_CHAT_CREDENTIAL`), over `--socket` (else
@@ -98,7 +100,7 @@ def cmd_create(args: argparse.Namespace) -> int:
     with signed_in(args) as client:
         scope = {"mode": "mesh"} if args.mesh else None
         if args.node and not args.mesh:
-            scope = {"mode": "listed", "nodes": [client.node] + [n for n in args.node]}
+            scope = {"mode": "listed", "nodes": [client.node, *args.node]}
         room = client.create_room(args.name, scope=scope, title=args.title, topic=args.topic)
     emit_result({"room": room} if args.json else room, json_mode=args.json)
     return 0
@@ -137,10 +139,10 @@ def register(sub: argparse._SubParsersAction) -> None:
     create.add_argument("--node", action="append", help="Another node in the listed scope.")
     create.add_argument("--mesh", action="store_true", help="Scope: every trusted node.")
     join = client_args(verb(verbs, "join", "Join a room.", cmd_join))
-    join.add_argument("room", help="Room id.")
+    join.add_argument("room", help=_ROOM_ID)
     leave = client_args(verb(verbs, "leave", "Leave a room or remove a member.", cmd_leave))
-    leave.add_argument("room", help="Room id.")
+    leave.add_argument("room", help=_ROOM_ID)
     leave.add_argument("--participant", help="Member to remove (owner only).")
     leave.add_argument("--reason", help="Why.")
     history = client_args(verb(verbs, "history", "A room's events in display order.", cmd_history))
-    history.add_argument("room", help="Room id.")
+    history.add_argument("room", help=_ROOM_ID)

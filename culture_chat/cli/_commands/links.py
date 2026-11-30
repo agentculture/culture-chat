@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import base64
-import binascii
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +28,8 @@ COMMANDS = [
     (("links", "refusals"), "count and list the events refused from peers"),
 ]
 
+_TRUST_FILE = "trust.json"
+_PEERS_FILE = "peers.json"
 _STATE = "    [--state-dir DIR] [--json]"
 EXPLAIN = {
     ("links",): """\
@@ -166,7 +167,7 @@ def _fingerprint(cert: str) -> str:
 
     try:
         return fingerprint(base64.b64decode(cert, validate=True))
-    except (binascii.Error, ValueError):
+    except ValueError:  # binascii.Error is a ValueError
         return ""
 
 
@@ -199,7 +200,7 @@ def cmd_cert(args: argparse.Namespace) -> int:
 def cmd_trust(args: argparse.Namespace) -> int:
     listed = [
         {"node": e.get("node"), "fingerprint": _fingerprint(str(e.get("cert", "")))}
-        for e in _entries(_state(args) / "trust.json")
+        for e in _entries(_state(args) / _TRUST_FILE)
     ]
     lines = [f"{e['node']} sha256 {e['fingerprint']}" for e in listed] or ["(no trusted nodes)"]
     emit_result(listed if args.json else "\n".join(lines), json_mode=args.json)
@@ -209,7 +210,7 @@ def cmd_trust(args: argparse.Namespace) -> int:
 def cmd_admit(args: argparse.Namespace) -> int:
     from culture_chat.federation.trust import TrustError, TrustList, write_list
 
-    path = _state(args) / "trust.json"
+    path = _state(args) / _TRUST_FILE
     entries = _entries(path) + [{"node": args.node, "cert": args.cert}]
     try:
         TrustList.from_entries(entries)
@@ -233,7 +234,7 @@ def _remove(path: Path, node: str, what: str) -> None:
 
 
 def cmd_revoke(args: argparse.Namespace) -> int:
-    _remove(_state(args) / "trust.json", args.node, "trust")
+    _remove(_state(args) / _TRUST_FILE, args.node, "trust")
     emit_result(
         {"revoked": args.node} if args.json else f"revoked {args.node}", json_mode=args.json
     )
@@ -241,7 +242,7 @@ def cmd_revoke(args: argparse.Namespace) -> int:
 
 
 def cmd_peers(args: argparse.Namespace) -> int:
-    listed = _entries(_state(args) / "peers.json")
+    listed = _entries(_state(args) / _PEERS_FILE)
     lines = [f"{p.get('node')} {p.get('address')}" for p in listed] or ["(no peers)"]
     emit_result(listed if args.json else "\n".join(lines), json_mode=args.json)
     return 0
@@ -257,7 +258,7 @@ def cmd_dial(args: argparse.Namespace) -> int:
         parse_address(args.address)
     except ValueError as err:
         raise _user_error(err, "an address is <ip>:<port> or [<ipv6>]:<port>") from None
-    path = _state(args) / "peers.json"
+    path = _state(args) / _PEERS_FILE
     peers = [p for p in _entries(path) if p.get("node") != args.node]
     write_list(path, peers + [{"node": args.node, "address": args.address}])
     emit_result({"dial": args.node} if args.json else f"dial {args.node}", json_mode=args.json)
@@ -265,7 +266,7 @@ def cmd_dial(args: argparse.Namespace) -> int:
 
 
 def cmd_forget(args: argparse.Namespace) -> int:
-    _remove(_state(args) / "peers.json", args.node, "peers")
+    _remove(_state(args) / _PEERS_FILE, args.node, "peers")
     emit_result({"forgot": args.node} if args.json else f"forgot {args.node}", json_mode=args.json)
     return 0
 
@@ -287,13 +288,13 @@ def cmd_status(args: argparse.Namespace) -> int:
     status["running"] = bool(status.get("running") and _alive(status.get("pid")))
     if args.json:
         emit_result(status, json_mode=True)
-        return 0
-    lines = [f"node {status.get('node', '?')} running {status['running']}"]
-    for peer, link in sorted(status.get("links", {}).items()):
-        lines.append(
-            f"{peer} caught_up {link.get('caught_up')} dialled_by {link.get('dialled_by')}"
-        )
-    emit_result("\n".join(lines), json_mode=False)
+    else:
+        lines = [f"node {status.get('node', '?')} running {status['running']}"]
+        for peer, link in sorted(status.get("links", {}).items()):
+            lines.append(
+                f"{peer} caught_up {link.get('caught_up')} dialled_by {link.get('dialled_by')}"
+            )
+        emit_result("\n".join(lines), json_mode=False)
     return 0
 
 
