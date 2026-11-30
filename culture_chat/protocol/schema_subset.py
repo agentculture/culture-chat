@@ -6,7 +6,9 @@ the server validates every frame and event it reads or creates with it
 
 It implements exactly the keywords in :data:`SUPPORTED`. ``tests/test_contract.py``
 fails when a schema uses any other keyword, so a keyword can never be silently
-ignored. Annotation keywords (``title``, ``description``, ``$comment``) carry
+ignored. ``allOf``, ``anyOf``, ``if``/``then``/``else`` and ``patternProperties``
+are used only by the culture-agents control API schemas that the run bridge
+vendors (``culture_chat/bridge/agents_contract/``). Annotation keywords (``title``, ``description``, ``$comment``) carry
 no assertion and are accepted.
 """
 
@@ -39,6 +41,12 @@ ASSERTIONS = frozenset(
         "oneOf",
         "not",
         "$ref",
+        "allOf",
+        "anyOf",
+        "if",
+        "then",
+        "else",
+        "patternProperties",
     }
 )
 
@@ -141,6 +149,28 @@ def _check(value: Any, schema: Any, base: str, reg: Registry, path: tuple) -> li
         errors += _check_one_of(value, schema["oneOf"], base, reg, path)
     if "not" in schema and not _check(value, schema["not"], base, reg, path):
         errors.append(Error("not", path, f"{value!r} matches a schema it must not match"))
+    errors += _check_combinators(value, schema, base, reg, path)
+    return errors
+
+
+def _check_combinators(value: Any, schema: dict, base: str, reg: Registry, path: tuple) -> list:
+    """``allOf``, ``anyOf`` and ``if``/``then``/``else``."""
+    errors = []
+    for option in schema.get("allOf", []):
+        found = _check(value, option, base, reg, path)
+        if found:
+            errors.append(Error("allOf", path, f"{value!r} fails an allOf option", found))
+    if "anyOf" in schema:
+        results = [_check(value, option, base, reg, path) for option in schema["anyOf"]]
+        if all(results):
+            nested = [err for found in results for err in found]
+            errors.append(Error("anyOf", path, f"{value!r} matches no anyOf option", nested))
+    if "if" in schema:
+        branch = "then" if not _check(value, schema["if"], base, reg, path) else "else"
+        if branch in schema:
+            found = _check(value, schema[branch], base, reg, path)
+            if found:
+                errors.append(Error(branch, path, f"{value!r} fails the {branch} branch", found))
     return errors
 
 
@@ -182,9 +212,15 @@ def _check_object(value: dict, schema: dict, base: str, reg: Registry, path: tup
         if name not in value:
             errors.append(Error("required", path, f"{name!r} is a required property"))
     props = schema.get("properties", {})
+    patterns = schema.get("patternProperties", {})
     for name, item in value.items():
+        matched = [sub for pattern, sub in patterns.items() if re.search(pattern, name)]
+        for sub in matched:
+            errors += _check(item, sub, base, reg, path + (name,))
         if name in props:
             errors += _check(item, props[name], base, reg, path + (name,))
+        elif matched:
+            continue
         elif schema.get("additionalProperties") is False:
             errors.append(Error("additionalProperties", path, f"{name!r} is not allowed"))
         elif isinstance(schema.get("additionalProperties"), dict):
