@@ -29,27 +29,29 @@ def test_cert_trust_and_peers_verbs_edit_the_local_files() -> None:
         assert got.returncode == 0, got.stderr
         entry = json.loads(got.stdout)
         assert entry["node"] == "thor" and entry["cert"] and len(entry["fingerprint"]) == 64
-        again = json.loads(_cli("links", "cert", "--node", "thor", "--state-dir", a, "--json").stdout)
+        again = json.loads(
+            _cli("links", "cert", "--node", "thor", "--state-dir", a, "--json").stdout
+        )
         assert again == entry  # the same key gives the same entry
 
-        added = _cli("links", "trust", "add", "thor", entry["cert"], "--state-dir", b)
+        added = _cli("links", "admit", "thor", entry["cert"], "--state-dir", b)
         assert added.returncode == 0, added.stderr
-        listed = json.loads(_cli("links", "trust", "list", "--state-dir", b, "--json").stdout)
+        listed = json.loads(_cli("links", "trust", "--state-dir", b, "--json").stdout)
         assert [t["node"] for t in listed] == ["thor"]
         assert listed[0]["fingerprint"] == entry["fingerprint"]
-        twice = _cli("links", "trust", "add", "odin", entry["cert"], "--state-dir", b)
+        twice = _cli("links", "admit", "odin", entry["cert"], "--state-dir", b)
         assert twice.returncode == 1 and "hint:" in twice.stderr  # one key, two names
-        assert _cli("links", "trust", "remove", "thor", "--state-dir", b).returncode == 0
-        assert json.loads(_cli("links", "trust", "list", "--state-dir", b, "--json").stdout) == []
-        assert _cli("links", "trust", "remove", "thor", "--state-dir", b).returncode == 1
+        assert _cli("links", "revoke", "thor", "--state-dir", b).returncode == 0
+        assert json.loads(_cli("links", "trust", "--state-dir", b, "--json").stdout) == []
+        assert _cli("links", "revoke", "thor", "--state-dir", b).returncode == 1
 
-        assert _cli("links", "peers", "add", "thor", "127.0.0.1:7100", "--state-dir", b).returncode == 0
-        bad = _cli("links", "peers", "add", "odin", "thor:7100", "--state-dir", b)
+        assert _cli("links", "dial", "thor", "127.0.0.1:7100", "--state-dir", b).returncode == 0
+        bad = _cli("links", "dial", "odin", "thor:7100", "--state-dir", b)
         assert bad.returncode == 1 and "hint:" in bad.stderr
-        peers = json.loads(_cli("links", "peers", "list", "--state-dir", b, "--json").stdout)
+        peers = json.loads(_cli("links", "peers", "--state-dir", b, "--json").stdout)
         assert peers == [{"node": "thor", "address": "127.0.0.1:7100"}]
-        assert _cli("links", "peers", "remove", "thor", "--state-dir", b).returncode == 0
-        assert json.loads(_cli("links", "peers", "list", "--state-dir", b, "--json").stdout) == []
+        assert _cli("links", "forget", "thor", "--state-dir", b).returncode == 0
+        assert json.loads(_cli("links", "peers", "--state-dir", b, "--json").stdout) == []
 
 
 def test_status_and_refusals_read_what_a_running_node_wrote() -> None:
@@ -64,8 +66,13 @@ def test_status_and_refusals_read_what_a_running_node_wrote() -> None:
 
             link = RogueLink(rogue, m["a"].port, [trust_entry(m["a"].state / "node.key", "a")])
             try:
-                forged = rogue.event("message.post", {"kind": "agent", "id": "b-agent"},
-                                     {"text": "x"}, origin="b", room="b." + "0" * 26 + ".1")
+                forged = rogue.event(
+                    "message.post",
+                    {"kind": "agent", "id": "b-agent"},
+                    {"text": "x"},
+                    origin="b",
+                    room="b." + "0" * 26 + ".1",
+                )
                 assert link.offer(forged)["code"] == "bad_signature"
             finally:
                 link.close()

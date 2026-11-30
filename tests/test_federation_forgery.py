@@ -33,8 +33,13 @@ def test_an_event_claiming_origin_a_that_a_did_not_send_is_refused_by_b_and_c() 
             # 2. id says m and m signs it, but the sender is a's agent
             borrowed = rogue.event("message.post", alice, {"text": "for a"}, room=room)
             # 3. an origin nobody trusts
-            stranger = rogue.event("message.post", {"kind": "agent", "id": "z-x"},
-                                   {"text": "hi"}, origin="z", room=room)
+            stranger = rogue.event(
+                "message.post",
+                {"kind": "agent", "id": "z-x"},
+                {"text": "hi"},
+                origin="z",
+                room=room,
+            )
             expected = ["bad_signature", "sender_not_of_origin", "unknown_origin"]
             for name in ("b", "c"):
                 answers = _offer_to(m[name], rogue, [forged, borrowed, stranger])

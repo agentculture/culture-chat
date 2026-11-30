@@ -63,8 +63,15 @@ class RogueLink:
         self.sock: ssl.SSLSocket = ctx.wrap_socket(raw, server_hostname=None)
         self.buf = b""
         self.position = 0
-        self.send({"frame": "hello", "protocol": 1, "node": rogue.name, "epoch": rogue.epoch,
-                   "software": "rogue 0"})
+        self.send(
+            {
+                "frame": "hello",
+                "protocol": 1,
+                "node": rogue.name,
+                "epoch": rogue.epoch,
+                "software": "rogue 0",
+            }
+        )
         self.send({"frame": "resume"})
 
     def send(self, frame: dict[str, Any]) -> None:

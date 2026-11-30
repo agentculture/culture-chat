@@ -35,6 +35,7 @@ class Config:
     node: str
     socket: Path
     state: Path
+    listen: str | None = None  # links to other nodes: <ip>:<port>, off when None
 
     @property
     def key_path(self) -> Path:
@@ -157,6 +158,7 @@ async def _listen(config: Config, node: Node, on_ready: Callable[[dict[str, Any]
     finally:
         os.umask(old)
     os.chmod(config.socket, 0o600)
+    links = await _start_links(config, node, listener)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -168,17 +170,32 @@ async def _listen(config: Config, node: Node, on_ready: Callable[[dict[str, Any]
                 "epoch": node.epoch,
                 "socket": str(config.socket),
                 "public_key": node.key.public_b64,
+                **(links.info() if links else {}),
             }
         )
         await stop.wait()
     finally:
         listener.close()
         server.stop()
+        if links is not None:
+            await links.stop()
         await asyncio.wait_for(listener.wait_closed(), 5)
         try:
             config.socket.unlink()
         except FileNotFoundError:
             pass
+
+
+async def _start_links(config: Config, node: Node, listener: asyncio.Server) -> Any:
+    """Links to other nodes (:mod:`culture_chat.federation`), or ``None`` when not configured."""
+    from culture_chat.federation import mesh
+
+    try:
+        return await mesh.start(node, config.state, config.key_path, config.listen)
+    except (OSError, ValueError) as err:
+        listener.close()
+        config.socket.unlink(missing_ok=True)
+        raise ServerError(f"cannot start the links to other nodes: {err}") from None
 
 
 def serve(config: Config, on_ready: Callable[[dict[str, Any]], None]) -> None:

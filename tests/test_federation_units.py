@@ -78,8 +78,9 @@ def test_a_client_refuses_a_server_whose_key_it_does_not_trust() -> None:
             with short_dir() as other:
                 NodeKey.load_or_create(other / "node.key")
                 wrong = [trust_entry(other / "node.key", "a")]  # not a's real key
-                with pytest.raises(ssl.SSLError):
+                with pytest.raises((ssl.SSLError, ConnectionError)):
                     RogueLink(rogue, m["a"].port, wrong)
+                RogueLink(rogue, m["a"].port, [trust_entry(m["a"].state / "node.key", "a")]).close()
 
 
 def test_a_hello_with_another_name_than_the_trust_list_gives_the_key_is_closed() -> None:
@@ -110,3 +111,41 @@ def test_the_tls_context_allows_tls_1_3_only_and_no_tickets() -> None:
         assert ctx.minimum_version == ssl.TLSVersion.TLSv1_3
         assert ctx.options & ssl.OP_NO_TICKET
         assert ctx.verify_mode == ssl.CERT_REQUIRED
+
+
+def test_a_second_different_event_under_one_id_is_a_counted_conflict() -> None:
+    with short_dir() as folder:
+        rogue = Rogue("m", folder)
+        with mesh(("a",), [], extra_trust=[rogue.entry()]) as m:
+            me = {"kind": "agent", "id": "m-x"}
+            first = rogue.event("presence.update", me, {"participant": me, "state": "online"})
+            rogue.seq -= 1  # sign another event under the same id
+            second = rogue.event("presence.update", me, {"participant": me, "state": "away"})
+            assert first["id"] == second["id"]
+            link = RogueLink(rogue, m["a"].port, [trust_entry(m["a"].state / "node.key", "a")])
+            try:
+                assert link.offer(first)["frame"] == "ack"
+                assert link.offer(dict(first))["frame"] == "ack"  # a duplicate: no refusal
+                refused = link.offer(second)
+            finally:
+                link.close()
+            assert refused["code"] == "conflict"
+            assert m["a"].event(first["id"]) == first  # the first is kept
+            assert [(r["id"], r["code"]) for r in m["a"].refusals()] == [(first["id"], "conflict")]
+            assert len(m["a"].rows("SELECT 1 FROM audit")) == 1
+
+
+def test_a_node_with_an_invalid_trust_list_or_listen_address_does_not_start() -> None:
+    import subprocess
+    import sys
+
+    with short_dir() as d:
+        (d / "state").mkdir(mode=0o700)
+        (d / "state" / "trust.json").write_text('[{"node": "x", "cert": "not base64"}]')
+        base = [sys.executable, "-m", "culture_chat", "server", "run", "--node", "a"]
+        base += ["--socket", str(d / "n.sock"), "--state-dir", str(d / "state")]
+        bad_trust = subprocess.run(base + ["--listen", "127.0.0.1:9"], capture_output=True)
+        assert bad_trust.returncode == 2 and b"trust" in bad_trust.stderr
+        (d / "state" / "trust.json").write_text("[]")
+        by_name = subprocess.run(base + ["--listen", "thor:7100"], capture_output=True)
+        assert by_name.returncode == 2 and b"hint:" in by_name.stderr

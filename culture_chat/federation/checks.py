@@ -1,0 +1,137 @@
+"""What every node checks on an event from a neighbour, and which events it sends to one.
+
+The receive checks run in the protocol's order ("The link protocol"), each with
+its refusal code from ``contract/link.json``. They read only this node's store
+and trust list. The forward rule is containment ("Containment belongs to the
+room"): an event of a room goes only to a neighbour inside the room's scope.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from culture_chat.federation.trust import TrustList
+from culture_chat.protocol.contract import EVENT_TYPES, canonical_problem, problems
+from culture_chat.protocol.framing import MAX_SIGNING_INPUT
+from culture_chat.server.keys import NodeKey
+from culture_chat.store import Store, parse_id, signing_input
+
+#: A duplicate: the same id with the same content. Dropped silently, never refused.
+DUPLICATE = "duplicate"
+
+
+class Refused(Exception):
+    def __init__(self, code: str, detail: str = ""):
+        super().__init__(f"{code}: {detail}")
+        self.code, self.detail = code, detail[:300]
+
+
+def in_scope(scope: dict[str, Any] | None, node: str, trust: TrustList, me: str) -> bool:
+    """Whether ``node`` is inside a room scope as this node sees it.
+
+    ``mesh`` is every node this node trusts (and this node itself).
+    """
+    if not isinstance(scope, dict):
+        return False
+    if scope.get("mode") == "mesh":
+        return node == me or trust.key_of(node) is not None
+    return node in scope.get("nodes", [])
+
+
+def _sender_of_origin(sender: dict[str, Any], origin: str) -> bool:
+    kind = sender.get("kind")
+    if kind == "agent":
+        return sender.get("id", "").split("-", 1)[0] == origin
+    if kind == "node":
+        return sender.get("node") == origin
+    return kind == "person"  # vouched for by the origin node (protocol, part two planned)
+
+
+def _key(node: str, me: str, own: NodeKey, trust: TrustList) -> str | None:
+    return own.public_b64 if node == me else trust.key_of(node)
+
+
+def check(event: Any, store: Store, trust: TrustList, me: str, own: NodeKey) -> str | None:
+    """``None`` to store the event, :data:`DUPLICATE` to drop it; raises :class:`Refused`."""
+    if not isinstance(event, dict) or problems("envelope.json", event):
+        wrong = problems("envelope.json", event)
+        raise Refused("invalid", wrong[0] if wrong else "not an event")
+    found = canonical_problem(event)
+    if found:
+        raise Refused("invalid", found)
+    if len(signing_input(event)) > MAX_SIGNING_INPUT:
+        raise Refused("too_large", "the event's signing input is over 64 KiB")
+    origin = parse_id(event["id"]).node
+    key = _key(origin, me, own, trust)
+    if key is None:
+        raise Refused("unknown_origin", f"{origin} is not in this node's trust list")
+    if not NodeKey.verify(key, event):
+        raise Refused("bad_signature", f"the signature is not {origin}'s")
+    if not _sender_of_origin(event["sender"], origin):
+        raise Refused("sender_not_of_origin", f"the sender does not belong to {origin}")
+    seen = store.recognise(event)
+    if seen == "same":
+        return DUPLICATE
+    if seen == "conflict":
+        raise Refused("conflict", "another event is held under this id")
+    etype = event["type"]
+    if etype in EVENT_TYPES:
+        wrong = problems("event.json", event)
+        if wrong:
+            raise Refused("invalid", wrong[0])
+    _room_rules(event, etype, origin, store, trust, me)
+    return None
+
+
+def _room_rules(
+    event: dict[str, Any], etype: str, origin: str, store: Store, trust: TrustList, me: str
+) -> None:
+    if etype == "room.create":
+        scope = event["data"].get("scope")
+        if not in_scope(scope, me, trust, me):
+            raise Refused("out_of_scope", f"{me} is outside the room's scope")
+        if not in_scope(scope, origin, trust, me):
+            raise Refused("out_of_scope", "a listed scope must include the room's home node")
+        return
+    room_id = event.get("room")
+    if room_id is None:
+        return
+    room = store.room(room_id)
+    if room is None:
+        raise Refused("unknown_room", f"this node holds no room {room_id}")
+    scope = room.get("scope")
+    if not in_scope(scope, me, trust, me):
+        raise Refused("out_of_scope", f"{me} is outside the room's scope")
+    if not in_scope(scope, origin, trust, me):
+        raise Refused("out_of_scope", f"the origin {origin} is outside the room's scope")
+    data, sender = event["data"], event["sender"]
+    if etype in ("room.update", "room.scope"):
+        if origin != room["home"]:
+            raise Refused("not_home", f"only the home node {room['home']} changes the room")
+        if sender != room["owner"]:
+            raise Refused("not_permitted", "only the room's owner changes the room")
+    elif etype == "member.leave":
+        if data.get("participant") != sender and sender != room["owner"]:
+            raise Refused("not_permitted", "only the participant or the owner removes it")
+
+
+def wants(event: dict[str, Any], peer: str, store: Store, trust: TrustList, me: str) -> bool:
+    """Whether this node sends a stored event to the neighbour ``peer`` (containment)."""
+    etype = event.get("type")
+    if etype == "room.create":
+        room = store.room(event["id"])
+        return room is not None and in_scope(room.get("scope"), peer, trust, me)
+    room_id = event.get("room")
+    if room_id is not None:
+        room = store.room(room_id)
+        return room is not None and in_scope(room.get("scope"), peer, trust, me)
+    if etype == "presence.update":
+        who = event.get("data", {}).get("participant")
+        if not isinstance(who, dict):
+            return False
+        for rid in store.rooms_of(who):
+            room = store.room(rid)
+            if room is not None and in_scope(room.get("scope"), peer, trust, me):
+                return True
+        return False
+    return True  # node.start, and a later type without a room
