@@ -15,7 +15,7 @@ from typing import Any
 from culture_chat.protocol import schema_subset as ss
 
 #: The culture-agents commit the files in ``agents_contract/`` were copied from.
-SOURCE_COMMIT = "6e5f9e6"
+SOURCE_COMMIT = "734648e"
 #: The control API version those schemas define (``api.json`` -> ``api_version``).
 API_VERSION = "4.0"
 ID_BASE = "https://culture.dev/contract/agents/"

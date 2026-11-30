@@ -129,6 +129,26 @@
         }
       }
     },
+    "traceparent": {
+      "description": "A W3C Trace Context `traceparent` value, version 00: `00-<trace-id>-<parent-id>-<trace-flags>`, lowercase hex (32, 16 and 2 digits). Neither the trace id nor the parent id is all zeros.",
+      "type": "string",
+      "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
+      "not": {
+        "anyOf": [
+          { "pattern": "^00-0{32}-" },
+          { "pattern": "^00-[0-9a-f]{32}-0{16}-" }
+        ]
+      }
+    },
+    "trace_context": {
+      "description": "A run's W3C trace context (4.0, deviation d3), computed by the core that holds the run each time it serves it, never stored. `traceparent` names the run's trace (the trace id of every span the core's trace exporter sends for the run) and, as the parent id, the run's root span. Its sampled flag (`01`) is set exactly when that core exports traces at the time of the read; with `00` the ids are still the ones the exporter uses for the run whenever it does send it. A client may mark its own records with this trace (as a child of the root span) so they are found from the run's trace. Closed: no `tracestate`, which the core does not have (README: trace context).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["traceparent"],
+      "properties": {
+        "traceparent": { "$ref": "#/$defs/traceparent" }
+      }
+    },
     "run_token": {
       "description": "The per-run token (4.0): 32 random bytes, base64url without padding. The core makes it when it accepts a submit and returns it only in that submit's response (README: run tokens). `steer`, `cancel` and `answer` of the run must carry it. It is never part of a run, an event, an action record, a log or a broker message, and the core stores only its SHA-256.",
       "type": "string",

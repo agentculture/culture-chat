@@ -5,7 +5,7 @@ These files are copies, byte for byte, of the JSON Schemas that the run bridge
 culture-agents as a package, so the bridge carries the schemas it uses.
 
 - Source: [agentculture/culture-agents](https://github.com/agentculture/culture-agents),
-  directory `contract/`, commit `6e5f9e6` (control API version 4.0, not
+  directory `contract/`, commit `734648e` (control API version 4.0, not
   released when copied).
 - Files: `common.json`, `control-action.json`, `event.json`, `run.json`,
   `error.json`, `version.json`, and `capabilities.json` (which
