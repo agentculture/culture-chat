@@ -175,8 +175,7 @@ class Client:
             frame["trace"] = trace
         self._write(frame)
         answer = self._until(
-            lambda f: f.get("frame") in ("sent", "error")
-            and f.get("request") == request
+            lambda f: (f.get("frame") in ("sent", "error") and f.get("request") == request)
             or (f.get("frame") == "error" and "request" not in f)
         )
         if answer["frame"] == "error":
