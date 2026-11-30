@@ -6,11 +6,23 @@ import json
 import sqlite3
 import threading
 from collections.abc import Iterator
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Protocol
 
 from .projection import pkey
 
 _PAGE = 500
+
+
+class Record(Protocol):
+    """A result row read by column name; what is used of :class:`sqlite3.Row`.
+
+    The store always reads columns by name. Naming only that use keeps a row from
+    being taken for a sequence that is indexed by position.
+    """
+
+    def keys(self) -> list[str]: ...
+
+    def __getitem__(self, key: str, /) -> Any: ...
 
 
 class StoredEvent(NamedTuple):
@@ -32,18 +44,18 @@ class StoreReads:
     _lock: threading.RLock
     _conn: sqlite3.Connection
 
-    def _all(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
+    def _all(self, sql: str, args: tuple = ()) -> list[Record]:
         with self._lock:
             return self._conn.execute(sql, args).fetchall()
 
-    def _one(self, sql: str, args: tuple = ()) -> sqlite3.Row | None:
+    def _one(self, sql: str, args: tuple = ()) -> Record | None:
         with self._lock:
             return self._conn.execute(sql, args).fetchone()
 
     # -- reading the log ------------------------------------------------------
 
     @staticmethod
-    def _stored(row: sqlite3.Row) -> StoredEvent:
+    def _stored(row: Record) -> StoredEvent:
         return StoredEvent(row["position"], json.loads(row["raw"]))
 
     def get(self, event_id: str) -> StoredEvent | None:
@@ -112,7 +124,7 @@ class StoreReads:
 
     # -- current state --------------------------------------------------------
 
-    def _room(self, row: sqlite3.Row) -> dict[str, Any]:
+    def _room(self, row: Record) -> dict[str, Any]:
         room = {
             "id": row["id"],
             "name": row["name"],
@@ -170,7 +182,7 @@ class StoreReads:
     def presence(self, participant: dict[str, Any] | None = None) -> Any:
         """Last known presence: one participant's (or ``None``), or every participant's."""
 
-        def shape(r: sqlite3.Row) -> dict[str, Any]:
+        def shape(r: Record) -> dict[str, Any]:
             return {
                 "participant": json.loads(r["participant"]),
                 "state": r["state"],
