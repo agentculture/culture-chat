@@ -8,8 +8,8 @@ It implements exactly the keywords in :data:`SUPPORTED`. ``tests/test_contract.p
 fails when a schema uses any other keyword, so a keyword can never be silently
 ignored. ``allOf``, ``anyOf``, ``if``/``then``/``else`` and ``patternProperties``
 are used only by the culture-agents control API schemas that the run bridge
-vendors (``culture_chat/bridge/agents_contract/``). Annotation keywords (``title``, ``description``, ``$comment``) carry
-no assertion and are accepted.
+vendors (``culture_chat/bridge/agents_contract/``). Annotation keywords
+(``title``, ``description``, ``$comment``) carry no assertion and are accepted.
 """
 
 from __future__ import annotations

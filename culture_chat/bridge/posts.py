@@ -1,0 +1,97 @@
+"""What the bridge writes into a conversation, and how a reply becomes an answer.
+
+Run text (a question's text, a run's output) is untrusted: it is posted as the
+text of a ``message.post`` carrying ``run`` and never ``mentions`` (the protocol's
+schema refuses both together), so naming an agent in it is not a mention and
+starts no turn. Nothing here reads run text for meaning.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from typing import Any
+
+MAX_TEXT = 16000
+OUTPUT_TAIL = 2000
+
+#: Why a reply was not passed on -> what the thread is told.
+NOT_PASSED = {
+    "not_owner": "only {owner} may answer this run",
+    "replies_off": "the bridge's operator has switched off passing replies",
+    "no_token": "the bridge does not hold this run's token",
+    "not_an_answer": "{hint}",
+    "ambiguous": "more than one run in this thread waits for an answer; reply to its question",
+}
+
+
+def request_key(*parts: str | int) -> str:
+    """A chat ``request`` (idempotency key) from what identifies one post."""
+    digest = hashlib.sha256(":".join(str(p) for p in parts).encode("utf-8")).hexdigest()
+    return f"rb-{digest[:48]}"
+
+
+def answer_key(reply_id: str) -> str:
+    """The control API ``idempotency_key`` of the answer made from one chat reply."""
+    return "chat-" + hashlib.sha256(reply_id.encode("utf-8")).hexdigest()[:48]
+
+
+def _clip(text: str, limit: int = MAX_TEXT) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def question_text(run_id: str, question: dict[str, Any], owner: str) -> str:
+    lines = [f"Run {run_id} asks ({question['kind']}):", question["text"]]
+    if question["kind"] == "approval":
+        if question.get("tool"):
+            lines.append(f"Tool waiting: {question['tool']}")
+        lines.append("Reply 'approve' or 'deny', optionally followed by a reason.")
+    else:
+        for choice in question.get("choices", []):
+            lines.append(f"- {choice['id']}: {choice['label']}")
+        if question.get("choices"):
+            lines.append(
+                "Reply with a choice id"
+                + (" or in your own words." if question.get("free_text") else ".")
+            )
+        else:
+            lines.append("Reply in your own words.")
+    lines.append(f"Only {owner} may answer; replies in this thread go to the run.")
+    return _clip("\n".join(lines))
+
+
+def result_text(run_id: str, state: str, reason: str | None, output: str) -> str:
+    head = f"Run {run_id} ended: {state}" + (f" ({reason})" if reason else "") + "."
+    if not output.strip():
+        return head
+    return _clip(
+        f"{head}\nRun output (untrusted, last {OUTPUT_TAIL} characters at most):\n{output}"
+    )
+
+
+def notice_text(run_id: str, sender: str, reason: str, *, owner: str = "", hint: str = "") -> str:
+    why = NOT_PASSED[reason].format(owner=owner, hint=hint)
+    return _clip(f"Not passed on to run {run_id}: the reply from {sender}: {why}.")
+
+
+def refused_text(run_id: str, code: str, message: str) -> str:
+    return _clip(f"Run {run_id} refused the answer ({code}): {message}")
+
+
+def answer_fields(question: dict[str, Any], text: str) -> tuple[dict[str, Any] | None, str]:
+    """The answer fields a reply's text gives for ``question``, or (None, why not)."""
+    words = text.strip()
+    if question["kind"] == "approval":
+        first, _, rest = words.partition(" ")
+        decision = first.lower().rstrip(".,:;!")
+        if decision not in ("approve", "deny"):
+            return None, "an approval is answered 'approve' or 'deny'"
+        fields: dict[str, Any] = {"decision": decision}
+        if rest.strip():
+            fields["answer"] = rest.strip()[:100000]
+        return fields, ""
+    for choice in question.get("choices", []):
+        if words.lower() in (choice["id"].lower(), choice["label"].lower()):
+            return {"choice_ids": [choice["id"]]}, ""
+    if question.get("free_text") and words:
+        return {"answer": words[:100000]}, ""
+    return None, "this question takes one of its choice ids"

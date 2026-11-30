@@ -1,0 +1,159 @@
+"""The run bridge: a client of the culture-agents core and of the local chat node.
+
+One :meth:`Bridge.step` reads each served run's new events from the core and
+posts its questions and its terminal state into the run's conversation, once per
+run event, then handles the chat events that arrived (replies,
+:mod:`culture_chat.bridge.replies`). It keeps nothing in memory that it needs
+after a restart: every decision is in the store (:mod:`culture_chat.bridge.store`).
+
+What it never does: start, steer, cancel or supervise a run; send presence; post
+outside the conversation a run was submitted with; serve a run of another host.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from culture_chat.bridge import posts, trace
+from culture_chat.bridge.core import CoreClient, CoreError
+from culture_chat.bridge.replies import ReplyHandler
+from culture_chat.bridge.store import BridgeStore
+from culture_chat.client import ChatError, Client
+
+TERMINAL = frozenset({"succeeded", "failed", "cancelled", "timed_out", "unanswered", "unknown"})
+WITHDRAWN = "question withdrawn: "
+
+
+class Bridge:
+    def __init__(
+        self,
+        chat: Client,
+        core: CoreClient,
+        store: BridgeStore,
+        *,
+        log: Callable[[str], None] | None = None,
+    ):
+        self.chat, self.core, self.store = chat, core, store
+        self.me = dict(chat.welcome["participant"])
+        self.log = log or (lambda line: None)
+        self.node = ""
+        self.replies = ReplyHandler(self)
+
+    def start(self) -> None:
+        """Check the core's version and node, then follow the chat from where it stopped."""
+        self.node = self.core.node
+        self.chat.subscribe(after=self.store.chat_position())
+
+    def step(self, wait: float = 0.2) -> None:
+        for record in list(self.store.records()):
+            self.serve(record)
+        self.replies.handle(wait)
+
+    # -- runs -> chat -------------------------------------------------------------
+
+    def serve(self, record: dict[str, Any]) -> None:
+        if record.get("done") or record.get("skip"):
+            return
+        run_id = record["run_id"]
+        if run_id.split("-", 1)[0] != self.node:
+            self._skip(record, "other_member", f"the run is on {run_id.split('-', 1)[0]}")
+            return
+        if record.get("room") is None:
+            self._skip(record, "no_conversation", "", audit=False)
+            return
+        while True:
+            try:
+                page = self.core.events(run_id, after=record["cursor"])
+            except CoreError as err:
+                if err.code == "not_found":
+                    self._skip(record, "not_found", err.message)
+                elif err.code != "unavailable":
+                    self.log(f"bridge: reading {run_id}: {err}")
+                return
+            for event in page["events"]:
+                if event.get("caller_ref") != record["caller_ref"]:
+                    self._skip(record, "caller_ref_mismatch", f"event {event['cursor']}")
+                    return
+                if not self._handle(record, event):
+                    return
+                record["cursor"] = event["cursor"]
+                self.store.save_record(record)
+            if not page["more"]:
+                return
+
+    def _handle(self, record: dict[str, Any], event: dict[str, Any]) -> bool:
+        """Act on one run event; ``False`` stops serving the run (its record says why)."""
+        kind, data, cursor = event["kind"], event["data"], event["cursor"]
+        if kind == "run.output" and data["channel"] == "text":
+            record["output"] = (record["output"] + data["text"])[-posts.OUTPUT_TAIL :]
+        elif kind == "run.output" and data["text"].startswith(WITHDRAWN):
+            gone = data["text"][len(WITHDRAWN) :].strip()
+            record["pending"] = [q for q in record["pending"] if q != gone]
+        elif kind == "run.question":
+            question = data["question"]
+            text = posts.question_text(record["run_id"], question, record["owner"])
+            post = self._post(record, "question", text, cursor)
+            if post is None:
+                return False
+            record["questions"][question["id"]] = {"post": post, "question": question}
+            record["pending"].append(question["id"])
+        elif kind == "run.answer":
+            record["pending"] = [q for q in record["pending"] if q != data["question_id"]]
+        elif kind == "run.state":
+            record["state"] = data["to"]
+            if data["to"] in TERMINAL:
+                text = posts.result_text(
+                    record["run_id"], data["to"], data.get("reason"), record["output"]
+                )
+                if self._post(record, "result", text, cursor) is None:
+                    return False
+                record.update(done=True, pending=[])
+                self.store.forget_token(record["run_id"])
+        return True
+
+    def _post(self, record: dict[str, Any], kind: str, text: str, cursor: int) -> str | None:
+        """Post run text into the conversation, marked as run output; once per run event."""
+        run_id = record["run_id"]
+        data: dict[str, Any] = {"text": text, "run": {"run_id": run_id, "kind": kind}}
+        if record.get("root"):
+            data["thread"] = record["root"]
+        sent = self.send(record, data, trace.context_for(run_id, cursor), (run_id, cursor))
+        if sent is not None and not record.get("root"):
+            record["root"] = sent  # the run's first post opens its thread
+        return sent
+
+    def send(
+        self, record: dict[str, Any], data: dict, context: dict, key: tuple, stop: bool = True
+    ) -> str | None:
+        """One ``message.post`` in the run's room, joining it first if need be.
+
+        A refusal stops serving the run when ``stop`` (run output that cannot be
+        posted), else it is only audited (a notice about a reply).
+        """
+        request = posts.request_key(*key)
+        for attempt in (1, 2):
+            try:
+                return self.chat.send(
+                    "message.post", data, room=record["room"], trace=context, request=request
+                )
+            except ChatError as err:
+                if err.code == "not_member" and attempt == 1:
+                    try:
+                        self.chat.join(record["room"])
+                    except ChatError:
+                        pass
+                    continue
+                if stop:
+                    self._skip(record, f"chat_refused_{err.code}", err.detail)
+                else:
+                    self.store.audit("notice_refused", err.code, run_id=record["run_id"])
+                return None
+        return None  # pragma: no cover
+
+    def _skip(self, record: dict[str, Any], reason: str, detail: str, audit: bool = True) -> None:
+        record["skip"] = reason
+        self.store.save_record(record)
+        if audit:
+            self.store.audit("run_not_served", reason, run_id=record["run_id"], detail=detail)
+            self.log(f"bridge: not serving {record['run_id']}: {reason} {detail}".rstrip())
