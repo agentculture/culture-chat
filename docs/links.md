@@ -134,6 +134,15 @@ should confirm or change each one. Neither `docs/protocol/v1.md` nor
     protocol is closed and has no frame for it. `links status` reads it and
     reports `running: false` when the node that wrote it is gone.
 
+12. **Run output from another node is trusted as the origin vouches for it.** A
+    post marked as run output is refused at the node where it is created unless
+    its sender is a bridge identity of that node ([the bridge](bridge.md)). A
+    receiving node does not repeat the check: it cannot see the origin's
+    accounts file, and under version 1 the origin is trusted for its own
+    participants. It stores a run-marked message that passes the link checks
+    (signature, sender of the origin, scope), and this is a stated limit. There
+    is no cross-node registry of bridge identities.
+
 ## Not done and NOT VERIFIED
 
 - **NOT VERIFIED on real hosts:** every test runs on one machine over

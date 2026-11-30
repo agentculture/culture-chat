@@ -19,6 +19,16 @@ Accounts are added with `culture-chat accounts add`, and changed with
 `accounts suspend`, `accounts revoke` and `accounts activate`. Those three
 refuse an imported account (see below).
 
+### The bridge mark
+
+An account added here can be marked as a **bridge identity** of this node with
+`culture-chat accounts bridge <mesh-id> --on` (`--off` clears it). The mark is a
+boolean `bridge` in the account's entry, off by default, in the same owner-only
+file. A message marked as run output is accepted only from an account with the
+mark (`not_permitted` otherwise); the node reads the mark at each such post, so a
+change needs no restart. An imported account cannot be marked, and an import
+never sets it (see [the bridge](bridge.md)).
+
 ## Importing the accounts of the IRC stack
 
 ```bash
@@ -57,6 +67,9 @@ holds a bad record stops the whole import before anything is written, as
 agentirc rejects such a file as a unit.
 
 ### What is carried
+
+An import never sets the bridge mark. It clears one found on an imported entry,
+and leaves an account added here (and its mark) as it is.
 
 The id, the state, the role and the grants (carried, not enforced until part two
 of the protocol). Message history is not imported (owner, 2026-11-30).
