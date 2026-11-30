@@ -102,8 +102,8 @@ def test_submit_run_stop_and_start_again_through_the_cli():
         )
         assert sent.returncode == 0, sent.stderr
         run_id = json.loads(sent.stdout)["run_id"]
-        token = r.store.token(run_id)
-        assert token and token not in sent.stdout + sent.stderr  # never printed
+        held = r.store.token(run_id)
+        assert held and held not in sent.stdout + sent.stderr  # never printed
         r.core.state(run_id, "running")
         r.core.ask(run_id, "Which colour?")
 
@@ -123,7 +123,7 @@ def test_submit_run_stop_and_start_again_through_the_cli():
         finally:
             code, err = _stop(proc)
         assert code == 0
-        assert token not in err
+        assert held not in err
         assert r.core.answers(run_id)[0]["data"]["answer"] == "blue"
 
 
