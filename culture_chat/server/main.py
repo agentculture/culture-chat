@@ -84,7 +84,12 @@ class Server:
             )
 
     def _inactive(self) -> list[Session]:
-        return [s for s in list(self.sessions) if self.accounts.state(s.agent) != "active"]
+        """Sessions signed in as an account that is not active; one not signed in has none."""
+        return [
+            s
+            for s in list(self.sessions)
+            if s.participant is not None and self.accounts.state(s.agent) != "active"
+        ]
 
     async def enforce_accounts(self) -> None:
         """End the open session of every account that is no longer active (protocol: hello)."""
