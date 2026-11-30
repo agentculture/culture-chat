@@ -90,9 +90,7 @@ def test_latest_in_display_order_wins_even_when_it_arrives_first(tmp_path: Path)
     with Store(tmp_path / "n.db", "thor") as store:
         store.append(room_create(2))
         newer = event("presence.update", 3, {"participant": AGENT, "state": "away"}, wall_ms=900)
-        older = event(
-            "presence.update", 9, {"participant": AGENT, "state": "online"}, wall_ms=800
-        )
+        older = event("presence.update", 9, {"participant": AGENT, "state": "online"}, wall_ms=800)
         store.append(newer)
         store.append(older)  # late: stored, but does not replace
         assert store.presence(AGENT)["state"] == "away"
@@ -125,7 +123,9 @@ def test_display_order_key_and_late_arrival(tmp_path: Path) -> None:
         assert shown == ["b", "a", "d", "c", "f", "e"]
         after_d = store.room_events(ROOM, types=["message.post"], after=ids["d"])
         assert [e["data"]["text"] for e in after_d] == ["c", "f", "e"]
-        assert [e["data"]["text"] for e in store.room_events(ROOM, types=["message.post"], limit=2)] == [
+        assert [
+            e["data"]["text"] for e in store.room_events(ROOM, types=["message.post"], limit=2)
+        ] == [
             "b",
             "a",
         ]

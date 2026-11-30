@@ -17,8 +17,7 @@ from tests.store_support import message, node_start, room_create
 
 REPO = Path(__file__).resolve().parent.parent
 
-CHILD = textwrap.dedent(
-    """
+CHILD = textwrap.dedent("""
     import json, sys
     from culture_chat.store import Store
 
@@ -53,8 +52,7 @@ CHILD = textwrap.dedent(
         }
         result = store.append(ev)
         print("ACK " + eid + " " + str(result.position), flush=True)
-    """
-)
+    """)
 
 
 def test_acknowledged_message_survives_sigkill(tmp_path: Path) -> None:
@@ -164,4 +162,3 @@ def test_store_refuses_another_node(tmp_path: Path) -> None:
         Store(tmp_path / "n.db", "atlas")
     with pytest.raises(ValueError):
         Store(tmp_path / "m.db", "Bad-Node")
-

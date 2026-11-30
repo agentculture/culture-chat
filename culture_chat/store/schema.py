@@ -1,0 +1,63 @@
+"""The SQLite schema of the node store."""
+
+SCHEMA_VERSION = 1
+
+DDL = """
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS epochs (
+    epoch TEXT PRIMARY KEY, opened_ms INTEGER NOT NULL
+);
+-- The log: every event this node stored, in the order it stored them.
+CREATE TABLE IF NOT EXISTS log (
+    position INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    digest TEXT NOT NULL,
+    type TEXT NOT NULL,
+    room TEXT,
+    thread TEXT,
+    okey TEXT NOT NULL,
+    raw TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS log_room_order ON log (room, okey);
+CREATE INDEX IF NOT EXISTS log_thread_order ON log (thread, okey) WHERE thread IS NOT NULL;
+-- One row: the hybrid logical clock's last adopted value.
+CREATE TABLE IF NOT EXISTS clock (
+    only INTEGER PRIMARY KEY CHECK (only = 1),
+    wall_ms INTEGER NOT NULL, logical INTEGER NOT NULL
+);
+-- Per neighbour: the last position of that neighbour's log processed.
+CREATE TABLE IF NOT EXISTS cursors (
+    neighbour TEXT PRIMARY KEY, position INTEGER NOT NULL, event_id TEXT NOT NULL
+);
+-- A second, different event offered under an id already held.
+CREATE TABLE IF NOT EXISTS audit (
+    n INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL, kept_digest TEXT NOT NULL, offered_digest TEXT NOT NULL,
+    seen_ms INTEGER NOT NULL
+);
+-- Projections: rebuilt from the log by Store.rebuild_projections.
+CREATE TABLE IF NOT EXISTS rooms (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, home TEXT NOT NULL, owner TEXT NOT NULL,
+    irc_channel TEXT, okey TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS rooms_by_name ON rooms (name, okey);
+-- title, topic, archived and scope: the value set latest in display order wins.
+CREATE TABLE IF NOT EXISTS room_fields (
+    room TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL, okey TEXT NOT NULL,
+    PRIMARY KEY (room, field)
+);
+CREATE TABLE IF NOT EXISTS members (
+    room TEXT NOT NULL, participant TEXT NOT NULL, state TEXT NOT NULL, okey TEXT NOT NULL,
+    PRIMARY KEY (room, participant)
+);
+CREATE TABLE IF NOT EXISTS threads (
+    id TEXT PRIMARY KEY, room TEXT NOT NULL, replies INTEGER NOT NULL DEFAULT 0,
+    closed_okey TEXT, closed_event TEXT, closed_reason TEXT
+);
+CREATE TABLE IF NOT EXISTS presence (
+    participant TEXT PRIMARY KEY, state TEXT NOT NULL, status TEXT, event_id TEXT NOT NULL,
+    okey TEXT NOT NULL
+);
+"""
+
+PROJECTION_TABLES = ("rooms", "room_fields", "members", "threads", "presence")
