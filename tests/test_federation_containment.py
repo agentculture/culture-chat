@@ -61,7 +61,8 @@ def test_c_refuses_a_scoped_room_and_its_message_when_offered_anyway() -> None:
             assert refused_create["code"] == "out_of_scope"
             assert refused_message["frame"] == "refuse"
             assert refused_message["code"] in ("unknown_room", "out_of_scope")
-            assert not m["c"].holds(scoped) and not m["c"].holds(secret)
+            assert not m["c"].holds(scoped)
+            assert not m["c"].holds(secret)
             lines = m["c"].refusals()
             assert [(r["id"], r["code"], r["peer"]) for r in lines] == [
                 (scoped, "out_of_scope", "m"),

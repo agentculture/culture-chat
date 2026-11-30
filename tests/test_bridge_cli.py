@@ -103,7 +103,8 @@ def test_submit_run_stop_and_start_again_through_the_cli():
         assert sent.returncode == 0, sent.stderr
         run_id = json.loads(sent.stdout)["run_id"]
         held = r.store.token(run_id)
-        assert held and held not in sent.stdout + sent.stderr  # never printed
+        assert held
+        assert held not in sent.stdout + sent.stderr  # never printed
         r.core.state(run_id, "running")
         r.core.ask(run_id, "Which colour?")
 
@@ -131,12 +132,14 @@ def test_status_and_the_off_switch_through_the_cli():
     with rig() as r:
         env = _env(r)
         off = _cli(env, "replies", "off", *_state(r), "--json")
-        assert off.returncode == 0 and json.loads(off.stdout) == {"pass_replies": False}
+        assert off.returncode == 0
+        assert json.loads(off.stdout) == {"pass_replies": False}
         assert r.store.pass_replies() is False
         run_id = r.submit()
         status = _cli(env, "status", *_state(r), "--json")
         shown = json.loads(status.stdout)
-        assert shown["pass_replies"] is False and shown["not_passed"] == {}
+        assert shown["pass_replies"] is False
+        assert shown["not_passed"] == {}
         assert [run["run_id"] for run in shown["runs"]] == [run_id]
         text = _cli(env, "status", *_state(r))
         assert "replies passed on: off" in text.stdout
@@ -147,7 +150,9 @@ def test_the_bridge_exits_2_without_a_core_and_submit_refuses_another_host():
     with rig() as r:
         env = _env(r, CULTURE_AGENTS_SOCKET=str(Path(r.base) / "none.sock"))
         done = _cli(env, "run", *_state(r))
-        assert done.returncode == 2 and "hint:" in done.stderr and done.stdout == ""
+        assert done.returncode == 2
+        assert "hint:" in done.stderr
+        assert done.stdout == ""
         env = _env(r)
         refused = _cli(
             env,
@@ -166,7 +171,8 @@ def test_the_bridge_exits_2_without_a_core_and_submit_refuses_another_host():
             "--task",
             "t",
         )
-        assert refused.returncode == 1 and "own host" in refused.stderr
+        assert refused.returncode == 1
+        assert "own host" in refused.stderr
         assert not any(req[0] == "POST" for req in r.core.requests)
         tokens = r.base / "tokens"
         assert not tokens.exists() or os.listdir(tokens) == []

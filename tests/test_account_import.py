@@ -103,8 +103,10 @@ def test_each_conflict_is_reported_with_its_resolution(tmp_path) -> None:
     report = run_import(_accounts(tmp_path), three_sources(tmp_path))
     kinds = {(c["kind"], c["agent"]): c for c in report["conflicts"]}
     foreign = kinds[("foreign_copy_ignored", "thor-alice")]
-    assert foreign["source"] == "atlas" and "thor" in foreign["resolution"]
-    assert "revoked" in foreign["detail"] and "active" in foreign["detail"]
+    assert foreign["source"] == "atlas"
+    assert "thor" in foreign["resolution"]
+    assert "revoked" in foreign["detail"]
+    assert "active" in foreign["detail"]
     assert ("unknown_node", "zed-ghost") in kinds
     assert ("not_a_mesh_id", "Atlas-Upper") in kinds
     assert len(report["conflicts"]) == 3
@@ -120,7 +122,8 @@ def test_running_the_import_twice_changes_nothing(tmp_path) -> None:
     again = run_import(accounts, sources)
     assert accounts.path.read_bytes() == before
     assert os.stat(accounts.path).st_mtime_ns == stamp
-    assert again["added"] == [] and again["updated"] == []
+    assert again["added"] == []
+    assert again["updated"] == []
     assert len(again["unchanged"]) == 7
 
 
@@ -134,11 +137,13 @@ def test_the_first_sign_in_stores_a_stronger_hash_and_a_second_import_still_chan
     assert entry["wrapped"] is True
     assert accounts.verify("thor-alice", secret_of("thor-alice")) == "active"
     upgraded = json.loads(accounts.path.read_text())["agents"]["thor-alice"]
-    assert "wrapped" not in upgraded and upgraded["hash"] != entry["hash"]
+    assert "wrapped" not in upgraded
+    assert upgraded["hash"] != entry["hash"]
     assert accounts.verify("thor-alice", secret_of("thor-alice")) == "active"
     after_signin = accounts.path.read_bytes()
     report = run_import(accounts, sources)
-    assert report["updated"] == [] and accounts.path.read_bytes() == after_signin
+    assert report["updated"] == []
+    assert accounts.path.read_bytes() == after_signin
 
 
 def test_a_secret_rotated_in_the_source_replaces_the_stored_one(tmp_path) -> None:
@@ -232,11 +237,13 @@ def test_a_bad_source_stops_the_whole_import_and_writes_nothing(tmp_path, docume
 
 
 def test_a_missing_source_file_is_an_error(tmp_path) -> None:
+    accounts = _accounts(tmp_path)
     with pytest.raises(ImportError_):
-        run_import(_accounts(tmp_path), {"thor": tmp_path / "nope.json"})
+        run_import(accounts, {"thor": tmp_path / "nope.json"})
 
 
 def test_a_node_name_must_be_a_node_name(tmp_path) -> None:
     sources = three_sources(tmp_path)
+    accounts = _accounts(tmp_path)
     with pytest.raises(ImportError_):
-        run_import(_accounts(tmp_path), {"Thor-1": sources["thor"]})
+        run_import(accounts, {"Thor-1": sources["thor"]})

@@ -48,17 +48,20 @@ def test_version_compatibility(server, ok):
 )
 def test_a_refused_core_is_named_with_both_versions(server, words):
     problem = version_problem(server)
-    assert problem and all(w in problem for w in words)
+    assert problem
+    assert all(w in problem for w in words)
 
 
 def test_a_core_of_a_newer_minor_is_refused_clearly_not_as_an_invalid_answer():
     with short_dir() as base:
         core = FakeCore(base / "core.sock", api="4.1").start()
         try:
+            client = CoreClient(core.path)
             with pytest.raises(CoreError) as err:
-                CoreClient(core.path).run(RUN)
+                client.run(RUN)
             assert err.value.code == "incompatible_version"
-            assert "4.1" in err.value.message and "4.0" in err.value.message
+            assert "4.1" in err.value.message
+            assert "4.0" in err.value.message
             assert core.requests == [("GET", "/v1/version", None)]
         finally:
             core.stop()
@@ -68,11 +71,12 @@ def test_a_core_of_another_major_is_refused_before_anything_is_sent():
     with short_dir() as base:
         core = FakeCore(base / "core.sock", api="3.3").start()
         try:
+            client = CoreClient(core.path)
             with pytest.raises(CoreError) as err:
-                CoreClient(core.path).submit({})
+                client.submit({})
             assert err.value.code == "invalid"  # an invalid body is never sent ...
             with pytest.raises(CoreError) as err:
-                CoreClient(core.path).run(RUN)
+                client.run(RUN)
             assert err.value.code == "incompatible_version"
             assert core.requests == [("GET", "/v1/version", None)]  # ... and nothing else was
         finally:
@@ -81,8 +85,9 @@ def test_a_core_of_another_major_is_refused_before_anything_is_sent():
 
 def test_no_core_is_unavailable():
     with short_dir() as base:
+        client = CoreClient(base / "none.sock")
         with pytest.raises(CoreError) as err:
-            CoreClient(base / "none.sock").version()
+            client.version()
         assert err.value.code == "unavailable"
 
 
@@ -108,8 +113,9 @@ def test_an_answer_that_breaks_the_contract_is_internal_and_never_used():
         body = b'{"api_version": "4.0", "node": "thor"}'  # core_version is missing
         head = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body)
         _serve_once(base / "c.sock", head + body)
+        client = CoreClient(base / "c.sock")
         with pytest.raises(CoreError) as err:
-            CoreClient(base / "c.sock").version()
+            client.version()
         assert err.value.code == "internal"
 
 
@@ -122,8 +128,9 @@ def test_a_chunked_answer_is_read_whole():
         _serve_once(base / "c.sock", answer)
         status, headers, body = unixhttp.request(str(base / "c.sock"), "GET", "/v1/version")
         assert (status, body) == (200, b'{"a": 1}')
+        socket_path = str(base / "c.sock")
         with pytest.raises(ValueError):
-            unixhttp.request(str(base / "c.sock"), "GET", "/v1 x")
+            unixhttp.request(socket_path, "GET", "/v1 x")
 
 
 def test_tokens_are_kept_one_file_per_run_owner_only(tmp_path):

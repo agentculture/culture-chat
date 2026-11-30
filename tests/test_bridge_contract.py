@@ -108,7 +108,8 @@ def _target(path: Path) -> str:
 def test_every_culture_agents_fixture_of_these_files_validates_or_fails_as_named():
     source = _need_source()
     valid, invalid = _fixtures(source, "valid"), _fixtures(source, "invalid")
-    assert len(valid) > 50 and len(invalid) > 50
+    assert len(valid) > 50
+    assert len(invalid) > 50
     for path in valid:
         instance = json.loads(path.read_text(encoding="utf-8"))
         assert contract.problems(_target(path), instance) == [], path.name

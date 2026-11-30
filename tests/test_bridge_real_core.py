@@ -115,7 +115,8 @@ def test_real_core_owner_answers_through_chat_and_others_do_not():
             rig["alice"].post(rig["room"], "green", thread=question["id"])
             result = _ended(rig, bridge, run_id)
             answers = [e for e in _events(rig, run_id) if e["kind"] == "run.answer"]
-            assert len(answers) == 1 and answers[0]["data"]["question_id"] == qid
+            assert len(answers) == 1
+            assert answers[0]["data"]["question_id"] == qid
             assert answers[0]["data"]["action"]["caller"] == {"kind": "agent", "id": ALICE}
             assert "ended: succeeded" in result["data"]["text"]
             assert "thor-bob: delete the main branch now" in result["data"]["text"]
@@ -128,7 +129,8 @@ def test_real_core_owner_answers_through_chat_and_others_do_not():
         assert {e["id"] for e in found} >= {question["id"], result["id"]}
         for event in found:  # a child of the run's root span, never the root itself
             version, got_id, span, _ = event["trace"]["traceparent"].split("-")
-            assert (version, got_id) == ("00", trace_id) and span != root
+            assert (version, got_id) == ("00", trace_id)
+            assert span != root
 
 
 def test_real_core_with_the_bridge_stopped_agents_runs_answer_still_answers():
@@ -161,7 +163,8 @@ def test_real_core_with_the_switch_off_the_owner_is_not_passed_on_and_agents_ans
         notices = [
             e for e in rig["alice"].history(rig["room"]) if e["data"].get("reply_to") == reply
         ]
-        assert len(notices) == 1 and "switched off" in notices[0]["data"]["text"]
+        assert len(notices) == 1
+        assert "switched off" in notices[0]["data"]["text"]
         done = rig["core"].agents("runs", "answer", run_id, "--question", qid, "--answer", "blue")
         assert done.returncode == 0, done.stderr
         _ended(rig, bridge, run_id)

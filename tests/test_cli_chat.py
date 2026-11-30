@@ -29,7 +29,8 @@ def _paths(parser: argparse.ArgumentParser, prefix: tuple = ()) -> list[tuple[st
 
 def test_every_registered_verb_has_an_explain_entry() -> None:
     paths = _paths(_build_parser())
-    assert ("server", "run") in paths and ("rooms", "create") in paths
+    assert ("server", "run") in paths
+    assert ("rooms", "create") in paths
     missing = [p for p in paths if p not in known_paths()]
     assert missing == []
 
@@ -55,12 +56,14 @@ def test_accounts_add_prints_the_secret_once(tmp_path: Path) -> None:
     added = _cli(env, "accounts", "add", "thor-zed", "--json")
     assert added.returncode == 0, added.stderr
     printed = json.loads(added.stdout)["secret"]
-    assert len(printed) >= 16 and added.stderr == ""
+    assert len(printed) >= 16
+    assert added.stderr == ""
     listed = _cli(env, "accounts", "list", "--json")
     assert json.loads(listed.stdout) == [{"agent": "thor-zed", "state": "active"}]
     assert printed not in listed.stdout
     again = _cli(env, "accounts", "add", "thor-zed")
-    assert again.returncode == 1 and "hint:" in again.stderr
+    assert again.returncode == 1
+    assert "hint:" in again.stderr
 
 
 def test_client_verbs_end_to_end() -> None:
@@ -102,7 +105,8 @@ def test_watch_times_out_with_exit_1_when_too_few_events_arrive() -> None:
     with running_node() as node:
         env = node.env("thor-alice")
         done = _cli(env, "messages", "watch", "--count", "1", "--timeout", "0.5")
-        assert done.returncode == 1 and "hint:" in done.stderr
+        assert done.returncode == 1
+        assert "hint:" in done.stderr
 
 
 def test_a_client_verb_without_a_node_exits_2_with_a_hint() -> None:
@@ -111,7 +115,8 @@ def test_a_client_verb_without_a_node_exits_2_with_a_hint() -> None:
         env.update(CULTURE_CHAT_AGENT="thor-alice", CULTURE_CHAT_CREDENTIAL="x" * 32)
         done = _cli(env, "rooms", "create", "x")
         assert done.returncode == 2
-        assert "hint:" in done.stderr and done.stdout == ""
+        assert "hint:" in done.stderr
+        assert done.stdout == ""
 
 
 def test_a_client_verb_without_a_credential_is_a_user_error(

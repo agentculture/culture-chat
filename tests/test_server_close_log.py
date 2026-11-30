@@ -32,7 +32,8 @@ def test_a_wrong_credential_is_logged_with_the_reason_and_no_secret():
         with pytest.raises(ChatError):
             Client.connect("thor-alice", WRONG, socket_path=node.socket, timeout=5.0)
         log = _wait_for(node, "unauthenticated")
-        assert "thor-alice" in log and WRONG not in log
+        assert "thor-alice" in log
+        assert WRONG not in log
         assert node.secrets["thor-alice"] not in log
         assert len([x for x in log.splitlines() if "closed by the node" in x]) == 1
 
@@ -43,7 +44,8 @@ def test_a_suspended_account_is_logged_when_the_node_ends_its_session():
         try:
             Accounts(node.state / "accounts.json").set_state("thor-bob", "suspended")
             log = _wait_for(node, "suspended")
-            assert "thor-bob" in log and node.secrets["thor-bob"] not in log
+            assert "thor-bob" in log
+            assert node.secrets["thor-bob"] not in log
         finally:
             bob.close()
 
@@ -72,4 +74,5 @@ def test_a_failure_that_shows_the_node_gone_carries_its_status_and_stderr():
         caught = exc
     assert caught is not None
     notes = "\n".join(getattr(caught, "__notes__", []))
-    assert "exited with status" in notes and "its stderr" in notes
+    assert "exited with status" in notes
+    assert "its stderr" in notes

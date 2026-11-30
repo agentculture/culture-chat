@@ -126,7 +126,8 @@ def test_a_failed_start_after_upgrade_returns_to_the_older_build(wheels, monkeyp
         assert cli("service", "install", "--wheel", str(old), *args).returncode == 0
         monkeypatch.setenv("FAKE_SYSTEMCTL_FAIL", "start culture-chat-server")
         out = cli("service", "upgrade", "--wheel", str(new), *args)
-        assert out.returncode == 2 and "hint:" in out.stderr
+        assert out.returncode == 2
+        assert "hint:" in out.stderr
         assert _version(base / "root") == "0.11.1"
 
 
@@ -138,7 +139,8 @@ def test_upgrade_is_a_dry_run_by_default(wheels, monkeypatch) -> None:
         assert cli("service", "install", "--wheel", str(old), *args, "--apply",
                    "--installer-arg=--no-deps").returncode == 0  # fmt: skip
         out = cli("service", "upgrade", "--wheel", str(new), *args)
-        assert out.returncode == 0 and "dry run" in out.stdout.lower()
+        assert out.returncode == 0
+        assert "dry run" in out.stdout.lower()
         assert _version(base / "root") == "0.11.1"
         assert not (base / "root" / "releases" / "0.11.2").exists()
 

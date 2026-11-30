@@ -121,7 +121,8 @@ def test_stored_presence_has_no_field_about_runs() -> None:
             rows = db.execute("SELECT raw FROM log WHERE type = 'presence.update'").fetchall()
         finally:
             db.close()
-        assert rows and presence
+        assert rows
+        assert presence
         for (raw,) in rows:
             event = json.loads(raw)
             assert set(event) <= {"v", "id", "type", "hlc", "sender", "trace", "data", "sig"}

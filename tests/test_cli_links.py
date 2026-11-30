@@ -28,7 +28,9 @@ def test_cert_trust_and_peers_verbs_edit_the_local_files() -> None:
         got = _cli("links", "cert", "--node", "thor", "--state-dir", a, "--json")
         assert got.returncode == 0, got.stderr
         entry = json.loads(got.stdout)
-        assert entry["node"] == "thor" and entry["cert"] and len(entry["fingerprint"]) == 64
+        assert entry["node"] == "thor"
+        assert entry["cert"]
+        assert len(entry["fingerprint"]) == 64
         again = json.loads(
             _cli("links", "cert", "--node", "thor", "--state-dir", a, "--json").stdout
         )
@@ -40,14 +42,16 @@ def test_cert_trust_and_peers_verbs_edit_the_local_files() -> None:
         assert [t["node"] for t in listed] == ["thor"]
         assert listed[0]["fingerprint"] == entry["fingerprint"]
         twice = _cli("links", "admit", "odin", entry["cert"], "--state-dir", b)
-        assert twice.returncode == 1 and "hint:" in twice.stderr  # one key, two names
+        assert twice.returncode == 1
+        assert "hint:" in twice.stderr  # one key, two names
         assert _cli("links", "revoke", "thor", "--state-dir", b).returncode == 0
         assert json.loads(_cli("links", "trust", "--state-dir", b, "--json").stdout) == []
         assert _cli("links", "revoke", "thor", "--state-dir", b).returncode == 1
 
         assert _cli("links", "dial", "thor", "127.0.0.1:7100", "--state-dir", b).returncode == 0
         bad = _cli("links", "dial", "odin", "thor:7100", "--state-dir", b)
-        assert bad.returncode == 1 and "hint:" in bad.stderr
+        assert bad.returncode == 1
+        assert "hint:" in bad.stderr
         peers = json.loads(_cli("links", "peers", "--state-dir", b, "--json").stdout)
         assert peers == [{"node": "thor", "address": "127.0.0.1:7100"}]
         assert _cli("links", "forget", "thor", "--state-dir", b).returncode == 0

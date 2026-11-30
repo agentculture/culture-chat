@@ -44,15 +44,18 @@ def test_every_originated_event_verifies_with_the_node_key_and_validates() -> No
             sig = base64.b64decode(event["sig"].removeprefix("ed25519:"))
             public.verify(sig, signing_input(event))
         tampered = dict(events[-1], hlc={"wall_ms": 1, "logical": 0})
+        signature = base64.b64decode(tampered["sig"][8:])
+        message = signing_input(tampered)
         with pytest.raises(InvalidSignature):
-            public.verify(base64.b64decode(tampered["sig"][8:]), signing_input(tampered))
+            public.verify(signature, message)
 
 
 def test_node_key_signs_and_verifies(tmp_path) -> None:
     key = NodeKey.load_or_create(tmp_path / "k" / "node.key")
     event = {"v": 1, "id": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.1", "type": "x.y", "data": {}}
     event["sig"] = key.sign(event)
-    assert event["sig"].startswith("ed25519:") and len(event["sig"]) == 96
+    assert event["sig"].startswith("ed25519:")
+    assert len(event["sig"]) == 96
     assert NodeKey.verify(key.public_b64, event)
     assert not NodeKey.verify(key.public_b64, dict(event, type="x.z"))
     again = NodeKey.load_or_create(tmp_path / "k" / "node.key")

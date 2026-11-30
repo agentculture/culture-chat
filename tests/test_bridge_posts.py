@@ -87,7 +87,8 @@ def test_a_run_without_a_conversation_posts_nowhere():
         )["run"]["id"]
         r.core.state(direct, "succeeded")
         steps(bridge)
-        assert r.run_posts(quiet) == [] and r.run_posts(direct) == []
+        assert r.run_posts(quiet) == []
+        assert r.run_posts(direct) == []
         assert r.store.record(quiet)["skip"] == "no_conversation"
         assert r.store.record(direct) is None
 
@@ -121,9 +122,11 @@ def test_with_the_bridge_stopped_no_presence_shows_run_state():
         for event in presences:
             assert set(event["data"]) <= {"participant", "state", "status"}
             assert event["sender"] != {"kind": "agent", "id": "thor-bridge"}
-            assert run_id not in str(event["data"]) and "run" not in str(event["data"])
+            assert run_id not in str(event["data"])
+            assert "run" not in str(event["data"])
         for row in r.stored_presence():
-            assert run_id not in str(row) and "thor-bridge" not in row[0]
+            assert run_id not in str(row)
+            assert "thor-bridge" not in row[0]
         # The closed presence schema refuses any field about runs.
         bad = {"participant": {"kind": "agent", "id": "thor-bridge"}, "state": "online"}
         assert problems("presence.update.json#/$defs/data", dict(bad, run={"run_id": run_id}))

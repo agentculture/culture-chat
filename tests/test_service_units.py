@@ -29,15 +29,17 @@ def test_bridge_unit_follows_the_server_and_restarts() -> None:
     assert "Wants=culture-chat-server-thor.service" in text
     assert "Requires=" not in text  # the bridge must not take the server down with it
     assert "ExecStart=/opt/cc/current/bin/culture-chat bridge run" in text
-    assert "Restart=on-failure" in text and "WantedBy=default.target" in text
+    assert "Restart=on-failure" in text
+    assert "WantedBy=default.target" in text
     assert "Environment=CULTURE_CHAT_SOCKET=/run/cc/node.sock" in text
     assert "EnvironmentFile=-/st/bridge.env" in text
 
 
 @pytest.mark.parametrize("bad", ["a b", "a%b", 'a"b', "a$b", "a\nb"])
 def test_a_path_systemd_would_reinterpret_is_refused(bad: str) -> None:
+    exe, state, secrets = Path("/opt") / bad, Path("/st"), Path("/s")
     with pytest.raises(units.UnitError):
-        units.render_server("thor", Path("/opt") / bad, Path("/st"), Path("/s"))
+        units.render_server("thor", exe, state, secrets)
 
 
 def test_dry_run_is_the_default_and_changes_nothing(tmp_path: Path, monkeypatch) -> None:
@@ -52,7 +54,8 @@ def test_dry_run_is_the_default_and_changes_nothing(tmp_path: Path, monkeypatch)
     assert out.returncode == 0, out.stderr
     report = json.loads(out.stdout)
     assert report["dry_run"] is True
-    assert not unit_dir.exists() and not root.exists()
+    assert not unit_dir.exists()
+    assert not root.exists()
     assert calls(log) == []
     assert any("culture-chat-server-thor.service" in step for step in report["steps"])
 
@@ -84,7 +87,8 @@ def test_a_dev_checkout_root_is_refused(tmp_path: Path, monkeypatch) -> None:
         "--root", str(tmp_path / "proj" / ".venv" / "cc"), "--apply",
     )  # fmt: skip
     assert out.returncode == 1
-    assert "hint:" in out.stderr and not (tmp_path / "u").exists()
+    assert "hint:" in out.stderr
+    assert not (tmp_path / "u").exists()
 
 
 def test_start_stop_and_uninstall_order_and_keep_the_state(tmp_path: Path, monkeypatch) -> None:

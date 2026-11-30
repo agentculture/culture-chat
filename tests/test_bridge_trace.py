@@ -83,9 +83,11 @@ def test_a_run_without_trace_context_is_posted_without_it_and_the_audit_says_so(
         r.core.state(run_id, "failed")
         steps(bridge)
         posts = r.run_posts(run_id)
-        assert len(posts) == 2 and all("trace" not in e for e in posts)
+        assert len(posts) == 2
+        assert all("trace" not in e for e in posts)
         lines = [x for x in r.store.audit_lines() if x["what"] == "posted_without_trace"]
-        assert len(lines) == 1 and lines[0]["run_id"] == run_id  # once per run
+        assert len(lines) == 1
+        assert lines[0]["run_id"] == run_id  # once per run
 
 
 def test_a_record_from_an_older_bridge_has_no_trace_and_none_is_invented():
@@ -134,4 +136,5 @@ def test_no_module_of_the_bridge_computes_a_trace_id_from_a_run_id():
                 assert not text.startswith("trace:"), f"{path.name}: {text!r}"
             if isinstance(node, ast.FunctionDef):
                 assert node.name not in ("trace_id_of", "context_for"), f"{path.name}: {node.name}"
-    assert not hasattr(trace, "trace_id_of") and not hasattr(trace, "context_for")
+    assert not hasattr(trace, "trace_id_of")
+    assert not hasattr(trace, "context_for")

@@ -180,7 +180,8 @@ def _doc() -> str:
 
 def test_protocol_document_states_its_status():
     status = [line for line in _doc().splitlines() if line.startswith("Status:")]
-    assert status and status[0].startswith(("Status: pending", "Status: approved")), status
+    assert status
+    assert status[0].startswith(("Status: pending", "Status: approved")), status
 
 
 @pytest.mark.parametrize("event_type", cs.EVENT_TYPES)
@@ -197,4 +198,5 @@ def test_document_lists_no_event_type_without_a_schema():
 
 def test_document_names_the_epoch_as_the_field_that_prevents_reuse():
     text = _doc()
-    assert "`epoch`" in text and "restored" in text
+    assert "`epoch`" in text
+    assert "restored" in text

@@ -23,6 +23,11 @@ def _hello(sock: socket.socket, agent: str, secret: str) -> dict:
     return json.loads(sock.makefile("rb").readline())
 
 
+def _subscribe_then_wait(client) -> None:
+    client.subscribe([])
+    client.next_event(timeout=10.0)
+
+
 def test_a_change_of_the_accounts_file_ends_only_the_session_of_an_inactive_account() -> None:
     with running_node(agents=("thor-alice", "thor-bob", "thor-carol")) as node:
         accounts = Accounts(node.state / "accounts.json")
@@ -35,8 +40,7 @@ def test_a_change_of_the_accounts_file_ends_only_the_session_of_an_inactive_acco
             accounts.add("thor-dave")  # the file changes; nobody's state does
             accounts.set_state("thor-bob", "suspended")  # and bob's does
             with pytest.raises((ChatError, ConnectionError)):
-                bob.subscribe([])
-                bob.next_event(timeout=10.0)  # the watcher ran: bob's session ended
+                _subscribe_then_wait(bob)  # the watcher ran: bob's session ended
             # a signed-in active session survives the same change, and so does a client
             # that had connected and not yet signed in
             assert alice.create_room("still-here")

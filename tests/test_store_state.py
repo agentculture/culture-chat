@@ -68,13 +68,15 @@ def test_state_is_read_back_after_a_restart(tmp_path: Path) -> None:
         texts = [e["data"]["text"] for e in store.room_events(ROOM, types=["message.post"])]
         assert texts == ["root message", "a reply"]
         thread = store.thread(f"thor.{EPOCH_A}.4")
-        assert thread["room"] == ROOM and thread["replies"] == 1
+        assert thread["room"] == ROOM
+        assert thread["replies"] == 1
         assert thread["closed_event"] == f"thor.{EPOCH_A}.8"
         replies = store.room_events(ROOM, thread=f"thor.{EPOCH_A}.4")
         assert [e["data"]["text"] for e in replies] == ["a reply"]
         (presence,) = store.presence()
         assert presence["participant"] == AGENT
-        assert presence["state"] == "online" and presence["status"] == "busy"
+        assert presence["state"] == "online"
+        assert presence["status"] == "busy"
         assert store.presence(OTHER) is None
 
 
@@ -142,10 +144,12 @@ def test_log_is_read_by_position_and_cursor(tmp_path: Path) -> None:
         assert store.cursor("atlas") is None
         ev = message(4, ROOM, "from atlas", node="atlas")
         r = store.append(ev, cursor=Cursor("atlas", 17, ev["id"]))
-        assert r.status == "stored" and r.position == 9
+        assert r.status == "stored"
+        assert r.position == 9
         assert store.cursor("atlas") == Cursor("atlas", 17, ev["id"])
         dup = store.append(ev, cursor=Cursor("atlas", 18, ev["id"]))
-        assert dup.status == "duplicate" and dup.position == 9
+        assert dup.status == "duplicate"
+        assert dup.position == 9
         assert store.cursor("atlas").position == 18  # a duplicate is processed
         store.set_cursor(Cursor("atlas", 19, "atlas.X.1"))  # a refused event
         assert store.cursor("atlas").position == 19
@@ -160,11 +164,13 @@ def test_duplicate_same_content_and_conflict(tmp_path: Path) -> None:
         assert store.append(first).status == "stored"
         assert store.recognise(first) == "same"
         again = store.append(first)
-        assert again.status == "duplicate" and again.position == 2
+        assert again.status == "duplicate"
+        assert again.position == 2
         other = message(3, ROOM, "two")
         assert store.recognise(other) == "conflict"
         refused = store.append(other)
-        assert refused.status == "conflict" and refused.position == 2
+        assert refused.status == "conflict"
+        assert refused.position == 2
         assert store.get(first["id"]).event["data"]["text"] == "one"  # first is kept
         assert store.last_position() == 2
         assert len(store.audit()) == 1
@@ -187,10 +193,12 @@ def test_hlc_is_read_back_at_start_and_skew_is_not_adopted(tmp_path: Path) -> No
         # a received event 59 s ahead is adopted; 61 s ahead is stored but not adopted
         ok = message(1, ROOM, node="atlas", wall_ms=1000 + 59_000, logical=3)
         r = store.append(ok, now_ms=1000)
-        assert not r.skewed and store.hlc == {"wall_ms": 60_000, "logical": 3}
+        assert not r.skewed
+        assert store.hlc == {"wall_ms": 60_000, "logical": 3}
         far = message(2, ROOM, node="atlas", wall_ms=1000 + 61_000, logical=0)
         r = store.append(far, now_ms=1000)
-        assert r.status == "stored" and r.skewed
+        assert r.status == "stored"
+        assert r.skewed
         assert store.hlc == {"wall_ms": 60_000, "logical": 3}
     with Store(path, "thor") as store:
         assert store.hlc == {"wall_ms": 60_000, "logical": 3}

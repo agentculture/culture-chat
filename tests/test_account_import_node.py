@@ -38,7 +38,8 @@ def test_cli_import_signs_an_agent_in_on_a_running_node_then_a_revocation_locks_
         done = _import(env, sources)
         assert done.returncode == 0, done.stderr
         report = json.loads(done.stdout)
-        assert len(report["added"]) == 7 and len(report["conflicts"]) == 3
+        assert len(report["added"]) == 7
+        assert len(report["conflicts"]) == 3
         secret = secret_of("thor-alice")
         with Client.connect("thor-alice", secret, socket_path=node.socket, timeout=10.0) as c:
             assert c.node
@@ -57,7 +58,13 @@ def test_cli_import_signs_an_agent_in_on_a_running_node_then_a_revocation_locks_
             Client.connect("thor-alice", secret, socket_path=node.socket, timeout=10.0)
         assert caught.value.code == "suspended"
         third = json.loads(_import(env, sources).stdout)
-        assert third["added"] == [] and third["updated"] == []
+        assert third["added"] == []
+        assert third["updated"] == []
+
+
+def _subscribe_then_wait(client) -> None:
+    client.subscribe([])
+    client.next_event(timeout=10.0)
 
 
 def test_a_state_change_closes_the_agents_open_session_without_another_frame(tmp_path) -> None:
@@ -68,8 +75,7 @@ def test_a_state_change_closes_the_agents_open_session_without_another_frame(tmp
             done = _cli(env, "accounts", "revoke", "thor-alice", "--json")
             assert done.returncode == 0, done.stderr
             with pytest.raises((ChatError, ConnectionError)):
-                alice.subscribe([])
-                alice.next_event(timeout=10.0)
+                _subscribe_then_wait(alice)
             bob_ok = connect(node, "thor-bob")
             bob_ok.close()
         finally:
@@ -91,5 +97,6 @@ def test_cli_import_of_a_bad_source_exits_1_and_writes_nothing(tmp_path) -> None
     bad.write_text("nope")
     env = dict(os.environ, CULTURE_CHAT_STATE_DIR=str(tmp_path / "state"))
     done = _cli(env, "accounts", "import", f"thor={bad}")
-    assert done.returncode == 1 and "hint:" in done.stderr
+    assert done.returncode == 1
+    assert "hint:" in done.stderr
     assert not (tmp_path / "state" / "accounts.json").exists()

@@ -32,8 +32,9 @@ def test_a_trust_list_refuses_one_name_for_two_keys_or_one_key_for_two_names() -
         x, y = trust_entry(d / "x.key", "thor"), trust_entry(d / "y.key", "thor")
         with pytest.raises(TrustError):
             TrustList.from_entries([x, y])
+        renamed = dict(x, node="odin")
         with pytest.raises(TrustError):
-            TrustList.from_entries([x, dict(x, node="odin")])
+            TrustList.from_entries([x, renamed])
         with pytest.raises(TrustError):
             TrustList.from_entries([{"node": "Thor", "cert": x["cert"]}])
         trust = TrustList.from_entries([x])
@@ -61,14 +62,18 @@ def test_a_peers_file_names_nodes_and_addresses() -> None:
         assert read_peers(d / "none.json") == []
 
 
+def _link_and_read(rogue, port, trusted) -> None:
+    link = RogueLink(rogue, port, trusted)
+    link.read(timeout=5)
+
+
 def test_a_peer_outside_the_trust_list_is_disconnected_before_any_frame() -> None:
     with short_dir() as folder:
         stranger = Rogue("m", folder)
         with mesh(("a",), []) as m:
             trusted = [trust_entry(m["a"].state / "node.key", "a")]
             with pytest.raises((ssl.SSLError, ConnectionError, OSError)):
-                link = RogueLink(stranger, m["a"].port, trusted)
-                link.read(timeout=5)
+                _link_and_read(stranger, m["a"].port, trusted)
 
 
 def test_a_client_refuses_a_server_whose_key_it_does_not_trust() -> None:
@@ -145,7 +150,9 @@ def test_a_node_with_an_invalid_trust_list_or_listen_address_does_not_start() ->
         base = [sys.executable, "-m", "culture_chat", "server", "run", "--node", "a"]
         base += ["--socket", str(d / "n.sock"), "--state-dir", str(d / "state")]
         bad_trust = subprocess.run(base + ["--listen", "127.0.0.1:9"], capture_output=True)
-        assert bad_trust.returncode == 2 and b"trust" in bad_trust.stderr
+        assert bad_trust.returncode == 2
+        assert b"trust" in bad_trust.stderr
         (d / "state" / "trust.json").write_text("[]")
         by_name = subprocess.run(base + ["--listen", "thor:7100"], capture_output=True)
-        assert by_name.returncode == 2 and b"hint:" in by_name.stderr
+        assert by_name.returncode == 2
+        assert b"hint:" in by_name.stderr

@@ -63,11 +63,14 @@ def test_a_reply_from_another_identity_is_shown_as_not_passed_on_and_never_answe
         assert notices[0]["data"]["text"].startswith("Not passed on to run")
         assert "thor-bob" in notices[0]["data"]["text"]
         assert "only thor-alice may answer" in notices[0]["data"]["text"]
-        assert "run" not in notices[0]["data"] and "mentions" not in notices[0]["data"]
+        assert "run" not in notices[0]["data"]
+        assert "mentions" not in notices[0]["data"]
         assert r.store.counts() == {"not_owner": 1}
         (line,) = r.store.audit_lines()
-        assert line["what"] == "reply_not_passed" and line["sender"] == BOB
-        assert line["reply"] == reply and line["run_id"] == run_id
+        assert line["what"] == "reply_not_passed"
+        assert line["sender"] == BOB
+        assert line["reply"] == reply
+        assert line["run_id"] == run_id
 
         r.alice.post(r.room, "red", thread=question["id"])  # the owner still can
         steps(bridge)
@@ -113,7 +116,8 @@ def test_a_reply_that_does_not_fit_the_question_is_not_passed_on():
         r.alice.post(r.room, "deny: not today", thread=question["id"])
         steps(bridge)
         (answer,) = r.core.answers(run_id)
-        assert answer["data"]["decision"] == "deny" and answer["data"]["answer"] == "not today"
+        assert answer["data"]["decision"] == "deny"
+        assert answer["data"]["answer"] == "not today"
 
 
 def test_talk_in_the_thread_with_no_question_waiting_is_counted_but_not_answered():

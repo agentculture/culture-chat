@@ -82,7 +82,8 @@ def test_the_flagged_bridge_account_can_post_run_output() -> None:
         with connect(node, "thor-bridge") as bridge:
             bridge.join(room)
             event = _post(bridge, room, "real result")
-        assert event and _stored(node, "real result") == 1
+        assert event
+        assert _stored(node, "real result") == 1
 
 
 def test_the_flag_changes_with_the_file_and_not_with_a_restart() -> None:
@@ -131,7 +132,8 @@ def test_an_imported_account_never_gains_the_flag(tmp_path) -> None:
         assert done.returncode == 0, done.stderr
         assert _accounts(node).is_bridge("thor-bridge") is False
         refused = _cli(node, "accounts", "bridge", "thor-bridge", "--on")
-        assert refused.returncode == 1 and "imported" in refused.stderr
+        assert refused.returncode == 1
+        assert "imported" in refused.stderr
         assert _accounts(node).is_bridge("thor-bridge") is False
         # a flag planted by hand on an imported entry is not honoured, and an import clears it
         with _accounts(node).edit() as data:
@@ -174,4 +176,5 @@ def test_planted_the_refusal_is_the_flag_and_only_the_flag() -> None:
             with _accounts(node).edit() as data:
                 data["agents"]["thor-bob"]["bridge"] = True
             assert _post(bob, room, "planted ok")
-        assert _stored(node, "planted") == 0 and _stored(node, "planted ok") == 1
+        assert _stored(node, "planted") == 0
+        assert _stored(node, "planted ok") == 1
