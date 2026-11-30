@@ -29,29 +29,37 @@ from tests.server_support import READY_TIMEOUT, _read_line, short_dir, stop_node
 LINK_TIMEOUT = 30.0
 
 
-_LOW, _HIGH = 10000, 32000  # below the kernel's ephemeral range (32768 to 60999)
-_NEXT = [_LOW + secrets.randbelow(_HIGH - _LOW)]
+_LOW, _WIDTH = 10000, 300  # below the kernel's ephemeral range (32768 to 60999)
+
+
+def _worker() -> int:
+    name = os.environ.get("PYTEST_XDIST_WORKER", "gw0")
+    return int(name[2:]) % 70 if name[2:].isdigit() else 0
+
+
+_NEXT = [secrets.randbelow(_WIDTH)]
 
 
 def free_port() -> int:
-    """A loopback port nothing holds now, from below the ephemeral range.
+    """A loopback port nothing holds now, from a block of this xdist worker alone.
 
     The port is written into trust and peer files before the node binds it, so it
     is released in between. The kernel's own choice (``bind`` to 0) comes from the
-    ephemeral range, where any outgoing connection of any process may take it
-    first (EADDRINUSE at the node's start: 3 failures in about 50 runs of the suite
-    under load). Each process starts at a random place in the range and counts up.
+    ephemeral range, where any outgoing connection may take it first, and a random
+    choice shared by several workers collides between them (EADDRINUSE at the
+    node's start: 3 failures in about 50 runs of the suite under load). Each worker
+    counts up in its own block of 300 ports below that range.
     """
-    for _ in range(_HIGH - _LOW):
-        port = _NEXT[0]
-        _NEXT[0] = _LOW + (port - _LOW + 1) % (_HIGH - _LOW)
+    for _ in range(_WIDTH):
+        port = _LOW + _worker() * _WIDTH + _NEXT[0]
+        _NEXT[0] = (_NEXT[0] + 1) % _WIDTH
         with socket.socket() as probe:
             try:
                 probe.bind(("127.0.0.1", port))
             except OSError:
                 continue
             return port
-    raise RuntimeError("no free loopback port below 32000")
+    raise RuntimeError("no free loopback port in this worker's block")
 
 
 def eventually(check: Callable[[], Any], timeout: float = LINK_TIMEOUT, what: str = "") -> Any:
