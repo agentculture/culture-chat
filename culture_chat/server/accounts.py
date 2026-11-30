@@ -121,6 +121,35 @@ class Accounts:
                 )
             entry["state"] = state
 
+    def set_bridge(self, agent: str, on: bool) -> None:
+        """Mark an account added here as a bridge identity of this node, or clear the mark.
+
+        The mark lets the account post a message marked as run output
+        (``docs/bridge.md``). It is local state: an imported account cannot carry it.
+        """
+        with self.edit() as data:
+            entry = data["agents"].get(agent)
+            if entry is None:
+                raise ValueError(f"no account for {agent}")
+            if "imported" in entry:
+                raise ValueError(
+                    f"{agent} was imported: an imported account is never a bridge identity; "
+                    "add the bridge's account here with 'accounts add'"
+                )
+            if on:
+                entry["bridge"] = True
+            else:
+                entry.pop("bridge", None)
+
+    def is_bridge(self, agent: str) -> bool:
+        """Whether the account is marked as a bridge identity (read from the file each time).
+
+        Only the boolean ``true`` on an account added here counts, so a hand edit to
+        anything else, or a mark on an imported entry, is not honoured.
+        """
+        entry = self._read()["agents"].get(agent)
+        return entry is not None and self.is_bridge_entry(entry)
+
     def state(self, agent: str) -> str | None:
         entry = self._read()["agents"].get(agent)
         return entry["state"] if entry else None
@@ -154,4 +183,14 @@ class Accounts:
 
     def list(self) -> list[dict[str, str]]:
         agents = self._read()["agents"]
-        return [{"agent": name, "state": agents[name]["state"]} for name in sorted(agents)]
+        return [
+            dict(
+                {"agent": name, "state": agents[name]["state"]},
+                **({"bridge": True} if self.is_bridge_entry(agents[name]) else {}),
+            )
+            for name in sorted(agents)
+        ]
+
+    @staticmethod
+    def is_bridge_entry(entry: dict[str, Any]) -> bool:
+        return entry.get("bridge") is True and "imported" not in entry

@@ -18,7 +18,7 @@ is the opt-in.) `service status` only reads.
 | Unit | Runs | Notes |
 |------|------|-------|
 | `culture-chat-server-<node>.service` | `<root>/current/bin/culture-chat server run --node <node> --socket S --state-dir D` | restarts on failure |
-| `culture-chat-bridge-<node>.service` | `<root>/current/bin/culture-chat bridge run` | `After=` and `Wants=` the server; `Environment=` for the socket and state; `EnvironmentFile=-<state>/bridge.env` (optional, mode 0600, for the bridge's account secret) |
+| `culture-chat-bridge-<node>.service` | `<root>/current/bin/culture-chat bridge run` | `After=` and `Wants=` the server; `Environment=` for the socket and state; `EnvironmentFile=-<state>/bridge.env` (optional, mode 0600, for the bridge's account secret; the account is added with `accounts add` and marked with `accounts bridge <id> --on`, or the node refuses the bridge's run posts) |
 
 Both units name `<root>/current/bin/culture-chat`. `current` is a symlink onto a
 release, so an upgrade changes what the units run without rewriting them. The

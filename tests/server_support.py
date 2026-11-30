@@ -102,12 +102,17 @@ def short_dir() -> Iterator[Path]:
 
 @contextmanager
 def running_node(
-    name: str = "thor", agents: tuple[str, ...] = ("thor-alice", "thor-bob")
+    name: str = "thor",
+    agents: tuple[str, ...] = ("thor-alice", "thor-bob"),
+    bridges: tuple[str, ...] = (),
 ) -> Iterator[Node]:
+    """A node process with these accounts; ``bridges`` are marked as bridge identities."""
     with short_dir() as base:
         state, socket = base / "state", base / "run" / "node.sock"
         accounts = Accounts(state / "accounts.json")
         secrets = {agent: accounts.add(agent) for agent in agents}
+        for agent in bridges:
+            accounts.set_bridge(agent, True)
         proc = start_node(name, socket, state)
         try:
             ready = json.loads(_read_line(proc, READY_TIMEOUT))

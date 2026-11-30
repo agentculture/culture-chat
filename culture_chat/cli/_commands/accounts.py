@@ -14,6 +14,7 @@ COMMANDS = [
     (("accounts", "add"), "add an agent account and print its secret once"),
     (("accounts", "list"), "list accounts and their states (never a secret)"),
     (("accounts", "import"), "import agent accounts from each node's agentirc accounts.json"),
+    (("accounts", "bridge"), "mark or unmark an account as this node's run bridge identity"),
     (("accounts", "suspend"), "suspend an account added here (its open sessions end)"),
     (("accounts", "revoke"), "revoke an account added here (its open sessions end)"),
     (("accounts", "activate"), "make a suspended account active again"),
@@ -33,6 +34,7 @@ imported with `accounts import`; see `docs/accounts.md`.
 - `culture-chat accounts add <mesh-id>` — add an account, print its secret.
 - `culture-chat accounts list` — list accounts.
 - `culture-chat accounts import <node>=<file>...` — import the IRC stack's accounts.
+- `culture-chat accounts bridge <mesh-id> --on|--off` — mark the run bridge's account.
 - `culture-chat accounts suspend|revoke|activate <mesh-id>` — change the state of an
   account added here.
 - `culture-chat accounts overview` — list these verbs.
@@ -74,6 +76,19 @@ source stops the import before anything is written (exit 1). The report lists
 it never holds a secret or a hash. Message history is not imported.
 
     culture-chat accounts import thor=/path/accounts.json atlas=/path/b.json [--json]
+""",
+    ("accounts", "bridge"): """\
+# culture-chat accounts bridge
+
+Marks an account added with `accounts add` as a bridge identity of this node
+(`--on`), or clears the mark (`--off`). Only a bridge identity may post a message
+marked as run output; the node refuses that post from anyone else with
+`not_permitted`. The mark is in the account's entry in `accounts.json` (mode
+0600), is off by default, and is read at each such post, so a change takes effect
+for the next post without restarting the node. An imported account cannot be
+marked (exit 1): add the bridge's account here. Exit 1 for an unknown account.
+
+    culture-chat accounts bridge thor-bridge --on [--state-dir DIR] [--json]
 """,
     ("accounts", "suspend"): """\
 # culture-chat accounts suspend
@@ -137,7 +152,9 @@ def cmd_list(args: argparse.Namespace) -> int:
     if args.json:
         emit_result(listed, json_mode=True)
     else:
-        lines = [f"{a['agent']} {a['state']}" for a in listed] or ["(no accounts)"]
+        lines = [
+            f"{a['agent']} {a['state']}{' bridge' if a.get('bridge') else ''}" for a in listed
+        ] or ["(no accounts)"]
         emit_result("\n".join(lines), json_mode=False)
     return 0
 
@@ -149,6 +166,22 @@ def _change(args: argparse.Namespace, state: str) -> int:
         raise CliError(EXIT_USER_ERROR, str(err), "see: culture-chat accounts list") from None
     emit_result(
         {"agent": args.agent, "state": state} if args.json else f"{args.agent} {state}",
+        json_mode=args.json,
+    )
+    return 0
+
+
+def cmd_bridge(args: argparse.Namespace) -> int:
+    try:
+        _accounts(args).set_bridge(args.agent, args.on)
+    except ValueError as err:
+        raise CliError(EXIT_USER_ERROR, str(err), "see: culture-chat accounts list") from None
+    emit_result(
+        (
+            {"agent": args.agent, "bridge": args.on}
+            if args.json
+            else f"{args.agent} bridge {'on' if args.on else 'off'}"
+        ),
         json_mode=args.json,
     )
     return 0
@@ -218,5 +251,10 @@ def register(sub: argparse._SubParsersAction) -> None:
         changer = verb(verbs, name, text, func)
         changer.add_argument("agent", help="The agent's mesh id.")
         changers.append(changer)
-    for p in (add, lst, imp, *changers):
+    bridge = verb(verbs, "bridge", "Mark an account as the run bridge's.", cmd_bridge)
+    bridge.add_argument("agent", help="The agent's mesh id.")
+    mark = bridge.add_mutually_exclusive_group(required=True)
+    mark.add_argument("--on", dest="on", action="store_true", help="Mark the account.")
+    mark.add_argument("--off", dest="on", action="store_false", help="Clear the mark.")
+    for p in (add, lst, imp, bridge, *changers):
         p.add_argument("--state-dir", help="State directory (default: XDG state dir).")

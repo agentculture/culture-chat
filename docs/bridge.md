@@ -27,6 +27,41 @@ answering a run on another member. `bridge submit` refuses an agent of another
 node before anything is sent, and the serving loop never reads a run whose id
 names another node.
 
+## The bridge's account, and who may post run output
+
+Run output in chat comes only from the bridge. The node enforces it where an
+event is created: a `message.post` that carries `run` is refused with
+`not_permitted` unless the signed-in sender is a **bridge identity of this node**.
+Nothing is stored or delivered for a refused post.
+
+A bridge identity is an account marked as one in this node's `accounts.json`
+(owner-only, mode 0600, like the rest of the file). Create and mark the
+bridge's account on the node's host:
+
+```bash
+culture-chat accounts add thor-bridge        # prints the secret once
+culture-chat accounts bridge thor-bridge --on
+```
+
+The mark is off by default. The node reads it from the file at each post that
+carries `run`, so `--on` and `--off` take effect for the next post, without
+restarting the node and without ending the bridge's session. `accounts list`
+shows a marked account as `bridge`. An **imported** account cannot be marked
+(`accounts bridge` refuses it), a mark planted by hand on an imported entry is
+not honoured, and an import never turns the mark on and clears one found on an
+imported entry. An account added here keeps its mark through `accounts import`
+(the import reports `local_account_kept` and leaves it as it is). Only the
+boolean `true` counts.
+
+**Stated limit across nodes.** The check is made by the node where the post is
+created. A node that receives a run-marked message over a link does not repeat
+it: it cannot see the other node's accounts file, and under version 1 the
+origin is trusted for its own participants (the same trust that lets it vouch
+for any sender whose id starts with its name). So a node that is not honest, or
+whose accounts file an attacker controls, can put run output into rooms of other
+nodes. There is no registry of bridge identities across nodes. See
+[links](links.md).
+
 ## What it does
 
 1. `culture-chat bridge submit --for <identity> --room <room> [--thread <root>] ...`
