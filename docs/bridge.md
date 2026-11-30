@@ -111,7 +111,7 @@ keeps working, because the run does not depend on the bridge.
 | What | Where (default) | Mode |
 | --- | --- | --- |
 | Run records, switch, counts, audit, chat cursor | `<culture-chat state>/bridge/` (`--state-dir`) | directory 0700, files 0600 |
-| Run tokens, one file per run | `${XDG_STATE_HOME:-~/.local/state}/culture-agents/tokens/` (`--token-dir`, `$CULTURE_CHAT_BRIDGE_TOKEN_DIR`) | directory 0700, files 0600 |
+| Run tokens, one file per run | `${XDG_STATE_HOME:-$HOME/.local/state}/culture-agents/tokens/` (`--token-dir`, `$CULTURE_CHAT_BRIDGE_TOKEN_DIR`) | directory 0700, files 0600 |
 
 The token directory is the culture-agents CLI's own, so that `agents runs answer`
 (and `steer`, `cancel`) works for the same user on the same machine while the

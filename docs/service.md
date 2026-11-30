@@ -22,7 +22,7 @@ is the opt-in.) `service status` only reads.
 
 Both units name `<root>/current/bin/culture-chat`. `current` is a symlink onto a
 release, so an upgrade changes what the units run without rewriting them. The
-default root is `~/.local/share/culture-chat`; a root inside a `.venv` or a
+default root is `$HOME/.local/share/culture-chat`; a root inside a `.venv` or a
 `.worktrees*` directory is refused (the 2026-07-03 outage in `durable-mesh.md`),
 unless `--allow-dev-root` is given.
 
