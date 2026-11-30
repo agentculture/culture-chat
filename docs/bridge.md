@@ -126,11 +126,26 @@ question once.
 
 ## Trace context
 
-The control API carries no trace context for a run. The core's trace exporter
-derives a run's trace id from its run id (the first 16 bytes of
-`sha256("trace:" + run_id)`, `core/src/trace/otlp.ts`); the bridge derives the
-same id, with a span id per run event. A post can be found from the run's trace
-with `culture_chat.bridge.trace.find_posts(events, trace_id_of(run_id))`.
+Control API 4.0 gives every run `trace.traceparent` (W3C, version 00): the trace
+id on every span the core exports for the run, the id of the run's root span as
+the parent id, and a sampled flag that says whether the core is exporting at the
+time of the read. The bridge reads it from the core's answers and never computes
+a trace id from a run id (a test fails if any module under
+`culture_chat/bridge/` does).
+
+A post (a question, a result, a notice about a reply) carries a trace that is a
+child of the run's root span: the run's trace id, the run's parent id as the
+parent, a span id of the bridge's own (the same one for a repeated post of the
+same run event), and the flags as the core gave them. The bridge reads the run
+when it posts, so the flag is the core's state at that time; if the core cannot
+be reached it uses the last value it read (kept in the run's record). A record
+written by an older bridge has none until the first read.
+
+If a run has no trace context (a record without one and an answer without one),
+the bridge posts without a `trace` and writes one audit line,
+`posted_without_trace`, per run. It never invents one. A post can be found from
+the run's trace with `culture_chat.bridge.trace.find_posts(events, trace_id)`,
+where `trace_id` is the second field of the run's `traceparent`.
 
 ## The contract
 
@@ -138,6 +153,19 @@ The bridge validates every request it sends and every answer it reads against
 copies of the control API 4.0 schemas in `culture_chat/bridge/agents_contract/`
 (source commit and rules in its README), with culture-chat's own validator. An
 answer that does not validate is never used.
+
+The bridge does not use the cancel without the run token (`without_token`);
+it never cancels a run.
+
+**Version check.** At start, and before a submit (once per client of the core, before its first
+request), the bridge reads `GET /v1/version`. It refuses, naming both versions and writing nothing, a core
+of another major version, a core older than 4.0, and a core of a newer minor
+version than the vendored schemas (4.1 or later). The last is the safer choice:
+the contract calls adding a field a minor change, but the vendored Run schema is
+a closed object, so the bridge would refuse the newer core's answers as
+`internal` anyway, and validating leniently would let it act on values it was
+never checked against. A newer minor therefore needs the schemas copied again
+(`culture_chat/bridge/agents_contract/README.md`)
 
 ## Acceptance (task t10 of the D3 plan)
 
@@ -149,7 +177,8 @@ answer that does not validate is never used.
 | Run output naming another agent with an instruction is posted to a room that agent is in, and it starts no turn | `tests/test_bridge_posts.py::test_run_output_naming_another_agent_reaches_its_room_but_starts_no_turn`; the first real-core test | fake core and real core |
 | A run without a conversation posts nowhere; a run on another member is not served | `tests/test_bridge_posts.py::test_a_run_without_a_conversation_posts_nowhere`, `::test_a_run_on_another_member_is_not_served` | fake core only |
 | With the switch off, the owner's reply is not passed on, the thread says so, and `agents runs answer` still works | `tests/test_bridge_replies.py::test_with_the_switch_off_the_owner_is_not_passed_on_and_the_token_still_answers`; `tests/test_bridge_real_core.py::test_real_core_with_the_switch_off_the_owner_is_not_passed_on_and_agents_answers` | fake core and real core with the real `agents` CLI |
-| A message posted by the bridge can be found from the run's trace | `tests/test_bridge_posts.py::test_a_message_posted_by_the_bridge_can_be_found_from_the_runs_trace`; `tests/test_bridge_real_core.py::test_real_core_trace_id_is_the_one_the_cores_exporter_derives` | fake core; trace id equal to the real core's exporter |
+| A message posted by the bridge is a child of the run's root span and can be found from the run's trace | `tests/test_bridge_trace.py` (the post, the sampled flag, a notice, no trace, no derivation); `tests/test_bridge_real_core.py::test_real_core_owner_answers_through_chat_and_others_do_not` | fake core; the real core's `trace.traceparent` |
+| A core of another major, an older minor or a newer minor is refused naming both versions | `tests/test_bridge_core.py` | fake core |
 | With the bridge stopped, no participant's presence shows run state | `tests/test_bridge_posts.py::test_with_the_bridge_stopped_no_presence_shows_run_state`, `::test_the_bridge_package_never_sends_presence_or_opens_a_network_socket` | real chat node (core not involved) |
 
 The real-core tests are opt-in: `CULTURE_CHAT_BRIDGE_CORE=<culture-agents
@@ -158,6 +187,6 @@ with agentfront and jsonschema>`. Without them they skip as NOT VERIFIED.
 
 NOT VERIFIED: a real harness (Claude Code, OpenCode) behind the bridge; a run on
 another host; the bridge under the service unit; that the trace id lines up in a
-running Langfuse; a crash between posting and saving more than 24 hours before
+running Langfuse (the core's own tests compare the contract's value with its spans); a crash between posting and saving more than 24 hours before
 the restart (the request key has expired by then and the question would be
 posted again).
