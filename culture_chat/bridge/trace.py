@@ -50,7 +50,7 @@ def trace_id_in(event: dict[str, Any]) -> str | None:
 
 
 def find_posts(events: Iterable[dict[str, Any]], trace_id: str) -> list[dict[str, Any]]:
-    """The messages among ``events`` that carry ``trace_id`` (from a run's ``trace.traceparent``)."""
+    """The messages among ``events`` that carry ``trace_id`` (a run's, from its traceparent)."""
     return [
         e for e in events if e.get("type") == "message.post" and trace_id_in(e) == trace_id.lower()
     ]
