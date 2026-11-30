@@ -71,8 +71,10 @@ def _read_line(proc: subprocess.Popen, timeout: float) -> str:
     return buf.split(b"\n", 1)[0].decode()
 
 
-def start_node(name: str, socket: Path, state: Path, err: Path) -> subprocess.Popen:
-    """The node process; its stderr goes to the file ``err`` (never an unread pipe)."""
+def start_node(name: str, socket: Path, state: Path, err: Path | None = None) -> subprocess.Popen:
+    """The node process; its stderr goes to the file ``err``, else to a pipe the caller reads."""
+    if err is None:
+        return _popen(name, socket, state, subprocess.PIPE)
     with open(err, "ab") as stderr:
         return _popen(name, socket, state, stderr)
 
