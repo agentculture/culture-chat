@@ -18,7 +18,7 @@ OUTPUT_TAIL = 2000
 NOT_PASSED = {
     "not_owner": "only {owner} may answer this run",
     "replies_off": "the bridge's operator has switched off passing replies",
-    "no_token": "the bridge does not hold this run's token",
+    "no_token": "the bridge does not hold this run's token",  # nosec B105
     "not_an_answer": "{hint}",
     "ambiguous": "more than one run in this thread waits for an answer; reply to its question",
 }

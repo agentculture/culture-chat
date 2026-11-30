@@ -155,3 +155,19 @@ def test_the_bridge_package_never_sends_presence_or_opens_a_network_socket():
             if isinstance(node, ast.Attribute):
                 assert node.attr not in ("set_presence", "AF_INET", "AF_INET6"), path.name
                 assert node.attr != "create_connection", path.name
+
+
+def test_the_bridge_imports_nothing_of_the_chat_server():
+    for path in BRIDGE_PACKAGE.glob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom) and node.module:
+                assert not node.module.startswith("culture_chat.server"), path.name
+            if isinstance(node, ast.Import):
+                assert not any(a.name.startswith("culture_chat.server") for a in node.names)
+
+
+def test_the_bridge_doc_says_what_it_is_trusted_with_and_what_works_end_to_end():
+    doc = (BRIDGE_PACKAGE.parent.parent / "docs" / "bridge.md").read_text(encoding="utf-8")
+    assert "The bridge is trusted with every run on its host." in doc
+    assert "Questions work end to end with the stub harness only." in doc
+    assert "It serves runs on its own host only." in doc

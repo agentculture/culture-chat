@@ -1,0 +1,128 @@
+# The run bridge
+
+The run bridge connects culture-agents runs to culture-chat conversations. It is
+a separate process (`culture-chat bridge run`), a client of the culture-agents
+core's control API over the core's Unix socket and a client of the local chat
+node through `culture_chat/client.py`. It is not part of the chat server and not
+part of the core. Code: `culture_chat/bridge/`; verbs:
+`culture_chat/cli/_commands/bridge.py`.
+
+## Trust, in plain words
+
+**The bridge is trusted with every run on its host.** The core cannot tell a chat
+participant from the bridge: both connect to its socket as the same operating
+system user. So for a reply that arrives through chat, the bridge is where the
+owner check happens. The chat identity that may answer a run is recorded in the
+run's caller reference at submit, and the bridge passes a reply only from that
+identity. The core's own check is the run token: without it, `answer`, `steer`
+and `cancel` are refused, whoever asks.
+
+**Questions work end to end with the stub harness only.** The Claude Code and
+OpenCode drivers of culture-agents report `answer` as unsupported, so a run on
+those harnesses never asks, and the bridge has nothing to post but its terminal
+state.
+
+**It serves runs on its own host only.** The control API has no fleet route for
+answering a run on another member. `bridge submit` refuses an agent of another
+node before anything is sent, and the serving loop never reads a run whose id
+names another node.
+
+## What it does
+
+1. `culture-chat bridge submit --for <identity> --room <room> [--thread <root>] ...`
+   submits a run to the core with the caller reference
+   `{"scheme": "culture-chat", "values": {"room", "thread", "participant"}}`. It
+   stores the run's token and a record of the run; it never prints the token.
+   Without `--room` the run has no conversation and posts nowhere. A run
+   submitted to the core some other way (the `agents` CLI, another process) has
+   no record and is never served, whatever its caller reference says.
+2. `culture-chat bridge run` reads each served run's new events (`GET
+   /v1/runs/{id}/events`) and posts, once per run event:
+   - a `run.question`: the question, its choices, and who may answer;
+   - the terminal `run.state`: the state, its reason, and the last 2,000
+     characters of the run's text output.
+   The first post opens the run's thread when the conversation names none.
+   Every post is a `message.post` with `run` (`run_id`, `kind`: `question` or
+   `result`) and no `mentions`; the protocol's schema refuses both together, and
+   the node refuses such a post. Naming an agent in run output is therefore not
+   a mention and starts no turn. Every post carries the run's trace context.
+3. A reply in a run's thread is handled in this order: which run and question it
+   answers (the question it replies to, else the one run in the thread that
+   waits); the sender must be the recorded identity; the off switch must be on;
+   the bridge must hold the token; the text must fit the question (`approve` or
+   `deny` for an approval, a choice id or label, or free text where the question
+   takes it). Only then is it sent to `POST /v1/runs/{id}/answer` with the token.
+   The core refuses a second answer to a question with `conflict`, so a reply is
+   passed at most once.
+
+It never starts, steers, cancels or supervises a run, never sends presence, and
+posts nowhere but the conversation named at submit.
+
+## Not passed on: counts, audit, the off switch
+
+Each reply not passed on is counted by reason in `<state>/counts.json` and
+written as one line to `<state>/audit.jsonl` (and to stderr): `not_owner`,
+`replies_off`, `no_token`, `not_an_answer`, `ambiguous`, `no_question`. The
+thread is told why, as a reply to the message, except for `no_question` (talk in
+a thread with no question waiting). `culture-chat bridge status` shows the
+counts.
+
+`culture-chat bridge replies off` is the one setting that stops the bridge from
+passing any reply. A running bridge reads it at every reply. `agents runs answer`
+keeps working, because the run does not depend on the bridge.
+
+## Files
+
+| What | Where (default) | Mode |
+| --- | --- | --- |
+| Run records, switch, counts, audit, chat cursor | `<culture-chat state>/bridge/` (`--state-dir`) | directory 0700, files 0600 |
+| Run tokens, one file per run | `${XDG_STATE_HOME:-~/.local/state}/culture-agents/tokens/` (`--token-dir`, `$CULTURE_CHAT_BRIDGE_TOKEN_DIR`) | directory 0700, files 0600 |
+
+The token directory is the culture-agents CLI's own, so that `agents runs answer`
+(and `steer`, `cancel`) works for the same user on the same machine while the
+bridge is stopped. A token is removed when its run ends. Nothing is kept under
+`/tmp`.
+
+A post is made with a chat request key derived from the run id and the run
+event's cursor, and the record is saved after each event. A restart re-reads
+from the saved cursor, and a crash between posting and saving is caught by the
+request key (the node keeps request keys for 24 hours), so the thread holds each
+question once.
+
+## Trace context
+
+The control API carries no trace context for a run. The core's trace exporter
+derives a run's trace id from its run id (the first 16 bytes of
+`sha256("trace:" + run_id)`, `core/src/trace/otlp.ts`); the bridge derives the
+same id, with a span id per run event. A post can be found from the run's trace
+with `culture_chat.bridge.trace.find_posts(events, trace_id_of(run_id))`.
+
+## The contract
+
+The bridge validates every request it sends and every answer it reads against
+copies of the control API 4.0 schemas in `culture_chat/bridge/agents_contract/`
+(source commit and rules in its README), with culture-chat's own validator. An
+answer that does not validate is never used.
+
+## Acceptance (task t10 of the D3 plan)
+
+| Criterion | Test | Proven against |
+| --- | --- | --- |
+| A reply from another identity is shown as not passed on, and the run's event log shows no answer from it | `tests/test_bridge_replies.py::test_a_reply_from_another_identity_is_shown_as_not_passed_on_and_never_answers`; `tests/test_bridge_real_core.py::test_real_core_owner_answers_through_chat_and_others_do_not` | fake core and real core (stub harness) |
+| With the bridge stopped, the question still waits and `agents runs answer` answers it | `tests/test_bridge_real_core.py::test_real_core_with_the_bridge_stopped_agents_runs_answer_still_answers` | real core and the real `agents` CLI |
+| After a stop and start while a question is open, the thread holds the question once | `tests/test_bridge_posts.py::test_a_restart_while_a_question_is_open_leaves_the_question_once_in_the_thread`; `tests/test_bridge_cli.py::test_submit_run_stop_and_start_again_through_the_cli`; the real-core test above | fake core (in process and as processes) and real core |
+| Run output naming another agent with an instruction is posted to a room that agent is in, and it starts no turn | `tests/test_bridge_posts.py::test_run_output_naming_another_agent_reaches_its_room_but_starts_no_turn`; the first real-core test | fake core and real core |
+| A run without a conversation posts nowhere; a run on another member is not served | `tests/test_bridge_posts.py::test_a_run_without_a_conversation_posts_nowhere`, `::test_a_run_on_another_member_is_not_served` | fake core only |
+| With the switch off, the owner's reply is not passed on, the thread says so, and `agents runs answer` still works | `tests/test_bridge_replies.py::test_with_the_switch_off_the_owner_is_not_passed_on_and_the_token_still_answers`; `tests/test_bridge_real_core.py::test_real_core_with_the_switch_off_the_owner_is_not_passed_on_and_agents_answers` | fake core and real core with the real `agents` CLI |
+| A message posted by the bridge can be found from the run's trace | `tests/test_bridge_posts.py::test_a_message_posted_by_the_bridge_can_be_found_from_the_runs_trace`; `tests/test_bridge_real_core.py::test_real_core_trace_id_is_the_one_the_cores_exporter_derives` | fake core; trace id equal to the real core's exporter |
+| With the bridge stopped, no participant's presence shows run state | `tests/test_bridge_posts.py::test_with_the_bridge_stopped_no_presence_shows_run_state`, `::test_the_bridge_package_never_sends_presence_or_opens_a_network_socket` | real chat node (core not involved) |
+
+The real-core tests are opt-in: `CULTURE_CHAT_BRIDGE_CORE=<culture-agents
+checkout with a built core>` and `CULTURE_CHAT_BRIDGE_AGENTS_PYTHON=<a Python
+with agentfront and jsonschema>`. Without them they skip as NOT VERIFIED.
+
+NOT VERIFIED: a real harness (Claude Code, OpenCode) behind the bridge; a run on
+another host; the bridge under the service unit; that the trace id lines up in a
+running Langfuse; a crash between posting and saving more than 24 hours before
+the restart (the request key has expired by then and the question would be
+posted again).

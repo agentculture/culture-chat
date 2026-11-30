@@ -87,8 +87,8 @@ class ReplyHandler:
             reason = "not_owner"
         if not reason and not self.store.pass_replies():
             reason = "replies_off"
-        token = self.store.token(record["run_id"]) if not reason else None
-        if not reason and token is None:
+        held = self.store.token(record["run_id"]) if not reason else None
+        if not reason and held is None:
             reason = "no_token"
         if not reason:
             question = record["questions"][qid]["question"]
@@ -97,7 +97,7 @@ class ReplyHandler:
         if reason:
             self.not_passed(record, event, sender, reason, hint)
             return
-        self.pass_on(record, event, qid, token, fields)
+        self.pass_on(record, event, qid, held, fields)
 
     def not_passed(self, record: dict, event: dict, sender: str, reason: str, hint: str) -> None:
         run_id = record["run_id"]
