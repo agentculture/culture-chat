@@ -148,6 +148,21 @@ class StoreReads:
         )
         return [{"participant": json.loads(r["participant"]), "state": r["state"]} for r in rows]
 
+    def rooms_of(self, participant: dict[str, Any]) -> set[str]:
+        """The ids of the rooms a participant is a member of now."""
+        rows = self._all(
+            "SELECT room FROM members WHERE participant = ? AND state = 'joined'",
+            (pkey(participant),),
+        )
+        return {r["room"] for r in rows}
+
+    def is_member(self, room_id: str, participant: dict[str, Any]) -> bool:
+        row = self._one(
+            "SELECT 1 FROM members WHERE room = ? AND participant = ? AND state = 'joined'",
+            (room_id, pkey(participant)),
+        )
+        return row is not None
+
     def thread(self, thread_id: str) -> dict[str, Any] | None:
         row = self._one("SELECT * FROM threads WHERE id = ?", (thread_id,))
         return dict(row) if row else None

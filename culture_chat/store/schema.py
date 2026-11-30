@@ -35,6 +35,12 @@ CREATE TABLE IF NOT EXISTS audit (
     id TEXT NOT NULL, kept_digest TEXT NOT NULL, offered_digest TEXT NOT NULL,
     seen_ms INTEGER NOT NULL
 );
+-- A client's idempotency key (protocol "The client protocol"): kept 24 hours, per
+-- participant, written in the same transaction as the event it created.
+CREATE TABLE IF NOT EXISTS requests (
+    participant TEXT NOT NULL, request TEXT NOT NULL, event_id TEXT NOT NULL,
+    created_ms INTEGER NOT NULL, PRIMARY KEY (participant, request)
+);
 -- Projections: rebuilt from the log by Store.rebuild_projections.
 CREATE TABLE IF NOT EXISTS rooms (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, home TEXT NOT NULL, owner TEXT NOT NULL,

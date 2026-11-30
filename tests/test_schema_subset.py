@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests import schema_subset as ss
+from culture_chat.protocol import schema_subset as ss
 
 BASE = "https://culture.dev/contract/chat/"
 

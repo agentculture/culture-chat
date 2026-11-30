@@ -60,7 +60,8 @@ uv run teken cli doctor . --strict       # the agent-first rubric gate CI runs
 
 Every command supports `--json`. Results go to stdout, errors/diagnostics to
 stderr (never mixed). Exit codes: `0` success, `1` user error, `2` environment
-error, `3+` reserved. The runtime package has no third-party dependencies.
+error, `3+` reserved. The one runtime dependency is `cryptography`, used only
+by the server to sign events with the node key.
 
 ## Development
 

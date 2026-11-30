@@ -1,0 +1,186 @@
+"""Run one node in the foreground: key, store, ``node.start``, the Unix socket, sessions.
+
+``culture-chat server run`` calls :func:`serve`. The node makes no model call and
+opens no IRC connection; it listens only on its own Unix socket.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import fcntl
+import os
+import signal
+import socket
+import stat
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from culture_chat.protocol.framing import MAX_LINE
+from culture_chat.server.accounts import Accounts
+from culture_chat.server.keys import NodeKey
+from culture_chat.server.node import Node
+from culture_chat.server.session import Session
+from culture_chat.store import Store, StoredEvent
+from culture_chat.store.projection import pkey
+
+
+class ServerError(RuntimeError):
+    """The node cannot start: another node holds the state, a socket is live, a bad key."""
+
+
+@dataclass
+class Config:
+    node: str
+    socket: Path
+    state: Path
+
+    @property
+    def key_path(self) -> Path:
+        return self.state / "node.key"
+
+    @property
+    def store_path(self) -> Path:
+        return self.state / "node.db"
+
+    @property
+    def accounts_path(self) -> Path:
+        return self.state / "accounts.json"
+
+
+class Server:
+    """The live node: its sessions, by participant, and the hooks the node calls."""
+
+    def __init__(self, node: Node, accounts: Accounts):
+        self.node = node
+        self.accounts = accounts
+        self.sessions: set[Session] = set()
+        self.stopping = False
+        node.listeners.append(self._deliver)
+
+    def _deliver(self, stored: StoredEvent) -> None:
+        for session in list(self.sessions):
+            session.offer(stored)
+
+    def joined(self, session: Session) -> None:
+        self.sessions.add(session)
+
+    def left(self, session: Session) -> None:
+        """A session ended; when it was the participant's last, the node reports it offline."""
+        if session not in self.sessions or self.stopping:
+            return
+        self.sessions.discard(session)
+        who = session.participant
+        if not any(s.participant == who for s in self.sessions):
+            self._offline(who)
+
+    def _offline(self, who: dict[str, Any]) -> None:
+        last = self.node.store.presence(who)
+        if last is not None and last["state"] != "offline":
+            self.node.originate(
+                "presence.update", self.node.as_sender, {"participant": who, "state": "offline"}
+            )
+
+    def stop(self) -> None:
+        """Report every signed-in participant offline, then stop reacting to sessions ending."""
+        for who in {pkey(s.participant): s.participant for s in self.sessions}.values():
+            self._offline(who)
+        self.stopping = True
+        for session in list(self.sessions):
+            session.writer.close()
+
+    async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await Session(self, reader, writer).run()
+
+
+def _lock(state: Path) -> int:
+    fd = os.open(state / "node.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        raise ServerError(f"another node is running on {state}") from None
+    return fd
+
+
+def _private_dir(path: Path) -> None:
+    if not path.exists():
+        path.mkdir(parents=True, mode=0o700)
+    os.chmod(path, 0o700)
+
+
+def _clear_socket(path: Path) -> None:
+    """Remove a stale socket file; refuse when a node still answers on it."""
+    if not path.exists() and not path.is_symlink():
+        return
+    if not stat.S_ISSOCK(path.lstat().st_mode):
+        raise ServerError(f"{path} exists and is not a socket")
+    probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        probe.connect(str(path))
+    except OSError:
+        path.unlink()
+        return
+    finally:
+        probe.close()
+    raise ServerError(f"a node is already listening on {path}")
+
+
+async def _serve(config: Config, on_ready: Callable[[dict[str, Any]], None]) -> None:
+    _private_dir(config.state)
+    lock = _lock(config.state)
+    try:
+        try:
+            key = NodeKey.load_or_create(config.key_path)
+        except OSError as err:
+            raise ServerError(f"cannot use the node key: {err}") from None
+        _private_dir(config.socket.parent)
+        _clear_socket(config.socket)
+        store = Store(config.store_path, config.node)
+        try:
+            await _listen(config, Node(config.node, store, key), on_ready)
+        finally:
+            store.close()
+    finally:
+        os.close(lock)
+
+
+async def _listen(config: Config, node: Node, on_ready: Callable[[dict[str, Any]], None]) -> None:
+    node.start()
+    server = Server(node, Accounts(config.accounts_path))
+    old = os.umask(0o177)
+    try:
+        listener = await asyncio.start_unix_server(
+            server.handle, path=str(config.socket), limit=MAX_LINE
+        )
+    finally:
+        os.umask(old)
+    os.chmod(config.socket, 0o600)
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, stop.set)
+    try:
+        on_ready(
+            {
+                "node": node.name,
+                "epoch": node.epoch,
+                "socket": str(config.socket),
+                "public_key": node.key.public_b64,
+            }
+        )
+        await stop.wait()
+    finally:
+        listener.close()
+        server.stop()
+        await asyncio.wait_for(listener.wait_closed(), 5)
+        try:
+            config.socket.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def serve(config: Config, on_ready: Callable[[dict[str, Any]], None]) -> None:
+    """Run the node until SIGTERM or SIGINT. Raises :class:`ServerError` when it cannot start."""
+    asyncio.run(_serve(config, on_ready))

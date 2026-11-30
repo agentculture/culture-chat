@@ -23,6 +23,8 @@ from .projection import apply_event
 from .reads import Cursor, StoreReads
 from .schema import DDL, PROJECTION_TABLES, SCHEMA_VERSION
 
+REQUEST_KEEP_MS = 24 * 3600 * 1000
+
 
 class AppendResult(NamedTuple):
     status: Literal["stored", "duplicate", "conflict"]
@@ -180,14 +182,17 @@ class Store(StoreReads):
         event: dict[str, Any],
         *,
         cursor: Cursor | None = None,
+        request: tuple[str, str] | None = None,
         now_ms: int | None = None,
     ) -> AppendResult:
         """Store an event durably, once per id. Returns after COMMIT.
 
         ``same`` content under a held id is a ``duplicate``; different content is a
         ``conflict`` (the first is kept, an audit row is written). ``cursor``, when
-        given, is written in the same transaction, whatever the status. The caller
-        validates and verifies the event; this checks only what storage needs.
+        given, is written in the same transaction, whatever the status. ``request``,
+        (participant key, request key), is kept with a stored event for 24 hours
+        (:meth:`request_id`). The caller validates and verifies the event; this
+        checks only what storage needs.
         """
         pid = parse_id(event.get("id") if isinstance(event, dict) else None)
         if not isinstance(event.get("type"), str) or not isinstance(event.get("hlc"), dict):
@@ -228,6 +233,8 @@ class Store(StoreReads):
                         new_clock,
                     )
                     status = "stored"
+                    if request is not None:
+                        self._write_request(request, event["id"], now)
                 else:
                     position = held["position"]
                     status = "duplicate" if held["digest"] == digest else "conflict"
@@ -254,6 +261,27 @@ class Store(StoreReads):
             "event_id = excluded.event_id",
             tuple(cursor),
         )
+
+    def _write_request(self, request: tuple[str, str], event_id: str, now: int) -> None:
+        self._conn.execute("DELETE FROM requests WHERE created_ms <= ?", (now - REQUEST_KEEP_MS,))
+        self._conn.execute(
+            "INSERT INTO requests (participant, request, event_id, created_ms) "
+            "VALUES (?, ?, ?, ?) ON CONFLICT (participant, request) DO UPDATE SET "
+            "event_id = excluded.event_id, created_ms = excluded.created_ms",
+            (request[0], request[1], event_id, now),
+        )
+
+    def request_id(
+        self, participant: str, request: str, *, now_ms: int | None = None
+    ) -> str | None:
+        """The id of the event a participant's request key created in the last 24 hours."""
+        now = self._now() if now_ms is None else now_ms
+        row = self._one(
+            "SELECT event_id FROM requests WHERE participant = ? AND request = ? "
+            "AND created_ms > ?",
+            (participant, request, now - REQUEST_KEEP_MS),
+        )
+        return row["event_id"] if row else None
 
     def set_cursor(self, cursor: Cursor) -> None:
         """Record a neighbour's cursor alone (for an event refused and so not stored)."""
