@@ -82,6 +82,30 @@ class Server:
                 "presence.update", self.node.as_sender, {"participant": who, "state": "offline"}
             )
 
+    def _inactive(self) -> list[Session]:
+        return [s for s in list(self.sessions) if self.accounts.state(s.agent) != "active"]
+
+    async def enforce_accounts(self) -> None:
+        """End the open session of every account that is no longer active (protocol: hello)."""
+        loop = asyncio.get_running_loop()
+        for session in await loop.run_in_executor(None, self._inactive):
+            session.error("suspended", "the account is no longer active")
+            session.writer.close()
+
+    async def watch_accounts(self, every: float = 0.5) -> None:
+        """Check the accounts file when it changes; a state change must not wait for a frame."""
+        seen: tuple[int, int] | None = None
+        while True:
+            try:
+                info = os.stat(self.accounts.path)
+                now: tuple[int, int] | None = (info.st_mtime_ns, info.st_size)
+            except OSError:
+                now = None
+            if now != seen:
+                seen = now
+                await self.enforce_accounts()
+            await asyncio.sleep(every)
+
     def stop(self) -> None:
         """Report every signed-in participant offline, then stop reacting to sessions ending."""
         for who in {pkey(s.participant): s.participant for s in self.sessions}.values():
@@ -158,6 +182,7 @@ async def _listen(config: Config, node: Node, on_ready: Callable[[dict[str, Any]
         os.umask(old)
     os.chmod(config.socket, 0o600)
     stop = asyncio.Event()
+    watcher = asyncio.create_task(server.watch_accounts())
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
@@ -172,6 +197,7 @@ async def _listen(config: Config, node: Node, on_ready: Callable[[dict[str, Any]
         )
         await stop.wait()
     finally:
+        watcher.cancel()
         listener.close()
         server.stop()
         await asyncio.wait_for(listener.wait_closed(), 5)

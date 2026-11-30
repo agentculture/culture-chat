@@ -1,19 +1,24 @@
 """The node's agent accounts: a small owner-only file; each secret kept only as a scrypt hash.
 
 Standard library only, so ``culture-chat accounts add`` works without the
-server's dependency. Importing accounts from the IRC stack is a later task;
-until then an operator adds an account here and hands the agent its secret.
+server's dependency. An operator adds an account here and hands the agent its
+secret, or imports the accounts of the IRC stack (``account_import.py``). An
+imported account carries an ``imported`` marker and a ``wrapped`` flag until
+its first sign-in; ``docs/accounts.md`` says how that works.
 """
 
 from __future__ import annotations
 
 import base64
+import fcntl
 import hashlib
 import hmac
 import json
 import os
 import re
 import secrets
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +31,21 @@ def _hash(secret: str, salt: bytes, params: dict[str, int] = _SCRYPT) -> str:
     cost = {k: int(params[k]) for k in ("n", "r", "p")}
     digest = hashlib.scrypt(secret.encode("utf-8"), salt=salt, dklen=32, maxmem=2**26, **cost)
     return base64.b64encode(digest).decode("ascii")
+
+
+def direct_entry(secret: str) -> dict[str, Any]:
+    """The hash fields of an account whose secret is hashed as given, with a fresh salt."""
+    salt = secrets.token_bytes(16)
+    return {
+        "scrypt": dict(_SCRYPT, salt=base64.b64encode(salt).decode("ascii")),
+        "hash": _hash(secret, salt),
+    }
+
+
+def hash_matches(material: str, fields: dict[str, Any]) -> bool:
+    """Whether ``material`` hashes to ``fields`` (``scrypt`` parameters and salt, and ``hash``)."""
+    salt = base64.b64decode(fields["scrypt"]["salt"])
+    return hmac.compare_digest(_hash(material, salt, fields["scrypt"]), fields["hash"])
 
 
 class Accounts:
@@ -54,6 +74,25 @@ class Accounts:
             os.fsync(handle.fileno())
         os.replace(tmp, self.path)
 
+    @contextmanager
+    def edit(self) -> Iterator[dict[str, Any]]:
+        """Read, let the caller change, and write back only when something changed.
+
+        Held under a lock file, so the node upgrading a hash at a sign-in and an
+        operator's command never overwrite each other's change.
+        """
+        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(self.path.with_name(self.path.name + ".lock"), os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            data = self._read()
+            before = json.dumps(data, sort_keys=True)
+            yield data
+            if json.dumps(data, sort_keys=True) != before or not self.path.exists():
+                self._write(data)
+        finally:
+            os.close(fd)
+
     def add(self, agent: str, secret: str | None = None) -> str:
         """Add an agent account and return its secret (drawn here unless given)."""
         if not MESH_ID.match(agent) or len(agent) > 96:
@@ -61,41 +100,57 @@ class Accounts:
         secret = secret if secret is not None else secrets.token_urlsafe(32)
         if not 16 <= len(secret) <= 512:
             raise ValueError("a secret is 16 to 512 characters")
-        data = self._read()
-        if agent in data["agents"]:
-            raise ValueError(f"an account for {agent} already exists")
-        salt = secrets.token_bytes(16)
-        data["agents"][agent] = {
-            "scrypt": dict(_SCRYPT, salt=base64.b64encode(salt).decode("ascii")),
-            "hash": _hash(secret, salt),
-            "state": "active",
-        }
-        self._write(data)
+        with self.edit() as data:
+            if agent in data["agents"]:
+                raise ValueError(f"an account for {agent} already exists")
+            data["agents"][agent] = dict(direct_entry(secret), state="active")
         return secret
 
     def set_state(self, agent: str, state: str) -> None:
+        """Change an account added here. An imported one changes in its source."""
         if state not in STATES:
             raise ValueError(f"a state is one of {', '.join(STATES)}")
-        data = self._read()
-        if agent not in data["agents"]:
-            raise ValueError(f"no account for {agent}")
-        data["agents"][agent]["state"] = state
-        self._write(data)
+        with self.edit() as data:
+            entry = data["agents"].get(agent)
+            if entry is None:
+                raise ValueError(f"no account for {agent}")
+            if "imported" in entry:
+                raise ValueError(
+                    f"{agent} was imported: change it in the IRC stack's accounts file "
+                    "and run 'accounts import' again"
+                )
+            entry["state"] = state
 
     def state(self, agent: str) -> str | None:
         entry = self._read()["agents"].get(agent)
         return entry["state"] if entry else None
 
     def verify(self, agent: str, secret: str) -> str | None:
-        """The account's state when ``secret`` is its secret, else ``None``."""
+        """The account's state when ``secret`` is its secret, else ``None``.
+
+        An imported account whose hash is still ``wrapped`` is checked through the
+        SHA-256 of the secret (what the IRC stack stored); on a match its entry is
+        rewritten as a scrypt hash of the secret itself.
+        """
         entry = self._read()["agents"].get(agent)
         if entry is None:
             _hash(secret, b"\0" * 16)  # spend the same time for an unknown agent
             return None
+        wrapped = bool(entry.get("wrapped"))
+        material = hashlib.sha256(secret.encode("utf-8")).hexdigest() if wrapped else secret
         salt = base64.b64decode(entry["scrypt"]["salt"])
-        if not hmac.compare_digest(_hash(secret, salt, entry["scrypt"]), entry["hash"]):
+        if not hmac.compare_digest(_hash(material, salt, entry["scrypt"]), entry["hash"]):
             return None
+        if wrapped:
+            self._upgrade(agent, entry["hash"], secret)
         return entry["state"]
+
+    def _upgrade(self, agent: str, wrapped_hash: str, secret: str) -> None:
+        with self.edit() as data:
+            entry = data["agents"].get(agent)
+            if entry and entry.get("wrapped") and entry["hash"] == wrapped_hash:
+                entry.update(direct_entry(secret))
+                entry.pop("wrapped")
 
     def list(self) -> list[dict[str, str]]:
         agents = self._read()["agents"]
