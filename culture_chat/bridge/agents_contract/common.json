@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://culture.dev/contract/agents/common.json",
+  "title": "Shared definitions",
+  "description": "Identifiers, timestamps and small value types shared by every contract schema. See contract/README.md for semantics.",
+  "$defs": {
+    "node": {
+      "description": "Mesh node name, the `<node>` part of a `<node>-<agent>` identity. No hyphen, so the first hyphen of a mesh id always ends the node.",
+      "type": "string",
+      "pattern": "^[a-z0-9]{1,32}$"
+    },
+    "suffix": {
+      "description": "Agent suffix, the `<agent>` part of a `<node>-<agent>` identity (culture.yaml `suffix`).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 63,
+      "pattern": "^[a-z0-9_]+(-[a-z0-9_]+)*$"
+    },
+    "mesh_id": {
+      "description": "A mesh identity in `<node>-<agent>` form, used for agents and for principals (operators and agents). The node is 1 to 32 characters and the whole id at most 96.",
+      "type": "string",
+      "maxLength": 96,
+      "pattern": "^[a-z0-9]{1,32}-[a-z0-9_]+(-[a-z0-9_]+)*$"
+    },
+    "ulid": {
+      "description": "A ULID: 26 Crockford base32 characters, uppercase.",
+      "type": "string",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "run_id": {
+      "description": "Stable run id: `<node>-<agent>.run.<ULID>`, where `<node>-<agent>` is the executing agent's mesh id. At most 127 characters: a mesh id of at most 96, then the 31 of `.run.<ULID>`.",
+      "type": "string",
+      "maxLength": 127,
+      "pattern": "^[a-z0-9]{1,32}-[a-z0-9_]+(-[a-z0-9_]+)*\\.run\\.[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "session_id": {
+      "description": "Stable session id: `<node>-<agent>.ses.<ULID>`. At most 127 characters: a mesh id of at most 96, then the 31 of `.ses.<ULID>`.",
+      "type": "string",
+      "maxLength": 127,
+      "pattern": "^[a-z0-9]{1,32}-[a-z0-9_]+(-[a-z0-9_]+)*\\.ses\\.[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "action_id": {
+      "description": "Stable control-action id: `<node>-<agent>.act.<ULID>`, using the target run's agent. At most 127 characters: a mesh id of at most 96, then the 31 of `.act.<ULID>`.",
+      "type": "string",
+      "maxLength": 127,
+      "pattern": "^[a-z0-9]{1,32}-[a-z0-9_]+(-[a-z0-9_]+)*\\.act\\.[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "question_id": {
+      "description": "Stable id of a question a run asks its operator: `<node>-<agent>.qst.<ULID>`, using the run's agent. Assigned by the run's worker when it records the question, never by a harness or a client. At most 127 characters: a mesh id of at most 96, then the 31 of `.qst.<ULID>`.",
+      "type": "string",
+      "maxLength": 127,
+      "pattern": "^[a-z0-9]{1,32}-[a-z0-9_]+(-[a-z0-9_]+)*\\.qst\\.[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "harness_id": {
+      "description": "Harness identifier, a free lowercase string (for example `claude-code`, `opencode`). Deliberately not an enum.",
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "timestamp": {
+      "description": "RFC 3339 timestamp in UTC with a `Z` suffix and optional fractional seconds.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    },
+    "nullable_timestamp": {
+      "description": "A timestamp (same pattern as `timestamp`) or null.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    },
+    "repo_path": {
+      "description": "Absolute POSIX path of a repository on the core's host, with no `.` or `..` segments, no trailing slash and no control characters (a newline would hide a `..` segment from the pattern).",
+      "type": "string",
+      "maxLength": 4096,
+      "pattern": "^(?![\\s\\S]*[\\u0000-\\u001f])(?!.*/\\.\\.?(/|$))(/[^/]+)+$"
+    },
+    "idempotency_key": {
+      "description": "Caller-chosen key, recorded and returned. A repeat of the same key with the same request takes effect once, and the same key with a different request is a `conflict` (see README: idempotency keys).",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "cursor": {
+      "description": "Per-run event cursor: the first event is 1 and each next event is exactly 1 higher.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "api_version": {
+      "description": "API version `MAJOR.MINOR`.",
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+$"
+    },
+    "text": {
+      "description": "Free text from a caller or a harness (task, steer message, question, answer). Untrusted data, never a control command.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100000
+    },
+    "git_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "caller_ref": {
+      "description": "A caller's own reference for a run (4.0), for example the room and thread a chat bridge started it from and the chat identity that may answer it. Supplied at submit, stored with the run and returned unchanged on the run and on every event of its log. Opaque to the core: it never reads, compares or acts on it, and nothing in it is a control command or grants anything. Untrusted data. `scheme` names the system that made the reference; `values` holds up to 8 short named texts.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scheme", "values"],
+      "properties": {
+        "scheme": {
+          "description": "Who made the reference and how to read it, for example `culture-chat`. A lowercase word.",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+        },
+        "values": {
+          "description": "Named texts, for example `room`, `thread`, `participant`. Names are lowercase words; each value is 1 to 256 characters with no control character.",
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 8,
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-z0-9_]{0,31}$": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+            }
+          }
+        }
+      }
+    },
+    "run_token": {
+      "description": "The per-run token (4.0): 32 random bytes, base64url without padding. The core makes it when it accepts a submit and returns it only in that submit's response (README: run tokens). `steer`, `cancel` and `answer` of the run must carry it. It is never part of a run, an event, an action record, a log or a broker message, and the core stores only its SHA-256.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+    },
+    "principal": {
+      "description": "Who asked, as the request says: an operator or an agent, by mesh id. The core records it as supplied and does not authenticate it; authority comes from the owner-only socket and the allow-list, not from this field. What the core itself established about the caller is the run's `submitter`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "operator",
+            "agent"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/mesh_id"
+        }
+      }
+    },
+    "extension": {
+      "description": "The single opaque field for harness-specific data. Consumers must not depend on its contents, must not branch control flow on it, and must treat it as untrusted. Its shape is outside the contract and is not versioned.",
+      "type": "object"
+    }
+  }
+}

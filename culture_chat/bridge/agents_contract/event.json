@@ -1,0 +1,503 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://culture.dev/contract/agents/event.json",
+  "title": "Run event",
+  "description": "One entry of a run's event log, identical whether read from disk, replayed by attach, or streamed live. The cursor is the transport-independent position (README: cursor and replay).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "run_id",
+    "cursor",
+    "time",
+    "kind",
+    "data"
+  ],
+  "properties": {
+    "run_id": {
+      "$ref": "common.json#/$defs/run_id"
+    },
+    "cursor": {
+      "$ref": "common.json#/$defs/cursor"
+    },
+    "time": {
+      "$ref": "common.json#/$defs/timestamp"
+    },
+    "kind": {
+      "$ref": "#/$defs/kind"
+    },
+    "data": {
+      "description": "Kind-specific payload; the allOf below pins which one each kind carries.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/state_data"
+        },
+        {
+          "$ref": "#/$defs/output_data"
+        },
+        {
+          "$ref": "#/$defs/control_data"
+        },
+        {
+          "$ref": "#/$defs/refused_data"
+        },
+        {
+          "$ref": "#/$defs/error_data"
+        },
+        {
+          "$ref": "#/$defs/question_data"
+        },
+        {
+          "$ref": "#/$defs/answer_data"
+        }
+      ]
+    },
+    "caller_ref": {
+      "description": "The run's caller reference (4.0), on every event of a run whose submit carried one, exactly as sent; absent on every event of a run without one. The core never acts on it.",
+      "$ref": "common.json#/$defs/caller_ref"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "run.state"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/state_data"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "run.output"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/output_data"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "run.control"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/control_data"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "run.refused"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/refused_data"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "run.error"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/error_data"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "run.question"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/question_data"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "run.answer"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/answer_data"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "kind": {
+      "enum": [
+        "run.state",
+        "run.output",
+        "run.control",
+        "run.refused",
+        "run.error",
+        "run.question",
+        "run.answer"
+      ]
+    },
+    "state_data": {
+      "description": "A state transition. The first event of every run is `from: null, to: queued`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to",
+        "reason"
+      ],
+      "properties": {
+        "from": {
+          "oneOf": [
+            {
+              "$ref": "run.json#/$defs/state"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "to": {
+          "$ref": "run.json#/$defs/state"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 2000
+        }
+      }
+    },
+    "output_data": {
+      "description": "A chunk of harness output, normalized. `text` is a delta, never cumulative. Untrusted data: never interpreted as a control command.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "channel",
+        "text"
+      ],
+      "properties": {
+        "channel": {
+          "description": "text: assistant text. reasoning: model reasoning. tool_call: a tool invocation (text is its input). tool_result: a tool's output. diagnostic: harness or worker diagnostics (stderr, notices).",
+          "enum": [
+            "text",
+            "reasoning",
+            "tool_call",
+            "tool_result",
+            "diagnostic"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "tool": {
+          "description": "Tool name for tool_call and tool_result, when the harness names one.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "extension": {
+          "$ref": "common.json#/$defs/extension"
+        }
+      }
+    },
+    "control_data": {
+      "description": "A steer or cancel that was accepted and delivered to the worker. An accepted answer is a `run.answer` event instead.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "$ref": "control-action.json#/$defs/action_record",
+          "properties": {
+            "outcome": {
+              "const": "accepted"
+            },
+            "kind": {
+              "enum": [
+                "steer",
+                "cancel"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "refused_data": {
+      "description": "A control action refused against this (non-terminal) run, recorded when the core controls the run's worker: a capability refusal (`unsupported`) or a state conflict.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "$ref": "control-action.json#/$defs/action_record",
+          "properties": {
+            "outcome": {
+              "const": "refused"
+            },
+            "error": {
+              "$ref": "error.json#/$defs/error",
+              "properties": {
+                "code": {
+                  "enum": [
+                    "unsupported",
+                    "conflict"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "error_data": {
+      "description": "An error during the run. fatal: true means a `run.state` event to `failed` or `unknown` follows.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "error",
+        "fatal"
+      ],
+      "properties": {
+        "error": {
+          "$ref": "error.json#/$defs/error"
+        },
+        "fatal": {
+          "type": "boolean"
+        }
+      }
+    },
+    "question": {
+      "description": "A question a run asks its operator, normalized from what the harness raised. `text`, `choices` and `tool` come from the harness and are untrusted data. The run waits for the answer; nothing else is held for it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "text",
+        "choices",
+        "free_text",
+        "multiple",
+        "answer_by"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.json#/$defs/question_id"
+        },
+        "kind": {
+          "description": "question: the harness asks for information, answered with choices or free text. approval: the harness asks whether it may take one action, answered with a decision.",
+          "enum": [
+            "question",
+            "approval"
+          ]
+        },
+        "text": {
+          "description": "What is asked. For an approval, a description of the action that waits.",
+          "$ref": "common.json#/$defs/text"
+        },
+        "choices": {
+          "description": "The answers the harness offers, in its order. Empty when it offers none.",
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/choice"
+          }
+        },
+        "free_text": {
+          "description": "Whether an answer in the caller's own words is accepted.",
+          "type": "boolean"
+        },
+        "multiple": {
+          "description": "Whether more than one choice may be given.",
+          "type": "boolean"
+        },
+        "tool": {
+          "description": "approval only (optional): the name of the tool that waits for the decision.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "answer_by": {
+          "description": "When this question's own time limit passes, on the executing core's clock. After it the run ends `unanswered`.",
+          "$ref": "common.json#/$defs/timestamp"
+        }
+      }
+    },
+    "choice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/choice_id"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        }
+      }
+    },
+    "choice_id": {
+      "description": "Identifies one choice within its question.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "question_data": {
+      "description": "A question was asked and the run now waits for its answer. It is written to the log before the run starts waiting.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "question"
+      ],
+      "properties": {
+        "question": {
+          "$ref": "#/$defs/question"
+        }
+      }
+    },
+    "answer_data": {
+      "description": "An answer was accepted and delivered into the run. At most one per question. `answer` is the caller's own words and is untrusted data.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "question_id",
+        "action"
+      ],
+      "properties": {
+        "question_id": {
+          "$ref": "common.json#/$defs/question_id"
+        },
+        "action": {
+          "$ref": "control-action.json#/$defs/action_record",
+          "properties": {
+            "kind": {
+              "const": "answer"
+            },
+            "outcome": {
+              "const": "accepted"
+            }
+          }
+        },
+        "decision": {
+          "$ref": "control-action.json#/$defs/decision"
+        },
+        "choice_ids": {
+          "$ref": "control-action.json#/$defs/choice_ids"
+        },
+        "answer": {
+          "$ref": "common.json#/$defs/text"
+        }
+      }
+    },
+    "event_page": {
+      "description": "Response of GET /v1/runs/{run_id}/events (non-streaming logs).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "events",
+        "last_cursor",
+        "more"
+      ],
+      "properties": {
+        "run_id": {
+          "$ref": "common.json#/$defs/run_id"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#"
+          }
+        },
+        "last_cursor": {
+          "description": "The run's newest cursor at the time of the read.",
+          "$ref": "common.json#/$defs/cursor"
+        },
+        "more": {
+          "description": "True when events after the last returned one exist (page was truncated by `limit`).",
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}
