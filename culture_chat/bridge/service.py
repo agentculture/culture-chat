@@ -46,41 +46,59 @@ class Bridge:
         self.chat.subscribe(after=self.store.chat_position())
 
     def step(self, wait: float = 0.2) -> None:
-        for record in list(self.store.records()):
+        # A snapshot: serving a run rewrites its record file.
+        for record in tuple(self.store.records()):
             self.serve(record)
         self.replies.handle(wait)
 
     # -- runs -> chat -------------------------------------------------------------
 
     def serve(self, record: dict[str, Any]) -> None:
-        if record.get("done") or record.get("skip"):
+        if not self._servable(record):
             return
+        while True:
+            page = self._read_page(record)
+            if page is None or not self._apply_events(record, page["events"]):
+                return
+            if not page["more"]:
+                return
+
+    def _servable(self, record: dict[str, Any]) -> bool:
+        """Whether the run is one to serve now; a run that is not is skipped, with its reason."""
+        if record.get("done") or record.get("skip"):
+            return False
         run_id = record["run_id"]
         if run_id.split("-", 1)[0] != self.node:
             self._skip(record, "other_member", f"the run is on {run_id.split('-', 1)[0]}")
-            return
+            return False
         if record.get("room") is None:
             self._skip(record, "no_conversation", "", audit=False)
-            return
-        while True:
-            try:
-                page = self.core.events(run_id, after=record["cursor"])
-            except CoreError as err:
-                if err.code == "not_found":
-                    self._skip(record, "not_found", err.message)
-                elif err.code != "unavailable":
-                    self.log(f"bridge: reading {run_id}: {err}")
-                return
-            for event in page["events"]:
-                if event.get("caller_ref") != record["caller_ref"]:
-                    self._skip(record, "caller_ref_mismatch", f"event {event['cursor']}")
-                    return
-                if not self._handle(record, event):
-                    return
-                record["cursor"] = event["cursor"]
-                self.store.save_record(record)
-            if not page["more"]:
-                return
+            return False
+        return True
+
+    def _read_page(self, record: dict[str, Any]) -> dict[str, Any] | None:
+        """The run's next page of events, or ``None`` when it cannot be read now."""
+        run_id = record["run_id"]
+        try:
+            return self.core.events(run_id, after=record["cursor"])
+        except CoreError as err:
+            if err.code == "not_found":
+                self._skip(record, "not_found", err.message)
+            elif err.code != "unavailable":
+                self.log(f"bridge: reading {run_id}: {err}")
+            return None
+
+    def _apply_events(self, record: dict[str, Any], events: list[dict[str, Any]]) -> bool:
+        """Handle a page's events in order; ``False`` stops serving the run."""
+        for event in events:
+            if event.get("caller_ref") != record["caller_ref"]:
+                self._skip(record, "caller_ref_mismatch", f"event {event['cursor']}")
+                return False
+            if not self._handle(record, event):
+                return False
+            record["cursor"] = event["cursor"]
+            self.store.save_record(record)
+        return True
 
     def _handle(self, record: dict[str, Any], event: dict[str, Any]) -> bool:
         """Act on one run event; ``False`` stops serving the run (its record says why)."""

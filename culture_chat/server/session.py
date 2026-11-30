@@ -226,13 +226,10 @@ class Session:
             self.error("invalid", wrong[0])
             return
         rooms = frame.get("rooms")
-        for room in rooms or ():
-            if self.store.room(room) is None:
-                self.error("unknown_room", f"this node holds no room {room}")
-                return
-            if not self.store.is_member(room, self.participant):
-                self.error("not_member", f"join {room} before subscribing to it")
-                return
+        refusal = self._subscribe_refusal(rooms)
+        if refusal is not None:
+            self.error(*refusal)
+            return
         self.sub = delivery.Subscription(self.store, self.participant, rooms)
         self.live, self.pending = False, []
         head = self.store.last_position()
@@ -246,6 +243,15 @@ class Session:
             if stored.position > head and self.sub.wants(stored.event):
                 self.write(_event(stored))
         self.pending, self.live = [], True
+
+    def _subscribe_refusal(self, rooms: list[str] | None) -> tuple[str, str] | None:
+        """The error (code, detail) for the first room that cannot be subscribed to, if any."""
+        for room in rooms or ():
+            if self.store.room(room) is None:
+                return "unknown_room", f"this node holds no room {room}"
+            if not self.store.is_member(room, self.participant):
+                return "not_member", f"join {room} before subscribing to it"
+        return None
 
     def offer(self, stored: StoredEvent) -> None:
         """Called by the node for every newly stored event."""

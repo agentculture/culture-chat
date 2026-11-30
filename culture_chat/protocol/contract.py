@@ -87,15 +87,25 @@ def canonical_problem(value: Any, path: str = "$") -> str | None:
             return f"{path} holds a lone surrogate"
         return None
     if isinstance(value, list):
-        for index, item in enumerate(value):
-            found = canonical_problem(item, f"{path}[{index}]")
-            if found:
-                return found
+        return _canonical_list_problem(value, path)
     if isinstance(value, dict):
-        for key, item in value.items():
-            if not isinstance(key, str) or not key.isascii():
-                return f"{path} has a key that is not ASCII"
-            found = canonical_problem(item, f"{path}.{key}")
-            if found:
-                return found
+        return _canonical_dict_problem(value, path)
+    return None
+
+
+def _canonical_list_problem(value: list, path: str) -> str | None:
+    for index, item in enumerate(value):
+        found = canonical_problem(item, f"{path}[{index}]")
+        if found:
+            return found
+    return None
+
+
+def _canonical_dict_problem(value: dict, path: str) -> str | None:
+    for key, item in value.items():
+        if not isinstance(key, str) or not key.isascii():
+            return f"{path} has a key that is not ASCII"
+        found = canonical_problem(item, f"{path}.{key}")
+        if found:
+            return found
     return None

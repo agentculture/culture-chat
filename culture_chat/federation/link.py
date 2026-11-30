@@ -105,7 +105,7 @@ class Link:
                     self.close("protocol_error", err.detail)
                     break
                 self._on_frame(frame)
-        except (ConnectionError, OSError):
+        except OSError:  # includes ConnectionError
             pass
         finally:
             for task in self._tasks:
@@ -119,28 +119,37 @@ class Link:
         if kind == "event":
             self._on_event(frame)
         elif kind == "ack":
-            position = frame.get("position")
-            if isinstance(position, int):
-                while self.unacked and self.unacked[0] <= position:
-                    self.unacked.popleft()
-                self.acked.set()
+            self._on_ack(frame)
         elif kind == "resume":
-            if problems("link.json#/$defs/resume", frame) or self._has_sender():
-                self.close("protocol_error", "one valid resume per link")
-                return
-            self._tasks.append(asyncio.create_task(self._send(frame), name="sender"))
+            self._on_resume(frame)
         elif kind == "caught_up":
             self.caught_up = True
             self.mesh.changed()
         elif kind == "ping":
-            if not problems("link.json#/$defs/ping", frame):
-                self.write({"frame": "pong", "nonce": frame["nonce"]})
+            self._on_ping(frame)
         elif kind == "refuse":
             log.info("%s refused %s: %s", self.peer, frame.get("id"), frame.get("code"))
         elif kind == "bye":
             self.close()
         elif kind not in ("pong", "resync"):
             self.close("protocol_error", f"a link does not carry {kind!r} frames")
+
+    def _on_ack(self, frame: dict[str, Any]) -> None:
+        position = frame.get("position")
+        if isinstance(position, int):
+            while self.unacked and self.unacked[0] <= position:
+                self.unacked.popleft()
+            self.acked.set()
+
+    def _on_resume(self, frame: dict[str, Any]) -> None:
+        if problems("link.json#/$defs/resume", frame) or self._has_sender():
+            self.close("protocol_error", "one valid resume per link")
+            return
+        self._tasks.append(asyncio.create_task(self._send(frame), name="sender"))
+
+    def _on_ping(self, frame: dict[str, Any]) -> None:
+        if not problems("link.json#/$defs/ping", frame):
+            self.write({"frame": "pong", "nonce": frame["nonce"]})
 
     def _has_sender(self) -> bool:
         return any(t.get_name() == "sender" for t in self._tasks)
@@ -150,38 +159,53 @@ class Link:
         if not isinstance(position, int) or isinstance(position, bool) or position < 1:
             self.close("protocol_error", "an event frame needs a position")
             return
-        cursor = None
-        if isinstance(event, dict):
-            try:
-                parse_id(event.get("id"))
-                cursor = Cursor(self.peer, position, event["id"])
-            except ValueError:
-                cursor = None
-        mesh = self.mesh
+        cursor = self._event_cursor(position, event)
         try:
-            verdict = checks.check(event, self.store, mesh.trust, self.node.name, self.node.key)
+            verdict = checks.check(
+                event, self.store, self.mesh.trust, self.node.name, self.node.key
+            )
         except checks.Refused as refused:
-            mesh.refuse(self.peer, refused.code, event, refused.detail)
-            if refused.code == "conflict":
-                self.node.commit(event, cursor=cursor)  # keeps the first; the store audits it
-            elif cursor is not None:
-                self.store.set_cursor(cursor)
-            answer: dict[str, Any] = {"frame": "refuse", "position": position}
-            answer["code"] = refused.code
-            if cursor is not None:
-                answer["id"] = cursor.event_id
-            if refused.detail:
-                answer["detail"] = refused.detail
-            self.write(answer)
+            self._answer_refused(position, event, cursor, refused)
         else:
-            if verdict != checks.DUPLICATE:
-                self.arrived[event["id"]] = None
-                if len(self.arrived) > _ARRIVED_KEEP:
-                    self.arrived.popitem(last=False)
-            result = self.node.commit(event, cursor=cursor)
-            if result.skewed:
-                mesh.audit.skewed += 1
+            self._store_event(event, verdict, cursor)
         self.write({"frame": "ack", "position": position})
+
+    def _event_cursor(self, position: int, event: Any) -> Cursor | None:
+        """The cursor to move past this event, or ``None`` when it has no usable id."""
+        if not isinstance(event, dict):
+            return None
+        try:
+            parse_id(event.get("id"))
+        except ValueError:
+            return None
+        return Cursor(self.peer, position, event["id"])
+
+    def _answer_refused(
+        self, position: int, event: Any, cursor: Cursor | None, refused: checks.Refused
+    ) -> None:
+        self.mesh.refuse(self.peer, refused.code, event, refused.detail)
+        if refused.code == "conflict":
+            self.node.commit(event, cursor=cursor)  # keeps the first; the store audits it
+        elif cursor is not None:
+            self.store.set_cursor(cursor)
+        answer: dict[str, Any] = {"frame": "refuse", "position": position}
+        answer["code"] = refused.code
+        if cursor is not None:
+            answer["id"] = cursor.event_id
+        if refused.detail:
+            answer["detail"] = refused.detail
+        self.write(answer)
+
+    def _store_event(
+        self, event: dict[str, Any], verdict: str | None, cursor: Cursor | None
+    ) -> None:
+        if verdict != checks.DUPLICATE:
+            self.arrived[event["id"]] = None
+            if len(self.arrived) > _ARRIVED_KEEP:
+                self.arrived.popitem(last=False)
+        result = self.node.commit(event, cursor=cursor)
+        if result.skewed:
+            self.mesh.audit.skewed += 1
 
     # -- the sender ---------------------------------------------------------------
 
@@ -209,26 +233,36 @@ class Link:
             await self.wake.wait()
 
     async def _stream(self, after: int, upto: int) -> None:
-        mesh, me = self.mesh, self.node.name
         while True:
             batch = list(itertools.islice(self.store.iter_log(after, upto), 256))
             if not batch:
                 return
             for stored in batch:
                 after = stored.position
-                if stored.event["id"] in self.arrived:
+                if not self._should_send(stored):
                     continue
-                if not checks.wants(stored.event, self.peer, self.store, mesh.trust, me):
-                    continue
-                while len(self.unacked) >= MAX_UNACKED and not self.closed:
-                    self.acked.clear()
-                    await self.acked.wait()
-                if self.closed:
+                if not await self._await_window():
                     return
-                self.write({"frame": "event", "position": stored.position, "event": stored.event})
-                self.unacked.append(stored.position)
-                if len(self.unacked) % _DRAIN_EVERY == 0:
-                    await self.writer.drain()
+                await self._send_event(stored)
+            await self.writer.drain()
+
+    def _should_send(self, stored: Any) -> bool:
+        """Not an event that arrived over this connection, and one the peer's scope holds."""
+        if stored.event["id"] in self.arrived:
+            return False
+        return checks.wants(stored.event, self.peer, self.store, self.mesh.trust, self.node.name)
+
+    async def _await_window(self) -> bool:
+        """Wait until fewer than ``MAX_UNACKED`` events are unacked; ``False`` once closed."""
+        while len(self.unacked) >= MAX_UNACKED and not self.closed:
+            self.acked.clear()
+            await self.acked.wait()
+        return not self.closed
+
+    async def _send_event(self, stored: Any) -> None:
+        self.write({"frame": "event", "position": stored.position, "event": stored.event})
+        self.unacked.append(stored.position)
+        if len(self.unacked) % _DRAIN_EVERY == 0:
             await self.writer.drain()
 
     async def _ping(self) -> None:

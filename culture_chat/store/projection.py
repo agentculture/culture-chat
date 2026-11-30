@@ -38,29 +38,64 @@ def _member(conn: sqlite3.Connection, room: str, who: dict, state: str, okey: st
     )
 
 
+def _create_room(conn: sqlite3.Connection, event: dict[str, Any], okey: str) -> None:
+    data, rid = event.get("data", {}), event["id"]
+    conn.execute(
+        "INSERT OR IGNORE INTO rooms (id, name, home, owner, irc_channel, okey) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            rid,
+            data["name"],
+            parse_id(rid).node,
+            pkey(event["sender"]),
+            data.get("irc_channel"),
+            okey,
+        ),
+    )
+    _field(conn, rid, "scope", data["scope"], okey)
+    for name in ("title", "topic"):
+        if name in data:
+            _field(conn, rid, name, data[name], okey)
+    _field(conn, rid, "archived", False, okey)
+
+
+def _count_reply(conn: sqlite3.Connection, room: str, thread: str) -> None:
+    conn.execute(
+        "INSERT INTO threads (id, room, replies) VALUES (?, ?, 1) "
+        "ON CONFLICT (id) DO UPDATE SET replies = replies + 1",
+        (thread, room),
+    )
+
+
+def _close_thread(conn: sqlite3.Connection, event: dict[str, Any], room: str, okey: str) -> None:
+    data = event.get("data", {})
+    conn.execute(
+        "INSERT INTO threads (id, room, closed_okey, closed_event, closed_reason) "
+        "VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET "
+        "closed_okey = excluded.closed_okey, closed_event = excluded.closed_event, "
+        "closed_reason = excluded.closed_reason "
+        "WHERE threads.closed_okey IS NULL OR excluded.closed_okey < threads.closed_okey",
+        (data["thread"], room, okey, event["id"], data.get("reason")),
+    )
+
+
+def _set_presence(conn: sqlite3.Connection, event: dict[str, Any], okey: str) -> None:
+    data = event.get("data", {})
+    conn.execute(
+        "INSERT INTO presence (participant, state, status, event_id, okey) "
+        "VALUES (?, ?, ?, ?, ?) ON CONFLICT (participant) DO UPDATE SET "
+        "state = excluded.state, status = excluded.status, event_id = excluded.event_id, "
+        "okey = excluded.okey WHERE excluded.okey > presence.okey",
+        (pkey(data["participant"]), data["state"], data.get("status"), event["id"], okey),
+    )
+
+
 def apply_event(conn: sqlite3.Connection, event: dict[str, Any]) -> None:
     """Fold one stored event into the projection tables (inside the caller's transaction)."""
     etype, data, okey = event["type"], event.get("data", {}), order_key(event)
     room = event.get("room")
     if etype == "room.create":
-        rid = event["id"]
-        conn.execute(
-            "INSERT OR IGNORE INTO rooms (id, name, home, owner, irc_channel, okey) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (
-                rid,
-                data["name"],
-                parse_id(rid).node,
-                pkey(event["sender"]),
-                data.get("irc_channel"),
-                okey,
-            ),
-        )
-        _field(conn, rid, "scope", data["scope"], okey)
-        for name in ("title", "topic"):
-            if name in data:
-                _field(conn, rid, name, data[name], okey)
-        _field(conn, rid, "archived", False, okey)
+        _create_room(conn, event, okey)
     elif etype in ("room.update", "room.scope") and room:
         for name in ("title", "topic", "archived", "scope"):
             if name in data:
@@ -70,25 +105,8 @@ def apply_event(conn: sqlite3.Connection, event: dict[str, Any]) -> None:
     elif etype == "member.leave" and room:
         _member(conn, room, data["participant"], "left", okey)
     elif etype == "message.post" and room and data.get("thread"):
-        conn.execute(
-            "INSERT INTO threads (id, room, replies) VALUES (?, ?, 1) "
-            "ON CONFLICT (id) DO UPDATE SET replies = replies + 1",
-            (data["thread"], room),
-        )
+        _count_reply(conn, room, data["thread"])
     elif etype == "thread.close" and room:
-        conn.execute(
-            "INSERT INTO threads (id, room, closed_okey, closed_event, closed_reason) "
-            "VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET "
-            "closed_okey = excluded.closed_okey, closed_event = excluded.closed_event, "
-            "closed_reason = excluded.closed_reason "
-            "WHERE threads.closed_okey IS NULL OR excluded.closed_okey < threads.closed_okey",
-            (data["thread"], room, okey, event["id"], data.get("reason")),
-        )
+        _close_thread(conn, event, room, okey)
     elif etype == "presence.update":
-        conn.execute(
-            "INSERT INTO presence (participant, state, status, event_id, okey) "
-            "VALUES (?, ?, ?, ?, ?) ON CONFLICT (participant) DO UPDATE SET "
-            "state = excluded.state, status = excluded.status, event_id = excluded.event_id, "
-            "okey = excluded.okey WHERE excluded.okey > presence.okey",
-            (pkey(data["participant"]), data["state"], data.get("status"), event["id"], okey),
-        )
+        _set_presence(conn, event, okey)

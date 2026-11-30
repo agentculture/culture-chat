@@ -9,7 +9,7 @@ import stat
 
 import pytest
 
-from culture_chat.server.account_import import ImportError_, run_import
+from culture_chat.server.account_import import SourceError, run_import
 from culture_chat.server.accounts import Accounts
 from tests.accounts_support import (
     record,
@@ -231,19 +231,19 @@ def test_a_bad_source_stops_the_whole_import_and_writes_nothing(tmp_path, docume
     sources = three_sources(tmp_path)
     sources["odin"].write_text(document)
     accounts = _accounts(tmp_path)
-    with pytest.raises(ImportError_):
+    with pytest.raises(SourceError):
         run_import(accounts, sources)
     assert not accounts.path.exists()
 
 
 def test_a_missing_source_file_is_an_error(tmp_path) -> None:
     accounts = _accounts(tmp_path)
-    with pytest.raises(ImportError_):
+    with pytest.raises(SourceError):
         run_import(accounts, {"thor": tmp_path / "nope.json"})
 
 
 def test_a_node_name_must_be_a_node_name(tmp_path) -> None:
     sources = three_sources(tmp_path)
     accounts = _accounts(tmp_path)
-    with pytest.raises(ImportError_):
+    with pytest.raises(SourceError):
         run_import(accounts, {"Thor-1": sources["thor"]})

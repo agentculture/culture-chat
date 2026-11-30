@@ -24,7 +24,7 @@ NODE = re.compile(r"^[a-z0-9]{1,32}$")
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
-class ImportError_(ValueError):
+class SourceError(ValueError):
     """A source cannot be read; nothing is imported."""
 
 
@@ -33,27 +33,32 @@ def read_source(node: str, path: str | Path) -> list[dict[str, Any]]:
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as err:
-        raise ImportError_(f"{node}: cannot read {path}: {type(err).__name__}") from None
+        raise SourceError(f"{node}: cannot read {path}: {type(err).__name__}") from None
     if not isinstance(data, dict) or data.get("version") != 1:
-        raise ImportError_(f"{node}: not an agentirc accounts file of version 1")
+        raise SourceError(f"{node}: not an agentirc accounts file of version 1")
     records = data.get("accounts")
     if not isinstance(records, list):
-        raise ImportError_(f"{node}: 'accounts' must be a list")
+        raise SourceError(f"{node}: 'accounts' must be a list")
     seen: set[str] = set()
     for index, raw in enumerate(records):
-        nick = raw.get("nick") if isinstance(raw, dict) else None
-        if not isinstance(nick, str) or not nick:
-            raise ImportError_(f"{node}: accounts[{index}] has no nick")
-        if nick.lower() in seen:
-            raise ImportError_(f"{node}: {nick!r} repeats a nick (case apart)")
-        seen.add(nick.lower())
-        if not isinstance(raw.get("secret_sha256"), str) or not _HEX64.match(raw["secret_sha256"]):
-            raise ImportError_(f"{node}: accounts[{index}] ({nick}): bad secret_sha256")
-        if raw.get("state") not in STATES:
-            raise ImportError_(f"{node}: accounts[{index}] ({nick}): bad state")
-        if not isinstance(raw.get("role"), str) or not isinstance(raw.get("grants", {}), dict):
-            raise ImportError_(f"{node}: accounts[{index}] ({nick}): bad role or grants")
+        _check_record(node, index, raw, seen)
     return records
+
+
+def _check_record(node: str, index: int, raw: Any, seen: set[str]) -> None:
+    """One account of a source, or :class:`SourceError`; ``seen`` holds the nicks so far."""
+    nick = raw.get("nick") if isinstance(raw, dict) else None
+    if not isinstance(nick, str) or not nick:
+        raise SourceError(f"{node}: accounts[{index}] has no nick")
+    if nick.lower() in seen:
+        raise SourceError(f"{node}: {nick!r} repeats a nick (case apart)")
+    seen.add(nick.lower())
+    if not isinstance(raw.get("secret_sha256"), str) or not _HEX64.match(raw["secret_sha256"]):
+        raise SourceError(f"{node}: accounts[{index}] ({nick}): bad secret_sha256")
+    if raw.get("state") not in STATES:
+        raise SourceError(f"{node}: accounts[{index}] ({nick}): bad state")
+    if not isinstance(raw.get("role"), str) or not isinstance(raw.get("grants", {}), dict):
+        raise SourceError(f"{node}: accounts[{index}] ({nick}): bad role or grants")
 
 
 def _conflict(kind: str, agent: str, source: str, detail: str, resolution: str) -> dict[str, str]:
@@ -165,7 +170,7 @@ def run_import(accounts: Accounts, sources: dict[str, str | Path]) -> dict[str, 
     """
     for node in sources:
         if not NODE.match(node):
-            raise ImportError_(f"{node!r} is not a node name ([a-z0-9]{{1,32}})")
+            raise SourceError(f"{node!r} is not a node name ([a-z0-9]{{1,32}})")
     files = {node: read_source(node, sources[node]) for node in sorted(sources)}
     wanted, conflicts = _decide(files)
     report: dict[str, Any] = {"added": [], "updated": [], "unchanged": [], "conflicts": conflicts}

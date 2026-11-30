@@ -42,7 +42,7 @@ def _message_in(store: Store, event_id: str, room_id: str, what: str) -> dict[st
     return held.event
 
 
-def _owner_at_home(store: Store, node: str, room: dict[str, Any], sender: dict) -> None:
+def _owner_at_home(node: str, room: dict[str, Any], sender: dict) -> None:
     if room["home"] != node:
         raise Refusal("not_permitted", f"only the room's home node {room['home']} may change it")
     if room["owner"] != sender:
@@ -64,9 +64,7 @@ def check(
     only for a post marked as run output, so a node reads its accounts only then.
     """
     if etype == "room.create":
-        _scope_has_home(data["scope"], node)
-        if store.room_by_name(data["name"]) is not None:
-            raise Refusal("invalid", f"this node already holds a room named {data['name']}")
+        _check_create(store, node, data)
         return
     if etype == "presence.update":
         if data["participant"] != sender:
@@ -74,29 +72,41 @@ def check(
         return
     room = _room(store, room_id)
     if etype in ("room.update", "room.scope"):
-        _owner_at_home(store, node, room, sender)
+        _owner_at_home(node, room, sender)
         if etype == "room.scope":
             _scope_has_home(data["scope"], room["home"])
-    elif etype == "member.join":
-        return
     elif etype == "member.leave":
         if data["participant"] != sender and room["owner"] != sender:
             raise Refusal("not_permitted", "only the participant or the room's owner removes it")
     elif etype == "message.post":
-        if "run" in data and not is_bridge():
-            raise Refusal(
-                "not_permitted", "only a bridge identity of this node may post run output"
-            )
-        if not store.is_member(room["id"], sender):
-            raise Refusal("not_member", "join the room before posting")
-        if "reply_to" in data:
-            _message_in(store, data["reply_to"], room["id"], "reply_to")
-        if "thread" in data:
-            _message_in(store, data["thread"], room["id"], "thread")
-            thread = store.thread(data["thread"])
-            if thread and thread.get("closed_event"):
-                raise Refusal("thread_closed", "the thread is closed")
+        _check_post(store, room, sender, data, is_bridge)
     elif etype == "thread.close":
         root = _message_in(store, data["thread"], room["id"], "thread")
         if root["sender"] != sender and room["owner"] != sender:
             raise Refusal("not_permitted", "only the root's sender or the room's owner closes it")
+
+
+def _check_create(store: Store, node: str, data: dict[str, Any]) -> None:
+    _scope_has_home(data["scope"], node)
+    if store.room_by_name(data["name"]) is not None:
+        raise Refusal("invalid", f"this node already holds a room named {data['name']}")
+
+
+def _check_post(
+    store: Store,
+    room: dict[str, Any],
+    sender: dict[str, Any],
+    data: dict[str, Any],
+    is_bridge: Callable[[], bool],
+) -> None:
+    if "run" in data and not is_bridge():
+        raise Refusal("not_permitted", "only a bridge identity of this node may post run output")
+    if not store.is_member(room["id"], sender):
+        raise Refusal("not_member", "join the room before posting")
+    if "reply_to" in data:
+        _message_in(store, data["reply_to"], room["id"], "reply_to")
+    if "thread" in data:
+        _message_in(store, data["thread"], room["id"], "thread")
+        thread = store.thread(data["thread"])
+        if thread and thread.get("closed_event"):
+            raise Refusal("thread_closed", "the thread is closed")

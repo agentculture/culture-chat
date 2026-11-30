@@ -87,11 +87,7 @@ def _room_rules(
     event: dict[str, Any], etype: str, origin: str, store: Store, trust: TrustList, me: str
 ) -> None:
     if etype == "room.create":
-        scope = event["data"].get("scope")
-        if not in_scope(scope, me, trust, me):
-            raise Refused("out_of_scope", f"{me} is outside the room's scope")
-        if not in_scope(scope, origin, trust, me):
-            raise Refused("out_of_scope", "a listed scope must include the room's home node")
+        _create_scope_rules(event, origin, trust, me)
         return
     room_id = event.get("room")
     if room_id is None:
@@ -104,14 +100,27 @@ def _room_rules(
         raise Refused("out_of_scope", f"{me} is outside the room's scope")
     if not in_scope(scope, origin, trust, me):
         raise Refused("out_of_scope", f"the origin {origin} is outside the room's scope")
-    data, sender = event["data"], event["sender"]
+    _authority_rules(event, etype, origin, room)
+
+
+def _create_scope_rules(event: dict[str, Any], origin: str, trust: TrustList, me: str) -> None:
+    scope = event["data"].get("scope")
+    if not in_scope(scope, me, trust, me):
+        raise Refused("out_of_scope", f"{me} is outside the room's scope")
+    if not in_scope(scope, origin, trust, me):
+        raise Refused("out_of_scope", "a listed scope must include the room's home node")
+
+
+def _authority_rules(event: dict[str, Any], etype: str, origin: str, room: dict[str, Any]) -> None:
+    """Who may change a room, from the room as this node holds it."""
+    sender = event["sender"]
     if etype in ("room.update", "room.scope"):
         if origin != room["home"]:
             raise Refused("not_home", f"only the home node {room['home']} changes the room")
         if sender != room["owner"]:
             raise Refused("not_permitted", "only the room's owner changes the room")
     elif etype == "member.leave":
-        if data.get("participant") != sender and sender != room["owner"]:
+        if event["data"].get("participant") != sender and sender != room["owner"]:
             raise Refused("not_permitted", "only the participant or the owner removes it")
 
 

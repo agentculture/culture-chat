@@ -133,10 +133,7 @@ def _check(value: Any, schema: Any, base: str, reg: Registry, path: tuple) -> li
     if "type" in schema and not _type_ok(value, schema["type"]):
         errors.append(Error("type", path, f"{value!r} is not of type {schema['type']!r}"))
         return errors
-    if "const" in schema and not _same(value, schema["const"]):
-        errors.append(Error("const", path, f"{value!r} is not {schema['const']!r}"))
-    if "enum" in schema and not any(_same(value, e) for e in schema["enum"]):
-        errors.append(Error("enum", path, f"{value!r} is not one of {schema['enum']!r}"))
+    errors += _check_literals(value, schema, path)
     if isinstance(value, str):
         errors += _check_string(value, schema, path)
     if isinstance(value, int) and not isinstance(value, bool):
@@ -150,6 +147,16 @@ def _check(value: Any, schema: Any, base: str, reg: Registry, path: tuple) -> li
     if "not" in schema and not _check(value, schema["not"], base, reg, path):
         errors.append(Error("not", path, f"{value!r} matches a schema it must not match"))
     errors += _check_combinators(value, schema, base, reg, path)
+    return errors
+
+
+def _check_literals(value: Any, schema: dict, path: tuple) -> list[Error]:
+    """``const`` and ``enum``."""
+    errors = []
+    if "const" in schema and not _same(value, schema["const"]):
+        errors.append(Error("const", path, f"{value!r} is not {schema['const']!r}"))
+    if "enum" in schema and not any(_same(value, e) for e in schema["enum"]):
+        errors.append(Error("enum", path, f"{value!r} is not one of {schema['enum']!r}"))
     return errors
 
 

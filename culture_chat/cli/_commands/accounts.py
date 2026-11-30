@@ -10,6 +10,8 @@ from culture_chat.cli._errors import EXIT_USER_ERROR, CliError
 from culture_chat.cli._output import emit_result
 from culture_chat.paths import state_dir
 
+_SEE_LIST = "see: culture-chat accounts list"
+
 COMMANDS = [
     (("accounts", "add"), "add an agent account and print its secret once"),
     (("accounts", "list"), "list accounts and their states (never a secret)"),
@@ -136,7 +138,7 @@ def cmd_add(args: argparse.Namespace) -> int:
     try:
         secret = _accounts(args).add(args.agent)
     except ValueError as err:
-        raise CliError(EXIT_USER_ERROR, str(err), "see: culture-chat accounts list") from None
+        raise CliError(EXIT_USER_ERROR, str(err), _SEE_LIST) from None
     if args.json:
         emit_result({"agent": args.agent, "secret": secret}, json_mode=True)
     else:
@@ -163,7 +165,7 @@ def _change(args: argparse.Namespace, state: str) -> int:
     try:
         _accounts(args).set_state(args.agent, state)
     except ValueError as err:
-        raise CliError(EXIT_USER_ERROR, str(err), "see: culture-chat accounts list") from None
+        raise CliError(EXIT_USER_ERROR, str(err), _SEE_LIST) from None
     emit_result(
         {"agent": args.agent, "state": state} if args.json else f"{args.agent} {state}",
         json_mode=args.json,
@@ -175,13 +177,10 @@ def cmd_bridge(args: argparse.Namespace) -> int:
     try:
         _accounts(args).set_bridge(args.agent, args.on)
     except ValueError as err:
-        raise CliError(EXIT_USER_ERROR, str(err), "see: culture-chat accounts list") from None
+        raise CliError(EXIT_USER_ERROR, str(err), _SEE_LIST) from None
+    switch = "on" if args.on else "off"
     emit_result(
-        (
-            {"agent": args.agent, "bridge": args.on}
-            if args.json
-            else f"{args.agent} bridge {'on' if args.on else 'off'}"
-        ),
+        {"agent": args.agent, "bridge": args.on} if args.json else f"{args.agent} bridge {switch}",
         json_mode=args.json,
     )
     return 0
@@ -207,14 +206,14 @@ def _source(text: str) -> tuple[str, str]:
 
 
 def cmd_import(args: argparse.Namespace) -> int:
-    from culture_chat.server.account_import import ImportError_, run_import
+    from culture_chat.server.account_import import run_import
 
     pairs = [_source(text) for text in args.source]
     if len({node for node, _ in pairs}) != len(pairs):
         raise CliError(EXIT_USER_ERROR, "a node is named twice", "give one file per node")
     try:
         report = run_import(_accounts(args), dict(pairs))
-    except (ImportError_, ValueError) as err:
+    except ValueError as err:  # SourceError is a ValueError
         raise CliError(EXIT_USER_ERROR, str(err), "nothing was imported") from None
     if args.json:
         emit_result(report, json_mode=True)

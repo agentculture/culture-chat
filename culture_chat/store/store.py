@@ -207,43 +207,12 @@ class Store(StoreReads):
                 ).fetchone()
                 skewed = False
                 if held is None:
-                    data = event.get("data") or {}
-                    thread = data.get("thread") if event["type"] == "message.post" else None
-                    position = self._conn.execute(
-                        "INSERT INTO log (id, digest, type, room, thread, okey, raw) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        (
-                            event["id"],
-                            digest,
-                            event["type"],
-                            event.get("room"),
-                            thread,
-                            okey,
-                            raw_json(event),
-                        ),
-                    ).lastrowid
-                    apply_event(self._conn, event)
-                    seen = (event["hlc"]["wall_ms"], event["hlc"]["logical"])
-                    horizon = max(now, seen[0]) if pid.node == self.node else now
-                    new_clock, skewed = hlc_rules.merge(self._clock, seen, horizon)
-                    self._conn.execute(
-                        "INSERT INTO clock (only, wall_ms, logical) VALUES (1, ?, ?) "
-                        "ON CONFLICT (only) DO UPDATE SET wall_ms = excluded.wall_ms, "
-                        "logical = excluded.logical",
-                        new_clock,
+                    position, skewed, new_clock = self._insert(
+                        event, digest, okey, pid, now, request
                     )
                     status = "stored"
-                    if request is not None:
-                        self._write_request(request, event["id"], now)
                 else:
-                    position = held["position"]
-                    status = "duplicate" if held["digest"] == digest else "conflict"
-                    if status == "conflict":
-                        self._conn.execute(
-                            "INSERT INTO audit (id, kept_digest, offered_digest, seen_ms) "
-                            "VALUES (?, ?, ?, ?)",
-                            (event["id"], held["digest"], digest, now),
-                        )
+                    position, status = self._seen_again(event, held, digest, now)
                 if cursor is not None:
                     self._write_cursor(cursor)
                 self._conn.execute("COMMIT")
@@ -253,6 +222,61 @@ class Store(StoreReads):
             if status == "stored":
                 self._clock = new_clock
             return AppendResult(status, position, skewed)
+
+    def _insert(
+        self,
+        event: dict[str, Any],
+        digest: str,
+        okey: str,
+        pid: Any,
+        now: int,
+        request: tuple[str, str] | None,
+    ) -> tuple[int, bool, tuple[int, int]]:
+        """Write a new event, its projection, the clock and the request, inside the transaction.
+
+        Returns the position, whether the clock was skewed, and the new clock (the caller
+        adopts it only after COMMIT).
+        """
+        data = event.get("data") or {}
+        thread = data.get("thread") if event["type"] == "message.post" else None
+        position = self._conn.execute(
+            "INSERT INTO log (id, digest, type, room, thread, okey, raw) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                event["id"],
+                digest,
+                event["type"],
+                event.get("room"),
+                thread,
+                okey,
+                raw_json(event),
+            ),
+        ).lastrowid
+        apply_event(self._conn, event)
+        seen = (event["hlc"]["wall_ms"], event["hlc"]["logical"])
+        horizon = max(now, seen[0]) if pid.node == self.node else now
+        new_clock, skewed = hlc_rules.merge(self._clock, seen, horizon)
+        self._conn.execute(
+            "INSERT INTO clock (only, wall_ms, logical) VALUES (1, ?, ?) "
+            "ON CONFLICT (only) DO UPDATE SET wall_ms = excluded.wall_ms, "
+            "logical = excluded.logical",
+            new_clock,
+        )
+        if request is not None:
+            self._write_request(request, event["id"], now)
+        return position, skewed, new_clock
+
+    def _seen_again(
+        self, event: dict[str, Any], held: Any, digest: str, now: int
+    ) -> tuple[int, str]:
+        """An id already held: its position and ``duplicate``, or ``conflict`` (audited)."""
+        status = "duplicate" if held["digest"] == digest else "conflict"
+        if status == "conflict":
+            self._conn.execute(
+                "INSERT INTO audit (id, kept_digest, offered_digest, seen_ms) VALUES (?, ?, ?, ?)",
+                (event["id"], held["digest"], digest, now),
+            )
+        return held["position"], status
 
     def _write_cursor(self, cursor: Cursor) -> None:
         self._conn.execute(
