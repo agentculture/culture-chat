@@ -84,7 +84,10 @@ def submit(
     sent = _submit_keyed(core, body)
     run = sent["run"]
     store.save_token(run["id"], sent["run_token"])
-    store.save_record(new_record(run["id"], owner, room, thread, ref))
+    record = new_record(run["id"], owner, room, thread, ref)
+    if run.get("trace"):
+        record["trace"] = run["trace"]
+    store.save_record(record)
     return run
 
 

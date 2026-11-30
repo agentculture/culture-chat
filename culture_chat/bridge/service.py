@@ -118,13 +118,43 @@ class Bridge:
         data: dict[str, Any] = {"text": text, "run": {"run_id": run_id, "kind": kind}}
         if record.get("root"):
             data["thread"] = record["root"]
-        sent = self.send(record, data, trace.context_for(run_id, cursor), (run_id, cursor))
+        context = self.trace_for(record, str(cursor))
+        sent = self.send(record, data, context, (run_id, cursor))
         if sent is not None and not record.get("root"):
             record["root"] = sent  # the run's first post opens its thread
         return sent
 
+    def trace_for(self, record: dict[str, Any], key: str) -> dict[str, str] | None:
+        """The ``trace`` of a post: a child of the run's root span, from the core's own value.
+
+        The run is read when the post is made, because the sampled flag is the core's
+        state at the time of the read; if the core cannot be reached the last value read
+        is used. A run with no trace context (a record from an older bridge, or an answer
+        without one) is posted about without any, and the audit says so, once per run.
+        """
+        try:
+            run = self.core.run(record["run_id"])
+        except CoreError:
+            run = {"trace": record.get("trace")}
+        run_trace = run.get("trace")
+        if run_trace:
+            if record.get("trace") != run_trace:
+                record["trace"] = run_trace
+                self.store.save_record(record)
+            return trace.child(run_trace["traceparent"], key)
+        if not record.get("no_trace_audited"):
+            record["no_trace_audited"] = True
+            self.store.save_record(record)
+            self.store.audit("posted_without_trace", "no_trace_context", run_id=record["run_id"])
+        return None
+
     def send(
-        self, record: dict[str, Any], data: dict, context: dict, key: tuple, stop: bool = True
+        self,
+        record: dict[str, Any],
+        data: dict,
+        context: dict | None,
+        key: tuple,
+        stop: bool = True,
     ) -> str | None:
         """One ``message.post`` in the run's room, joining it first if need be.
 

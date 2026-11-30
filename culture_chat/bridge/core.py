@@ -7,7 +7,8 @@ It follows the transport, version and error rules of culture-agents'
 - the socket is ``$CULTURE_AGENTS_SOCKET``, else
   ``$XDG_RUNTIME_DIR/culture-agents/core.sock``, else
   ``${XDG_STATE_HOME:-$HOME/.local/state}/culture-agents/core.sock``;
-- ``GET /v1/version`` first, refusing a core of another MAJOR or a lower MINOR;
+- ``GET /v1/version`` first, refusing a core of another MAJOR, a lower MINOR or a higher
+  MINOR (see :func:`version_problem`: the vendored Run schema is a closed object);
 - ``Agents-Api-Version: 4.0`` on every request;
 - every request is checked against its schema before it is sent, and every answer
   after it is read; an answer that does not validate is ``internal`` and is never
@@ -51,13 +52,37 @@ def socket_path(env: Mapping[str, str] | None = None) -> Path:
     return Path(state) / "culture-agents" / "core.sock"
 
 
-def compatible(server: str, client: str = contract.API_VERSION) -> bool:
-    """Same MAJOR, and the core's MINOR is at least ours (the contract's client rule)."""
+def version_problem(server: str, client: str = contract.API_VERSION) -> str | None:
+    """Why the bridge refuses a core that reports ``server``, or ``None`` when it serves it.
+
+    The bridge serves one control API version: its own MAJOR and MINOR. A newer MINOR
+    is refused too, though the contract calls adding a field a minor change: the
+    vendored schemas are closed objects, so strict validation would refuse the newer
+    core's answers anyway (``internal`` on the first run read). Refusing at connect
+    names both versions and writes nothing; validating leniently would let a post
+    carry values the bridge was never checked against. A newer minor needs the
+    schemas copied again (``agents_contract/README.md``).
+    """
     found = re.fullmatch(r"(\d+)\.(\d+)", server or "")
     if not found:
-        return False
+        return f"the core reports an unreadable API version {server!r}"
     c_major, c_minor = (int(x) for x in client.split("."))
-    return int(found.group(1)) == c_major and int(found.group(2)) >= c_minor
+    s_major, s_minor = int(found.group(1)), int(found.group(2))
+    ours = f"the bridge speaks control API {client}"
+    if s_major != c_major:
+        return f"{ours}, the core speaks {server} (another major version)"
+    if s_minor < c_minor:
+        return f"{ours}, the core speaks {server}, which is older than {client}"
+    if s_minor > c_minor:
+        return (
+            f"{ours}, the core speaks {server}, a newer minor version than the bridge's "
+            "schemas; copy the newer schemas into the bridge first"
+        )
+    return None
+
+
+def compatible(server: str, client: str = contract.API_VERSION) -> bool:
+    return version_problem(server, client) is None
 
 
 class CoreClient:
@@ -102,12 +127,9 @@ class CoreClient:
         """``GET /v1/version``; refuse an incompatible core. Read once per client."""
         if self._version is None:
             info = self._call("GET", "/v1/version", "version")
-            if not compatible(info["api_version"]):
-                raise CoreError(
-                    "incompatible_version",
-                    f"the bridge speaks control API {contract.API_VERSION}, "
-                    f"the core speaks {info['api_version']}",
-                )
+            problem = version_problem(info["api_version"])
+            if problem:
+                raise CoreError("incompatible_version", problem)
             self._version = info
         return self._version
 

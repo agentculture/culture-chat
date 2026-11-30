@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from culture_chat.bridge import unixhttp
-from culture_chat.bridge.core import CoreClient, CoreError, compatible, socket_path
+from culture_chat.bridge.core import CoreClient, CoreError, compatible, socket_path, version_problem
 from culture_chat.bridge.store import BridgeStore, StoreError, default_token_dir
 from tests.bridge_fake_core import FakeCore
 from tests.server_support import short_dir
@@ -31,10 +31,37 @@ def test_the_socket_path_follows_the_culture_agents_rule():
 
 
 @pytest.mark.parametrize(
-    "server, ok", [("4.0", True), ("4.3", True), ("3.3", False), ("5.0", False), ("x", False)]
+    "server, ok",
+    [("4.0", True), ("4.1", False), ("3.3", False), ("5.0", False), ("x", False)],
 )
 def test_version_compatibility(server, ok):
     assert compatible(server) is ok
+
+
+@pytest.mark.parametrize(
+    "server, words",
+    [
+        ("3.3", ("4.0", "3.3", "another major")),
+        ("5.0", ("4.0", "5.0", "another major")),
+        ("4.1", ("4.0", "4.1", "newer minor")),
+    ],
+)
+def test_a_refused_core_is_named_with_both_versions(server, words):
+    problem = version_problem(server)
+    assert problem and all(w in problem for w in words)
+
+
+def test_a_core_of_a_newer_minor_is_refused_clearly_not_as_an_invalid_answer():
+    with short_dir() as base:
+        core = FakeCore(base / "core.sock", api="4.1").start()
+        try:
+            with pytest.raises(CoreError) as err:
+                CoreClient(core.path).run(RUN)
+            assert err.value.code == "incompatible_version"
+            assert "4.1" in err.value.message and "4.0" in err.value.message
+            assert core.requests == [("GET", "/v1/version", None)]
+        finally:
+            core.stop()
 
 
 def test_a_core_of_another_major_is_refused_before_anything_is_sent():
