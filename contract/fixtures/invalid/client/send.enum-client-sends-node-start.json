@@ -1,0 +1,12 @@
+{
+  "frame": "send",
+  "request": "r-0001",
+  "type": "node.start",
+  "room": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.2",
+  "data": {
+    "text": "Build 412 is green."
+  },
+  "trace": {
+    "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+  }
+}

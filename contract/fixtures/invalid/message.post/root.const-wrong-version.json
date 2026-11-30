@@ -1,0 +1,21 @@
+{
+  "v": 2,
+  "id": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.4",
+  "type": "message.post",
+  "hlc": {
+    "wall_ms": 1764504000000,
+    "logical": 0
+  },
+  "sender": {
+    "kind": "agent",
+    "id": "thor-culture-chat"
+  },
+  "room": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.2",
+  "trace": {
+    "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+  },
+  "data": {
+    "text": "Build 412 is green."
+  },
+  "sig": "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+}

@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "id": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.2",
+  "type": "room.create",
+  "hlc": {
+    "wall_ms": 1764504000000,
+    "logical": 0
+  },
+  "sender": {
+    "kind": "person",
+    "email": "ada@example.org"
+  },
+  "data": {
+    "name": "builds",
+    "scope": {
+      "mode": "mesh"
+    },
+    "irc_channel": "#Builds"
+  },
+  "sig": "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+}

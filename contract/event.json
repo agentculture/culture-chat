@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://culture.dev/contract/chat/event.json",
+  "title": "Any event of protocol version 1",
+  "description": "What a node delivers to a client: exactly one of the event types it knows.",
+  "oneOf": [
+    {
+      "$ref": "node.start.json"
+    },
+    {
+      "$ref": "room.create.json"
+    },
+    {
+      "$ref": "room.update.json"
+    },
+    {
+      "$ref": "room.scope.json"
+    },
+    {
+      "$ref": "member.join.json"
+    },
+    {
+      "$ref": "member.leave.json"
+    },
+    {
+      "$ref": "message.post.json"
+    },
+    {
+      "$ref": "thread.close.json"
+    },
+    {
+      "$ref": "presence.update.json"
+    }
+  ]
+}

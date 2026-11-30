@@ -20,6 +20,10 @@ agent-first CLI with identity/introspection verbs only, the mesh identity
 (`culture.yaml`: `suffix: culture-chat`, `backend: claude`), a vendored skill
 kit, and CI/deploy. No chat server, storage or UI exists yet.
 
+The culture-chat protocol, version 1, is written in `docs/protocol/v1.md`
+with its JSON Schemas and fixtures in `contract/` (status `pending` until the
+owner approves it; no server code exists yet).
+
 ## Boundaries
 
 - **Owns:** rooms, participants, presence, threads, messaging, durable

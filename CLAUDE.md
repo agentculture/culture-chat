@@ -91,6 +91,12 @@ for tooling (e.g. a PR fixer) — keep it in sync if those commands change.
   invariants. Its `_PROMPT_FILE` map must agree with the vendored
   `.claude/skills/agent-config/data/backend-fingerprints.yaml` and
   `docs/harness-invocations.yaml` (`tests/test_harness_registries.py`).
+- **Protocol (pending approval)** — `docs/protocol/v1.md` defines the
+  culture-chat protocol, version 1, and `contract/` holds its JSON Schemas and
+  fixtures (rules in `contract/README.md`). `tests/test_contract.py` loads
+  every fixture against its schema with `tests/schema_subset.py`, a
+  standard-library validator. Its status is `pending`: no server task starts
+  before the owner approves it, and no server code exists.
 - **Harness smoke** — `scripts/harness-smoke.py` is the entry point; its stages
   live in `scripts/_harness_smoke/` and run the invocations in
   `docs/harness-invocations.yaml` (the single source of truth — edit there,

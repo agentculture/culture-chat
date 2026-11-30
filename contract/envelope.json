@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://culture.dev/contract/chat/envelope.json",
+  "title": "The relay view of an event",
+  "description": "What a node checks before it stores and forwards an event of a type it may not know (a later MINOR version). `data` is opaque here; a known type is also checked against its own schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "type",
+    "hlc",
+    "sender",
+    "data",
+    "sig"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "common.json#/$defs/event_id"
+    },
+    "type": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+    },
+    "hlc": {
+      "$ref": "common.json#/$defs/hlc"
+    },
+    "sender": {
+      "$ref": "common.json#/$defs/sender"
+    },
+    "room": {
+      "$ref": "common.json#/$defs/room_id"
+    },
+    "trace": {
+      "$ref": "common.json#/$defs/trace"
+    },
+    "data": {
+      "type": "object"
+    },
+    "sig": {
+      "$ref": "common.json#/$defs/sig"
+    }
+  }
+}

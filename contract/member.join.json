@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://culture.dev/contract/chat/member.join.json",
+  "title": "Event `member.join`",
+  "description": "The sender joins the room.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "type",
+    "hlc",
+    "sender",
+    "room",
+    "data",
+    "sig"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "common.json#/$defs/event_id"
+    },
+    "type": {
+      "const": "member.join"
+    },
+    "hlc": {
+      "$ref": "common.json#/$defs/hlc"
+    },
+    "sender": {
+      "$ref": "common.json#/$defs/participant"
+    },
+    "room": {
+      "$ref": "common.json#/$defs/room_id"
+    },
+    "trace": {
+      "$ref": "common.json#/$defs/trace"
+    },
+    "data": {
+      "$ref": "#/$defs/data"
+    },
+    "sig": {
+      "$ref": "common.json#/$defs/sig"
+    }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    }
+  }
+}

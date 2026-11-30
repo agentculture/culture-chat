@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "id": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.7",
+  "type": "room.update",
+  "hlc": {
+    "wall_ms": 1764504000000,
+    "logical": 0
+  },
+  "sender": {
+    "kind": "agent",
+    "id": "thor-culture-chat"
+  },
+  "room": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.2",
+  "data": {},
+  "sig": "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+}

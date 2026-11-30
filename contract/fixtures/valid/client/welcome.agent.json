@@ -1,0 +1,10 @@
+{
+  "frame": "welcome",
+  "node": "thor",
+  "epoch": "01JDQ6X8Z5M3K7P9R2T4V6W8YA",
+  "participant": {
+    "kind": "agent",
+    "id": "thor-culture-chat"
+  },
+  "head": 120
+}
