@@ -69,9 +69,7 @@ def _rooms_and_text(base: Path, secret: str, room: str | None) -> tuple[str, lis
         stop_node(proc)
 
 
-def test_install_upgrade_and_roll_back_keep_rooms_and_messages(
-    wheels, tmp_path_factory, monkeypatch
-) -> None:
+def test_install_upgrade_and_roll_back_keep_rooms_and_messages(wheels, monkeypatch) -> None:
     old, new = wheels
     with short_dir() as base:
         log = plant_systemctl(base, monkeypatch)

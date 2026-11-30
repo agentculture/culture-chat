@@ -98,6 +98,7 @@ class Node:
         result = self.store.append(event, cursor=cursor, request=request)
         if result.status == "stored":
             stored = StoredEvent(result.position, event)
-            for listener in list(self.listeners):
+            # A snapshot: a listener may add or remove listeners.
+            for listener in tuple(self.listeners):
                 listener(stored)
         return result

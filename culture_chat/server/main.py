@@ -61,7 +61,8 @@ class Server:
         node.listeners.append(self._deliver)
 
     def _deliver(self, stored: StoredEvent) -> None:
-        for session in list(self.sessions):
+        # A snapshot: offering to a session can end it, and ending it edits the set.
+        for session in tuple(self.sessions):
             session.offer(stored)
 
     def joined(self, session: Session) -> None:
@@ -87,7 +88,8 @@ class Server:
         """Sessions signed in as an account that is not active; one not signed in has none."""
         return [
             s
-            for s in list(self.sessions)
+            # A snapshot: this runs in an executor thread while the loop edits the set.
+            for s in tuple(self.sessions)
             if s.participant is not None and self.accounts.state(s.agent) != "active"
         ]
 
@@ -118,7 +120,8 @@ class Server:
         for who in {pkey(s.participant): s.participant for s in self.sessions}.values():
             self._offline(who)
         self.stopping = True
-        for session in list(self.sessions):
+        # A snapshot: ending a session edits the set.
+        for session in tuple(self.sessions):
             session.end("the node is shutting down")
             session.writer.close()
 

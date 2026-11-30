@@ -85,7 +85,8 @@ def test_projection_rebuilds_to_the_same_state(tmp_path: Path) -> None:
         seed(store)
         before = (store.rooms(), store.presence(), store.thread(f"thor.{EPOCH_A}.4"))
         store.rebuild_projections()
-        assert (store.rooms(), store.presence(), store.thread(f"thor.{EPOCH_A}.4")) == before
+        after = (store.rooms(), store.presence(), store.thread(f"thor.{EPOCH_A}.4"))
+        assert after == before
 
 
 def test_latest_in_display_order_wins_even_when_it_arrives_first(tmp_path: Path) -> None:
