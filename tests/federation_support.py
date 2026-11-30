@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import signal
 import socket
 import sqlite3
@@ -28,10 +29,29 @@ from tests.server_support import READY_TIMEOUT, _read_line, short_dir, stop_node
 LINK_TIMEOUT = 30.0
 
 
+_LOW, _HIGH = 10000, 32000  # below the kernel's ephemeral range (32768 to 60999)
+_NEXT = [_LOW + secrets.randbelow(_HIGH - _LOW)]
+
+
 def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+    """A loopback port nothing holds now, from below the ephemeral range.
+
+    The port is written into trust and peer files before the node binds it, so it
+    is released in between. The kernel's own choice (``bind`` to 0) comes from the
+    ephemeral range, where any outgoing connection of any process may take it
+    first (EADDRINUSE at the node's start: 3 failures in about 50 runs of the suite
+    under load). Each process starts at a random place in the range and counts up.
+    """
+    for _ in range(_HIGH - _LOW):
+        port = _NEXT[0]
+        _NEXT[0] = _LOW + (port - _LOW + 1) % (_HIGH - _LOW)
+        with socket.socket() as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return port
+    raise RuntimeError("no free loopback port below 32000")
 
 
 def eventually(check: Callable[[], Any], timeout: float = LINK_TIMEOUT, what: str = "") -> Any:
