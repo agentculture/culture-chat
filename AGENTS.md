@@ -21,8 +21,8 @@ agent-first CLI with identity/introspection verbs only, the mesh identity
 kit, and CI/deploy. No chat server, storage or UI exists yet.
 
 The culture-chat protocol, version 1, is written in `docs/protocol/v1.md`
-with its JSON Schemas and fixtures in `contract/` (status `pending` until the
-owner approves it; no server code exists yet).
+with its JSON Schemas and fixtures in `contract/` (approved by the owner
+on 2026-11-30; no server code exists yet).
 
 ## Boundaries
 

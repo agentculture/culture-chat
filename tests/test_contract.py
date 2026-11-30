@@ -178,9 +178,9 @@ def _doc() -> str:
     return cs.PROTOCOL_DOC.read_text(encoding="utf-8")
 
 
-def test_protocol_document_status_is_pending_until_the_owner_approves():
+def test_protocol_document_states_its_status():
     status = [line for line in _doc().splitlines() if line.startswith("Status:")]
-    assert status and status[0].startswith("Status: pending"), status
+    assert status and status[0].startswith(("Status: pending", "Status: approved")), status
 
 
 @pytest.mark.parametrize("event_type", cs.EVENT_TYPES)

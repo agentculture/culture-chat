@@ -1,7 +1,7 @@
 # culture-chat protocol contract
 
-Protocol version **1**. Status: **pending**, like the protocol document
-[`docs/protocol/v1.md`](../docs/protocol/v1.md), until the owner approves it.
+Protocol version **1**. Status: **approved** by the owner on 2026-11-30, like
+the protocol document [`docs/protocol/v1.md`](../docs/protocol/v1.md).
 
 This directory holds the JSON Schemas (draft 2020-12) of every event and every
 frame of the protocol, and fixtures that show valid and invalid payloads. The
