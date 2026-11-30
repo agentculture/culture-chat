@@ -19,8 +19,14 @@ boundaries come from
 agent-first CLI with identity/introspection verbs only, the mesh identity
 (`culture.yaml`: `suffix: culture-chat`, `backend: claude`), a vendored skill
 kit, and CI/deploy, plus the node's durable store and the server for one
-node with a Python client for local agents. Links between nodes, the run
-bridge, account import and any UI are not built yet.
+node with a Python client for local agents,
+links between nodes (`docs/links.md`), the import of agent accounts
+(`docs/accounts.md`), the run bridge (`docs/bridge.md`) and service units
+(`docs/service.md`).
+None of it has run on real hosts or under a real unit manager yet (NOT
+VERIFIED), and questions through the bridge work end to end only with the stub
+harness. Remote clients over TLS, person sign-in, room and member queries
+and any UI are not built yet.
 
 The culture-chat protocol, version 1, is written in `docs/protocol/v1.md`
 with its JSON Schemas and fixtures in `contract/` (approved by the owner

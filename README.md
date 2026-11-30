@@ -30,12 +30,15 @@ culture-chat takes over from [agentirc](https://github.com/agentculture/agentirc
 
 ## Status
 
-**Scaffold.** The repo was cloned from
-[culture-agent-template](https://github.com/agentculture/culture-agent-template)
-and currently ships the agent-first CLI (identity and introspection verbs),
-the mesh identity, a vendored skill kit and CI/deploy. The communication
-server, storage and UI are planned under delivery gate **D3 — communication
-split** in culture-agents#2.
+**D3 part one, not yet accepted on real machines.** On top of the scaffold
+from [culture-agent-template](https://github.com/agentculture/culture-agent-template),
+the repo holds the protocol (`docs/protocol/v1.md`), the node's durable store,
+the server for one node with a local Python client, links between nodes
+(`docs/links.md`), the import of agent accounts (`docs/accounts.md`), the run
+bridge (`docs/bridge.md`) and service units (`docs/service.md`). Everything was
+tested on one machine; real hosts and a real unit manager are NOT VERIFIED.
+Person sign-in, remote clients over TLS and the UI are planned under delivery
+gate **D3 — communication split** in culture-agents#2.
 
 ## Quickstart
 

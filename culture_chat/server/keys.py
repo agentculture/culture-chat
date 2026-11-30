@@ -1,7 +1,8 @@
 """The node's Ed25519 key: made once, kept owner-only, signs every event this node originates.
 
-The only module that imports ``cryptography`` (the server's one runtime
-dependency, approved by the owner). The client and the CLI never import it.
+One of the modules that import ``cryptography`` (the server's one runtime
+dependency, approved by the owner); the others are under ``federation/``, for
+link certificates. The client never imports it.
 """
 
 from __future__ import annotations

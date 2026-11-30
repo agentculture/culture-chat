@@ -17,9 +17,15 @@ read it before designing anything non-trivial here.
 [`culture-agent-template`](https://github.com/agentculture/culture-agent-template)
 (0.10.0), plus the first D3 pieces: the protocol (`docs/protocol/v1.md`), the
 node's durable store, and the server for **one node** with a Python client for
-local agents (rooms, threads, mentions, presence, history over a Unix socket).
-Links between nodes, the run bridge, account import and any UI are not built
-yet. Keep that distinction honest — see [Roadmap](#roadmap-planned).
+local agents (rooms, threads, mentions, presence, history over a Unix socket),
+links between nodes (`docs/links.md`), the import of agent accounts
+(`docs/accounts.md`), the run bridge (`docs/bridge.md`) and service units
+(`docs/service.md`).
+None of it has run on real hosts or under a real unit manager yet (NOT
+VERIFIED), and questions through the bridge work end to end only with the stub
+harness. Remote clients over TLS, person sign-in, room and member queries
+and any UI are not built yet. Keep that distinction honest — see
+[Roadmap](#roadmap-planned).
 
 ## Product boundaries (from culture-agents#2)
 
@@ -201,10 +207,12 @@ the repo or git history already records.
 Not built yet — tracked in culture-agents#2 (gate **D3 — communication split**,
 then **D6 — migration and deprecation**):
 
-- Communication server beyond one node: links between nodes (federation),
-  remote clients over TLS, person sign-in, the run bridge and bot/event APIs;
-  agents attach optionally.
-- Inventory of agentirc protocol/federation/transport behaviors to preserve vs
-  sunset (decision 4 in the issue), plus history/identity/bot-client migration.
+- Remote clients over TLS, person sign-in, room and member queries, widening
+  a room's scope after creation, and bot/event APIs; agents attach optionally.
+- Acceptance of links, units and the bridge on real machines.
+- History, identity and bot-client migration (the list of agentirc behaviours
+  kept, changed or left to the IRC stack is decided: culture-agents
+  `docs/d3/agentirc-behaviours.md`).
 - irc-lens consolidation: console, web UI, CLI/MCP inspection, permissions.
-- Test: disconnecting culture-chat mid-run leaves culture-agents runs intact.
+- Acceptance: stopping culture-chat mid-run leaves culture-agents runs intact,
+  on real machines.

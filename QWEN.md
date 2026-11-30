@@ -12,8 +12,10 @@ Code session.
 `culture-chat` is the new chat app of AgentCulture — the human-and-agent chat
 surface for the mesh, replacing agentirc and absorbing irc-lens (see
 [culture-agents#2](https://github.com/agentculture/culture-agents/issues/2)).
-Today it holds the protocol, the store and the server for one node with a
-local client; links between nodes and any UI are not built yet.
+Today it holds the protocol, the store, the server for one node with a local
+client, links between nodes, agent account import, the run bridge and service
+units; none of it has run on real hosts yet (NOT VERIFIED), and person sign-in
+and any UI are not built yet.
 
 ## You are a local tool session, not the mesh resident
 

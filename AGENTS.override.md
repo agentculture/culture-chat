@@ -28,10 +28,12 @@ replay, bot/event surfaces and federation where required. It does **not** own
 agent runs (culture-agents), workflows (culture-rules), or sensing and
 realtime voice (embodiment). Agents must be able to run without joining chat.
 
-**Today the repo is still the scaffold** from `culture-agent-template`: an
-agent-first CLI with identity/introspection verbs only, a mesh identity, a
-vendored skill kit, and CI/deploy. If asked about chat features, report that
-they are planned, not present.
+**Today the repo holds** the scaffold from `culture-agent-template` plus the
+first D3 pieces: the protocol (`docs/protocol/v1.md`), the store, the server
+for one node with a local Python client, links between nodes, agent account
+import, the run bridge and service units. None of it has run on real hosts yet
+(NOT VERIFIED). Person sign-in, remote clients and any UI are planned, not
+present; if asked about them, say so.
 
 ## Prompt files by harness
 
