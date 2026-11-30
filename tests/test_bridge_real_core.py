@@ -30,7 +30,7 @@ BRIDGE, ALICE, BOB = "thor-bridge", "thor-alice", "thor-bob"
 @contextmanager
 def real() -> Iterator[dict]:
     root = checkout()
-    with running_node(agents=(BRIDGE, ALICE, BOB)) as node, ExitStack() as stack:
+    with running_node(agents=(BRIDGE, ALICE, BOB), bridges=(BRIDGE,)) as node, ExitStack() as stack:
         core = RealCore(root).start()
         stack.callback(core.close)
         store = BridgeStore(core.base / "bridge", core.tokens)

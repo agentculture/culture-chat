@@ -8,6 +8,7 @@ Each refusal carries a client error code from ``contract/client.json``.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from culture_chat.store import Store
@@ -55,8 +56,13 @@ def check(
     etype: str,
     room_id: str | None,
     data: dict[str, Any],
+    is_bridge: Callable[[], bool] = lambda: False,
 ) -> None:
-    """Raise :class:`Refusal` unless ``sender`` may create this event through this node."""
+    """Raise :class:`Refusal` unless ``sender`` may create this event through this node.
+
+    ``is_bridge`` says whether ``sender`` is a bridge identity of this node; it is called
+    only for a post marked as run output, so a node reads its accounts only then.
+    """
     if etype == "room.create":
         _scope_has_home(data["scope"], node)
         if store.room_by_name(data["name"]) is not None:
@@ -77,6 +83,10 @@ def check(
         if data["participant"] != sender and room["owner"] != sender:
             raise Refusal("not_permitted", "only the participant or the room's owner removes it")
     elif etype == "message.post":
+        if "run" in data and not is_bridge():
+            raise Refusal(
+                "not_permitted", "only a bridge identity of this node may post run output"
+            )
         if not store.is_member(room["id"], sender):
             raise Refusal("not_member", "join the room before posting")
         if "reply_to" in data:

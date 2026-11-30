@@ -87,7 +87,7 @@ class Rig:
 
 @contextmanager
 def rig() -> Iterator[Rig]:
-    with running_node(agents=(BRIDGE, ALICE, BOB)) as node, ExitStack() as stack:
+    with running_node(agents=(BRIDGE, ALICE, BOB), bridges=(BRIDGE,)) as node, ExitStack() as stack:
         base = node.socket.parent.parent
         core = FakeCore(base / "core.sock").start()
         stack.callback(core.stop)

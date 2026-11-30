@@ -175,7 +175,15 @@ class Session:
             if (etype in ROOMLESS_TYPES) == (room is not None):
                 need = "carries no room" if etype in ROOMLESS_TYPES else "needs a room"
                 raise Refusal("invalid", f"{etype} {need}")
-            check(self.store, self.node.name, self.participant, etype, room, data)
+            check(
+                self.store,
+                self.node.name,
+                self.participant,
+                etype,
+                room,
+                data,
+                lambda: self.server.accounts.is_bridge(self.agent),
+            )
             stored = self.node.originate(
                 etype, self.participant, data, room=room, trace=frame.get("trace"), request=key
             )
