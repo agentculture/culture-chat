@@ -30,6 +30,10 @@ Commands
   culture-chat doctor             Check the agent-identity invariants.
   culture-chat cli overview       Describe the CLI surface itself.
 
+Chat (the node and its local clients)
+-------------------------------------
+{chat}
+
 Machine-readable output
 -----------------------
 Every command supports --json. Errors in JSON mode emit
@@ -48,7 +52,15 @@ More detail
 """
 
 
+def _chat_lines() -> str:
+    from culture_chat.cli._registry import command_summaries
+
+    return "\n".join(f"  culture-chat {' '.join(p):<22} {s}" for p, s in command_summaries())
+
+
 def _as_json_payload() -> dict[str, object]:
+    from culture_chat.cli._registry import command_summaries
+
     return {
         "tool": "culture-chat",
         "version": __version__,
@@ -60,7 +72,8 @@ def _as_json_payload() -> dict[str, object]:
             {"path": ["overview"], "summary": "Descriptive snapshot of the agent."},
             {"path": ["doctor"], "summary": "Check the agent-identity invariants."},
             {"path": ["cli", "overview"], "summary": "Describe the CLI surface."},
-        ],
+        ]
+        + [{"path": list(p), "summary": s} for p, s in command_summaries()],
         "exit_codes": {
             "0": "success",
             "1": "user-input error",
@@ -75,7 +88,7 @@ def cmd_learn(args: argparse.Namespace) -> int:
     if getattr(args, "json", False):
         emit_result(_as_json_payload(), json_mode=True)
     else:
-        emit_result(_TEXT, json_mode=False)
+        emit_result(_TEXT.replace("{chat}", _chat_lines()), json_mode=False)
     return 0
 
 

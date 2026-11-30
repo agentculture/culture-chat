@@ -61,7 +61,9 @@ def validator(target: str) -> ss.Validator:
 
 def problems(target: str, instance: Any) -> list[str]:
     """Why ``instance`` does not validate against ``target``; empty when it does."""
-    return [f"{e.keyword} at {list(e.path)}: {e.message}" for e in validator(target).errors(instance)]
+    return [
+        f"{e.keyword} at {list(e.path)}: {e.message}" for e in validator(target).errors(instance)
+    ]
 
 
 def is_valid(target: str, instance: Any) -> bool:

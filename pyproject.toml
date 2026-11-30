@@ -31,6 +31,11 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["culture_chat"]
 
+# The protocol schemas ship inside the package, so the node validates against
+# the same files the contract tests read (culture_chat/protocol/contract.py).
+[tool.hatch.build.targets.wheel.force-include]
+"contract" = "culture_chat/_contract"
+
 [dependency-groups]
 dev = [
     "pytest>=8.0",
@@ -50,6 +55,8 @@ omit = ["culture_chat/__pycache__/*"]
 # Emit repo-relative paths in coverage.xml so SonarCloud maps them to
 # sonar.sources=culture_chat (absolute/.venv paths fail to map → empty coverage).
 relative_files = true
+# The server tests run real node processes; measure them too.
+patch = ["subprocess"]
 
 [tool.coverage.report]
 fail_under = 60

@@ -107,7 +107,7 @@ HTTP_CLIENTS = re.compile(r"^(urllib\.request|http\.client|requests|httpx|aiohtt
 
 
 def irc_and_model_faults(source: str) -> list[str]:
-    """IRC client imports, IRC command lines, IRC ports, and HTTP clients (how a model is called)."""
+    """IRC client imports, IRC command lines and ports, and HTTP clients (how models are called)."""
     faults = []
     for node in ast.walk(ast.parse(source)):
         names: list[str] = []

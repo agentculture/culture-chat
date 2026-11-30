@@ -29,7 +29,7 @@ def test_every_originated_event_verifies_with_the_node_key_and_validates() -> No
         with connect(node, "thor-alice") as alice:
             room = alice.create_room("signed")
             alice.join(room)
-            alice.post(room, "naïve café ✓   \"quoted\"", mentions=["thor-bob"])
+            alice.post(room, 'naïve café ✓   "quoted"', mentions=["thor-bob"])
             alice.set_presence("online")
         public = Ed25519PublicKey.from_public_bytes(base64.b64decode(node.ready["public_key"]))
         events = _log(node)
@@ -105,7 +105,7 @@ def _jcs(value) -> str:
     "text",
     [
         "plain",
-        "quote \" and backslash \\ and slash /",
+        'quote " and backslash \\ and slash /',
         "controls \x00\x01\x08\t\n\x0b\x0c\r\x1f\x7f",
         "non-ascii é ✓ 日本 \U0001f600",
         "separators     and bom ﻿",

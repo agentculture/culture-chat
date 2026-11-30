@@ -1,9 +1,8 @@
 """Unified CLI entry point for culture-chat.
 
-The agent-first global verbs (``whoami``, ``learn``, ``explain``, ``overview``,
-``doctor``) are registered here under :mod:`culture_chat.cli._commands`,
-alongside the ``cli`` noun group. Future noun groups register via their own
-``register()`` functions following the same pattern.
+Every verb group is a module under :mod:`culture_chat.cli._commands` with a
+``register()`` function, and :data:`culture_chat.cli._registry.GROUPS` names
+them all; adding a group is one module plus one name in that list.
 
 Error propagation contract
 --------------------------
@@ -62,16 +61,11 @@ def _argv_has_json(argv: list[str] | None) -> bool:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    from culture_chat.cli._commands import cli as _cli_group
-    from culture_chat.cli._commands import doctor as _doctor_cmd
-    from culture_chat.cli._commands import explain as _explain_cmd
-    from culture_chat.cli._commands import learn as _learn_cmd
-    from culture_chat.cli._commands import overview as _overview_cmd
-    from culture_chat.cli._commands import whoami as _whoami_cmd
+    from culture_chat.cli import _registry
 
     parser = _CliArgumentParser(
         prog="culture-chat",
-        description="culture-chat — a clonable template for AgentCulture mesh agents.",
+        description="culture-chat — the chat node of AgentCulture: rooms, threads, presence.",
     )
     parser.add_argument(
         "--version",
@@ -81,17 +75,9 @@ def _build_parser() -> argparse.ArgumentParser:
     # parser_class propagates to every subparser so their .error() routes
     # through _CliArgumentParser too.
     sub = parser.add_subparsers(dest="command", parser_class=_CliArgumentParser)
-
-    _whoami_cmd.register(sub)
-    _learn_cmd.register(sub)
-    _explain_cmd.register(sub)
-    _overview_cmd.register(sub)
-    _doctor_cmd.register(sub)
-    _cli_group.register(sub)
-    # Register your own noun groups here:
-    #   from culture_chat.cli._commands import my_noun as _my_noun_group
-    #   _my_noun_group.register(sub)
-
+    # Every verb group is one module named in culture_chat/cli/_registry.py:GROUPS.
+    for module in _registry.modules():
+        module.register(sub)
     return parser
 
 

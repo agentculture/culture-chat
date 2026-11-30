@@ -119,3 +119,45 @@ def test_a_second_node_on_the_same_state_is_refused() -> None:
             stop_node(proc)
             proc.stdout.close()
             proc.stderr.close()
+
+
+def _raw_first_answer(node, payload: bytes) -> dict:
+    import socket
+
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(10)
+        sock.connect(str(node.socket))
+        try:
+            sock.sendall(payload)
+        except BrokenPipeError:
+            pass
+        buf = b""
+        while b"\n" not in buf:
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            buf += chunk
+    return json.loads(buf.split(b"\n", 1)[0])
+
+
+def test_a_hello_of_another_protocol_version_is_refused() -> None:
+    with running_node() as node:
+        hello = {"frame": "hello", "protocol": 2, "as": {"kind": "agent", "id": "thor-alice"}}
+        answer = _raw_first_answer(node, json.dumps(hello).encode() + b"\n")
+        assert answer == {
+            "frame": "error",
+            "code": "unsupported_version",
+            "detail": "this node speaks protocol 1",
+        }
+
+
+def test_a_first_frame_that_is_not_hello_or_not_json_is_refused() -> None:
+    with running_node() as node:
+        assert _raw_first_answer(node, b'{"frame":"ping","nonce":1}\n')["code"] == "invalid"
+        assert _raw_first_answer(node, b"not json\n")["code"] == "invalid"
+
+
+def test_a_line_over_1_mib_is_refused_as_too_large() -> None:
+    with running_node() as node:
+        answer = _raw_first_answer(node, b"x" * (1024 * 1024 + 10) + b"\n")
+        assert answer["code"] == "too_large"

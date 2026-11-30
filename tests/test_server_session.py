@@ -97,3 +97,25 @@ def test_resubscribe_after_a_position_skips_what_was_processed() -> None:
         with connect(node, "thor-alice") as again:
             assert again.subscribe(after=head) >= head
             assert not [f for f in again.drain() if f["position"] <= head]
+
+
+def test_the_node_reports_offline_when_a_participants_last_session_ends() -> None:
+    with running_node() as node:
+        with connect(node, "thor-alice") as alice, connect(node, "thor-bob") as bob:
+            room = alice.create_room("presence")
+            alice.join(room)
+            bob.join(room)
+            bob.subscribe()
+            with connect(node, "thor-alice") as second:
+                second.set_presence("online")
+            alice.post(room, "still here")  # alice's first session is still open
+            alice.close()
+            got = bob.wait_for(
+                lambda f: f["event"]["type"] == "presence.update"
+                and f["event"]["data"]["state"] == "offline",
+                timeout=10,
+            )
+            assert got["event"]["sender"] == {"kind": "node", "node": "thor"}
+            assert got["event"]["data"]["participant"] == ALICE
+            texts = [e["data"].get("text") for e in bob.history(room)]
+            assert "still here" in texts

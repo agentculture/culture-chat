@@ -1,4 +1,4 @@
-"""Client request keys are kept with the event, 24 hours, per participant; joined rooms by participant."""
+"""Request keys are kept with their event for 24 hours, per participant; rooms by participant."""
 
 from __future__ import annotations
 

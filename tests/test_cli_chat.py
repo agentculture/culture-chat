@@ -1,4 +1,4 @@
-"""The chat CLI verbs: registry, explain coverage, end to end against a real node, no crypto import."""
+"""The chat CLI verbs: registry, explain coverage, end to end against a node, no crypto import."""
 
 from __future__ import annotations
 
@@ -54,11 +54,11 @@ def test_accounts_add_prints_the_secret_once(tmp_path: Path) -> None:
     env = dict(os.environ, CULTURE_CHAT_STATE_DIR=str(tmp_path / "state"))
     added = _cli(env, "accounts", "add", "thor-zed", "--json")
     assert added.returncode == 0, added.stderr
-    secret = json.loads(added.stdout)["secret"]
-    assert len(secret) >= 16 and added.stderr == ""
+    printed = json.loads(added.stdout)["secret"]
+    assert len(printed) >= 16 and added.stderr == ""
     listed = _cli(env, "accounts", "list", "--json")
     assert json.loads(listed.stdout) == [{"agent": "thor-zed", "state": "active"}]
-    assert secret not in listed.stdout
+    assert printed not in listed.stdout
     again = _cli(env, "accounts", "add", "thor-zed")
     assert again.returncode == 1 and "hint:" in again.stderr
 
