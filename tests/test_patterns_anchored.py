@@ -67,8 +67,9 @@ def test_a_room_name_with_a_trailing_newline_is_refused_by_the_node() -> None:
 def test_a_mesh_id_with_a_trailing_newline_is_refused(tmp_path) -> None:
     assert not MESH_ID.match("thor-alice\n")
     assert not NODE_RE.match("thor\n")
+    accounts = Accounts(tmp_path / "accounts.json")
     with pytest.raises(ValueError):
-        Accounts(tmp_path / "accounts.json").add("thor-alice\n")
+        accounts.add("thor-alice\n")
     hello = {"frame": "hello", "protocol": 1, "as": {"kind": "agent", "id": "thor-a\n"}}
     assert problems("client.json#/$defs/hello", dict(hello, credential="s" * 20))
 
