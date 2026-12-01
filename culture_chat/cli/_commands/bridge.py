@@ -163,22 +163,35 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_submit(args: argparse.Namespace) -> int:
-    import os
+def _no_token_warning(run_id: str) -> str:
+    return (
+        f"the core replayed an earlier submit of run {run_id}, and a replay carries no run "
+        "token; the bridge holds none, so it cannot serve this run's replies (questions and "
+        f"the result are still posted). To stop the run, on the core's host: "
+        f"agents runs cancel {run_id} --without-token"
+    )
 
+
+def _unsaved(err: Any) -> CliError:
+    run_id = err.run_id
+    stop = (
+        f"stop it with: agents runs cancel {run_id}"
+        if err.token_saved
+        else f"stop it on the core's host with: agents runs cancel {run_id} --without-token"
+    )
+    return CliError(EXIT_ENV_ERROR, f"{err}; the run exists ({run_id})", stop)
+
+
+def cmd_submit(args: argparse.Namespace) -> int:
     from culture_chat.bridge.core import CoreError
     from culture_chat.bridge.store import StoreError
-    from culture_chat.bridge.submit import SubmitError, submit
+    from culture_chat.bridge.submit import SubmitError, UnsavedRun, submit
 
-    bridge_id = args.agent or os.environ.get("CULTURE_CHAT_AGENT", "")
-    if not bridge_id:
-        raise CliError(EXIT_USER_ERROR, "no bridge identity", "pass --as or set CULTURE_CHAT_AGENT")
     try:
-        run = submit(
+        sent = submit(
             _core(args),
             _store(args),
             owner=args.owner,
-            bridge_id=bridge_id,
             agent_id=args.agent_id,
             harness=args.harness,
             repo=args.repo,
@@ -189,11 +202,18 @@ def cmd_submit(args: argparse.Namespace) -> int:
         )
     except CoreError as err:
         raise _core_error(err) from None
+    except UnsavedRun as err:
+        raise _unsaved(err) from None
     except (SubmitError, StoreError) as err:
         raise CliError(
             EXIT_USER_ERROR, str(err), "see: culture-chat explain bridge submit"
         ) from None
+    run = sent["run"]
     shown = {"run_id": run["id"], "state": run["state"], "room": args.room, "thread": args.thread}
+    shown.update(replayed=sent["replayed"], token_held=sent["token_held"])
+    if not sent["token_held"]:
+        shown["warning"] = _no_token_warning(run["id"])
+        emit_diagnostic(f"culture-chat: {shown['warning']}")
     emit_result(shown if args.json else run["id"], json_mode=args.json)
     return 0
 
@@ -244,10 +264,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     run = _core_args(client_args(verb(verbs, "run", "Serve runs until stopped.", cmd_run)))
     run.add_argument("--poll", type=float, default=0.5, help="Seconds between reads of the core.")
     submit = _core_args(verb(verbs, "submit", "Submit a run for a chat identity.", cmd_submit))
-    submit.add_argument(
-        "--as", dest="agent", help="The bridge's mesh id (default $CULTURE_CHAT_AGENT)."
-    )
-    submit.add_argument("--for", dest="owner", required=True, help="Chat identity that may answer.")
+    submit.add_argument("--for", dest="owner", required=True, help="Agent id that may answer.")
     submit.add_argument("--agent", dest="agent_id", required=True, help="Agent to run (mesh id).")
     submit.add_argument("--harness", required=True, help="Harness id, for example stub.")
     submit.add_argument("--repo", required=True, help="Absolute repository path on this host.")

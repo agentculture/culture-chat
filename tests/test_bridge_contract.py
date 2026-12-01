@@ -1,7 +1,7 @@
 """The vendored control API 4.0 schemas: the same bytes as culture-agents, and they validate.
 
 When the culture-agents checkout holding those schemas is on the machine
-(``$CULTURE_CHAT_AGENTS_CONTRACT``, else the 4.0 snapshot worktree beside this
+(``$CULTURE_CHAT_AGENTS_CONTRACT``, else the culture-agents `d3-review-fix` worktree beside this
 repository's worktrees), every vendored file must be identical to its source, and
 every culture-agents fixture of those files must validate (or fail) with
 culture-chat's own validator. Without the checkout these tests skip and say so.
@@ -19,7 +19,7 @@ from culture_chat.bridge import contract
 from culture_chat.protocol import schema_subset as ss
 
 REPO = Path(__file__).resolve().parent.parent
-_CANDIDATES = (REPO.parent.parent / ".worktrees.culture-agents" / "d3-api-4-snapshot" / "contract",)
+_CANDIDATES = (REPO.parent.parent / ".worktrees.culture-agents" / "d3-review-fix" / "contract",)
 
 
 def source_contract() -> Path | None:

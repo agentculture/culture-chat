@@ -22,7 +22,6 @@ from culture_chat.bridge.store import BridgeStore
 from culture_chat.client import ChatError, Client
 
 TERMINAL = frozenset({"succeeded", "failed", "cancelled", "timed_out", "unanswered", "unknown"})
-WITHDRAWN = "question withdrawn: "
 
 
 class Bridge:
@@ -105,9 +104,6 @@ class Bridge:
         kind, data, cursor = event["kind"], event["data"], event["cursor"]
         if kind == "run.output" and data["channel"] == "text":
             record["output"] = (record["output"] + data["text"])[-posts.OUTPUT_TAIL :]
-        elif kind == "run.output" and data["text"].startswith(WITHDRAWN):
-            gone = data["text"][len(WITHDRAWN) :].strip()
-            record["pending"] = [q for q in record["pending"] if q != gone]
         elif kind == "run.question":
             question = data["question"]
             text = posts.question_text(record["run_id"], question, record["owner"])

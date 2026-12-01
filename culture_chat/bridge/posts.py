@@ -21,6 +21,12 @@ NOT_PASSED = {
     "no_token": "the bridge does not hold this run's token",  # nosec B105
     "not_an_answer": "{hint}",
     "ambiguous": "more than one run in this thread waits for an answer; reply to its question",
+    "answered": "the question it replies to was already answered, or no longer waits",
+    "not_agent": "only an agent may answer a run; person sign-in is planned for part two",
+    "person_owner": (
+        "this run's owner is a person, and person owners wait for person sign-in "
+        "in part two (planned)"
+    ),
 }
 
 
