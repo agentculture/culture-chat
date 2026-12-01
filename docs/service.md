@@ -86,13 +86,29 @@ With `Type=simple`, `systemctl start` returns as soon as the process is forked,
 before it has proved anything. So `start`, `upgrade` and `rollback` then wait
 `--settle` seconds (default 3) and ask `systemctl --user is-active` for each
 unit; a unit that is not active fails the step (and, for `upgrade` and
-`rollback`, puts `current` back). The limit, stated plainly: a process that
-fails after the wait is not caught by this check (its unit's `Restart=` takes
-over). The units themselves were loaded, enabled and started by real systemd 255
-on 3 real machines (seen; culture-agents `docs/d3/part-one-acceptance.md`), but
-the record does not show the `is-active` check itself, and `upgrade` and
-`rollback` were not run on a real machine (NOT VERIFIED). Rooms and messages live in the state directory (`node.db`,
-`node.key`, `accounts.json`), which no verb here touches.
+`rollback`, puts `current` back). What the check proves: each unit's process was
+alive (`active`) when it ran. What it does not prove: that the bridge has
+connected to its node, or that anything was served. A process that fails after the
+wait is not caught by it (its unit's `Restart=` takes over). The server unit
+counts as started before the node's socket exists, so `bridge run` waits for the
+socket at start (up to 30 seconds, retrying about every 0.25 seconds; see
+`docs/bridge.md`) and its unit stays `active` meanwhile: a bridge whose node does
+not come up passes the check, then exits 2 after 30 seconds and its unit restarts
+it. Before the bridge waited, it exited 2 at once on the missing socket and
+systemd restarted it only after `RestartSec=5`, so a check made after 3 seconds
+read `activating` and failed the step.
+
+The units themselves were loaded, enabled and started by real systemd 255 on 3
+real machines (seen; culture-agents `docs/d3/part-one-acceptance.md`). `service
+upgrade` and the rollback after a failed start were then seen on one real machine
+with systemd 255: the first upgrade failed because the bridge unit read
+`activating` 3 seconds after the start (the bridge had exited at once, the node's
+socket not yet there, and systemd restarted it after `RestartSec`) and rolled
+back cleanly; a second upgrade with `--settle 10` succeeded, with one bridge
+restart. The wait in `bridge run` is the fix for that; it has not been seen on a
+real machine. `service install` and `service rollback` as verbs were not run on
+a real machine (NOT VERIFIED). Rooms and messages live in the state directory
+(`node.db`, `node.key`, `accounts.json`), which no verb here touches.
 
 A node refuses a store written by a different schema version
 (`store schema version N is not M`), so roll back only across builds that share
@@ -108,11 +124,13 @@ one. Both builds above use schema 1.
 | the units written by `install --apply` are loaded, enabled and started by a real user manager (systemd 255, on 3 real machines) | seen | culture-agents `docs/d3/part-one-acceptance.md` ("Also seen"); `systemd-analyze verify` is not in the record |
 | restart after a crash under real systemd | seen | a node killed with SIGKILL was restarted by systemd on a real machine (a new process 5.4 s after the kill in one case), 3 kills on 2 machines; same record |
 | restart after a reboot (`enable` plus `enable-linger`) | NOT VERIFIED | no machine was rebooted |
-| `service upgrade` and `service rollback` on a real machine | NOT VERIFIED | not run on the real machines |
+| `service upgrade`, and the rollback after a failed start, under real systemd 255 | seen on one real machine | the first upgrade failed (the bridge unit was `activating` after 3 s) and rolled back cleanly; the second, with `--settle 10`, succeeded with one bridge restart; the run was of 0.12.0 to 0.12.2, before the bridge waited for its node |
+| `service rollback` as a verb, and `service install --apply` followed by the check, on a real machine since the bridge waits for its node | NOT VERIFIED | not run |
+| `bridge run` started before its node's socket exists comes up once the node appears; with no node it exits 2 after the wait; a refused identity fails at once | verified with real node and bridge processes | `tests/test_bridge_wait.py` |
 | the units carry `--as <bridge agent>`, `--listen` when given, and a required `EnvironmentFile`; `install` warns about a missing or open `bridge.env` | verified against the rendered units and the CLI | `tests/test_service_units.py` |
 | `start`, `upgrade` and `rollback` check `is-active` after `--settle` seconds, and a failed check puts `current` back | verified against a recording fake `systemctl` | `tests/test_service_units.py`, `tests/test_service_upgrade.py` |
 | `culture-chat bridge run` as the unit's command, under real systemd | seen | the bridge unit ran `bridge run` as its command on one real machine, and read `activating` while its node was down; same record |
-| the `is-active` check under real systemd | NOT VERIFIED | not shown by the record |
+| the `is-active` check under real systemd | seen | it ran in the upgrade above and read `activating` for the bridge unit; it proves the process is alive, not that the bridge connected |
 | install on a node without `uv` (falls back to `python -m venv` and `pip`) | NOT VERIFIED | not exercised here |
 
 Acceptance on real machines: run the sequence above, then

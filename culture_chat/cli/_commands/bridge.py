@@ -12,6 +12,7 @@ from culture_chat.cli._bridge_docs import COMMANDS, EXPLAIN  # noqa: F401  (re-e
 from culture_chat.cli._chat import client_args, noun, signed_in, verb
 from culture_chat.cli._errors import EXIT_ENV_ERROR, EXIT_USER_ERROR, CliError
 from culture_chat.cli._output import emit_diagnostic, emit_result
+from culture_chat.client import NODE_WAIT
 
 
 def _store(args: argparse.Namespace) -> Any:
@@ -66,7 +67,8 @@ def _serve_until_stopped(args: argparse.Namespace, store: Any, stop: dict) -> No
 
     announced, stuck, position = False, 0, store.chat_position()
     while not stop["now"]:
-        with signed_in(args) as chat:
+        wait = 0.0 if announced else args.node_wait  # only the first connection waits
+        with signed_in(args, wait=wait, log=emit_diagnostic) as chat:
             bridge = Bridge(chat, _core(args), store, log=emit_diagnostic)
             try:
                 bridge.start()
@@ -222,6 +224,12 @@ def _core_args(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
 def register(sub: argparse._SubParsersAction) -> None:
     verbs = noun(sub, "bridge", "The run bridge (see 'bridge overview').", COMMANDS)
     run = _core_args(client_args(verb(verbs, "run", "Serve runs until stopped.", cmd_run)))
+    run.add_argument(
+        "--node-wait",
+        type=float,
+        default=NODE_WAIT,
+        help="Seconds to wait at start for the node's socket (default 30).",
+    )
     run.add_argument("--poll", type=float, default=0.5, help="Seconds between reads of the core.")
     submit = _core_args(verb(verbs, "submit", "Submit a run for a chat identity.", cmd_submit))
     submit.add_argument("--for", dest="owner", required=True, help="Agent id that may answer.")

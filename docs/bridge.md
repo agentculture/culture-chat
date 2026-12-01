@@ -167,6 +167,13 @@ state directory: a second one is refused (exit 2) while the first holds
 
 ## When the core or the node misbehaves
 
+- **The node is not there at start:** `bridge run` waits for the node's socket for
+  up to 30 seconds (`--node-wait`), trying about every 0.25 seconds and logging once
+  that it is waiting, then fails as it always did (exit 2, `no node answers on
+  <socket>`). This is only for the first connection: a node that answers and
+  refuses the bridge (a wrong credential, a suspended account) fails at once, and a
+  node that goes away later ends `bridge run` (exit 2) without a wait, for its unit
+  to restart. While it waits, its unit reads `active`.
 - **An events answer over the size cap** (8 MiB) is `too_large`, never
   "unavailable": the bridge logs it and reads the page again at half the size,
   down to one event. When one event alone is over the cap, the control API has no

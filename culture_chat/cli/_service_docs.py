@@ -85,8 +85,9 @@ and exits 0.
 
 `systemctl --user start` for the server, then the bridge (the units installed),
 then, after `--settle` seconds (default 3), `systemctl --user is-active` for each:
-a unit that is not active is exit 2. A process that fails after the wait is not
-caught. Never run under a real systemd (NOT VERIFIED).
+a unit that is not active is exit 2. That proves the process is alive, not that the
+bridge has connected (it waits up to 30 seconds for its node's socket, and its unit
+reads active meanwhile). A process that fails after the wait is not caught.
 
 {_COMMON}
     culture-chat service start [--settle SECONDS] [--apply]

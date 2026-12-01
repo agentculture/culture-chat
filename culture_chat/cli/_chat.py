@@ -92,8 +92,13 @@ def _credential(args: argparse.Namespace) -> str:
 
 
 @contextmanager
-def signed_in(args: argparse.Namespace) -> Iterator[Any]:
-    """A connected :class:`culture_chat.client.Client`; node errors become :class:`CliError`."""
+def signed_in(
+    args: argparse.Namespace, *, wait: float = 0.0, log: Callable[[str], None] | None = None
+) -> Iterator[Any]:
+    """A connected :class:`culture_chat.client.Client`; node errors become :class:`CliError`.
+
+    ``wait`` seconds are spent retrying while no node answers (the bridge's start only).
+    """
     from culture_chat.client import ChatError, Client, NodeUnavailable
 
     agent = args.agent or os.environ.get("CULTURE_CHAT_AGENT", "")
@@ -102,7 +107,7 @@ def signed_in(args: argparse.Namespace) -> Iterator[Any]:
     credential = _credential(args)
     try:
         with Client.connect(
-            agent, credential, socket_path=args.socket, timeout=args.timeout
+            agent, credential, socket_path=args.socket, timeout=args.timeout, wait=wait, log=log
         ) as client:
             yield client
     except ChatError as err:

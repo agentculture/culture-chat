@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.3] - 2026-12-01
+
+### Changed
+
+- `docs/service.md` and the prompt files record that `service upgrade` and the rollback after a failed start were seen on one real machine under systemd 255 (the first upgrade failed and rolled back cleanly, the second with `--settle 10` succeeded); `service rollback` as a verb stays NOT VERIFIED.
+
+### Fixed
+
+- `culture-chat bridge run` waits for its node's socket at start: it retries the first connection every 0.25 s for up to 30 s (`--node-wait`), logs once that it is waiting, then fails as before (exit 2, `no node answers on ...`). Before, a bridge unit started with the server unit exited 2 at once because the socket did not exist yet, systemd restarted it after `RestartSec` (5 s), and `service upgrade`'s `is-active` check after 3 s read `activating` and rolled back a good upgrade (seen on one real machine; `--settle 10` passed). A node that answers and refuses the bridge still fails at once, and a node lost later still ends the bridge without a wait.
+- `service install`, `start`, `upgrade` and `rollback` therefore no longer race the bridge against the node's socket. The `is-active` check is unchanged and proves only that the process is alive (a waiting bridge reads `active`), not that the bridge connected; `docs/service.md` says so.
+
 ## [0.12.2] - 2026-12-01
 
 ### Changed

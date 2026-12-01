@@ -24,6 +24,9 @@ from culture_chat.store.ids import order_key
 
 Frame = dict[str, Any]
 
+NODE_WAIT = 30.0  # seconds a starting bridge waits for its node's socket
+NODE_RETRY = 0.25  # seconds between two tries of that wait
+
 
 class ChatError(Exception):
     """The node refused a request: ``code`` is a ``client.json`` error code."""
@@ -66,16 +69,30 @@ class Client:
         *,
         socket_path: str | Path | None = None,
         timeout: float = 30.0,
+        wait: float = 0.0,
+        log: Callable[[str], None] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> Client:
-        """Open a session as ``agent`` with its account secret; raises :class:`ChatError`."""
+        """Open a session as ``agent`` with its account secret; raises :class:`ChatError`.
+
+        ``wait`` is how long to keep trying while no node answers on the socket (every
+        :data:`NODE_RETRY` seconds, saying so once through ``log``); a node that answers
+        and refuses ``agent`` is never retried.
+        """
         path = Path(socket_path) if socket_path else default_socket_path()
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.settimeout(timeout)
-        try:
-            sock.connect(str(path))
-        except OSError as err:
-            sock.close()
-            raise NodeUnavailable(f"no node answers on {path}: {err.strerror or err}") from None
+        deadline, said = clock() + wait, False
+        while True:
+            try:
+                sock = cls._dial(path, timeout)
+                break
+            except NodeUnavailable:
+                if clock() >= deadline:
+                    raise
+                if not said and log:
+                    log(f"waiting for the node on {path} (up to {wait:g} s)")
+                said = True
+                sleep(NODE_RETRY)
         client = cls(sock, agent, credential, path, timeout)
         try:
             client._hello()
@@ -83,6 +100,17 @@ class Client:
             client.close()
             raise
         return client
+
+    @staticmethod
+    def _dial(path: Path, timeout: float) -> socket.socket:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(timeout)
+        try:
+            sock.connect(str(path))
+        except OSError as err:
+            sock.close()
+            raise NodeUnavailable(f"no node answers on {path}: {err.strerror or err}") from None
+        return sock
 
     def _hello(self) -> None:
         self._write(
