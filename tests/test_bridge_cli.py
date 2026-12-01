@@ -220,8 +220,9 @@ def test_a_suspended_bridge_ends_with_an_environment_error():
     from culture_chat.cli._errors import CliError
     from culture_chat.client import ChatError
 
+    bridge, stop = _Stepper(ChatError("suspended", "by the operator")), {"now": False}
     with pytest.raises(CliError) as err:
-        serve_session(_Stepper(ChatError("suspended", "by the operator")), 0.1, {"now": False})
+        serve_session(bridge, 0.1, stop)
     assert err.value.code == 2
 
 

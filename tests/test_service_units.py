@@ -46,8 +46,9 @@ def test_a_path_systemd_would_reinterpret_is_refused(bad: str) -> None:
 
 @pytest.mark.parametrize("agent", ["odin-bridge", "thor", "thor-a b", "thor-x\n", "ann@x.org"])
 def test_the_bridge_unit_takes_only_an_agent_of_its_own_node(agent: str) -> None:
+    root, state, sock = Path("/opt"), Path("/st"), Path("/s.sock")
     with pytest.raises(units.UnitError):
-        units.render_bridge("thor", Path("/opt"), Path("/st"), Path("/s.sock"), agent)
+        units.render_bridge("thor", root, state, sock, agent)
 
 
 def test_the_server_unit_carries_the_link_listen_address_when_given() -> None:
@@ -60,16 +61,18 @@ def test_the_server_unit_carries_the_link_listen_address_when_given() -> None:
 
 @pytest.mark.parametrize("bad", ["0.0.0.0", "a b:1", "[::1]:x", "1.2.3.4:70000", "h:1\n"])
 def test_a_link_listen_address_systemd_or_the_node_would_misread_is_refused(bad: str) -> None:
+    root, state, sock = Path("/opt"), Path("/st"), Path("/s")
     with pytest.raises(units.UnitError):
-        units.render_server("thor", Path("/opt"), Path("/st"), Path("/s"), listen=bad)
+        units.render_server("thor", root, state, sock, listen=bad)
 
 
 def test_a_release_label_with_a_trailing_newline_is_refused() -> None:
     from culture_chat.service import releases
 
     assert releases.venv_dir(Path("/r"), "0.11.1") == Path("/r/releases/0.11.1/venv")
+    root = Path("/r")
     with pytest.raises(releases.ReleaseError):
-        releases.venv_dir(Path("/r"), "0.11.1\n")
+        releases.venv_dir(root, "0.11.1\n")
 
 
 def test_dry_run_is_the_default_and_changes_nothing(tmp_path: Path, monkeypatch) -> None:

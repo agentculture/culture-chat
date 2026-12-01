@@ -87,9 +87,9 @@ def test_the_audit_file_is_created_owner_only(tmp_path, monkeypatch):
 def test_a_second_serving_bridge_on_the_same_state_is_refused(tmp_path):
     s = BridgeStore(tmp_path / "state", tmp_path / "tokens")
     with s.lock():
+        second = BridgeStore(tmp_path / "state", tmp_path / "tokens").lock()
         with pytest.raises(StoreLocked):
-            with BridgeStore(tmp_path / "state", tmp_path / "tokens").lock():
-                pass  # pragma: no cover
+            second.__enter__()
         env = dict(os.environ, CULTURE_CHAT_AGENT="thor-bridge", CULTURE_CHAT_CREDENTIAL="x")
         env["CULTURE_CHAT_SOCKET"] = str(tmp_path / "no-node.sock")
         out = _cli("run", "--state-dir", str(tmp_path / "state"), env=env)

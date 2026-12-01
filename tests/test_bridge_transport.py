@@ -73,9 +73,8 @@ def test_a_large_events_page_is_read_in_smaller_pages_and_the_result_is_posted(m
         _small_cap(monkeypatch)
         steps(bridge)
         assert len(r.run_posts(run_id, "result")) == 1
-        assert any("over the" in line and "cap" in line for line in logged)
-        limits = [q[1] for q in r.core.requests if q[1].endswith("/events")]
-        assert limits  # read in pages
+        assert any("-byte cap; reading" in line for line in logged)  # each one is logged
+        assert r.store.record(run_id)["skip"] is None  # not stalled, not "unavailable"
 
 
 def test_one_event_over_the_cap_stalls_the_run_and_says_why_once(monkeypatch):
