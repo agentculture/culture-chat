@@ -13,17 +13,25 @@ issue
 [culture-agents#2](https://github.com/agentculture/culture-agents/issues/2) —
 read it before designing anything non-trivial here.
 
-**Today the repo is still the scaffold** cloned from
+**Today the repo is the scaffold** cloned from
 [`culture-agent-template`](https://github.com/agentculture/culture-agent-template)
-(0.10.0), plus the first D3 pieces: the protocol (`docs/protocol/v1.md`), the
+(0.10.0), plus the D3 part one pieces: the protocol (`docs/protocol/v1.md`), the
 node's durable store, and the server for **one node** with a Python client for
 local agents (rooms, threads, mentions, presence, history over a Unix socket),
 links between nodes (`docs/links.md`), the import of agent accounts
 (`docs/accounts.md`), the run bridge (`docs/bridge.md`) and service units
 (`docs/service.md`).
-None of it has run on real hosts or under a real unit manager yet (NOT
-VERIFIED), and questions through the bridge work end to end only with the stub
-harness. Remote clients over TLS, person sign-in, room and member queries
+D3 part one was accepted on 3 real machines (one x86_64, two aarch64, systemd 255)
+on 2026-12-01; the record is culture-agents `docs/d3/part-one-acceptance.md`.
+The counted checks used the stub harness; Claude Code and OpenCode ran on the
+x86_64 machine with chat, without a question. Questions through the bridge work
+end to end only with the stub harness. Still NOT VERIFIED: a real cut of the
+network (only a link closed from one side was tested), restart after a reboot,
+`service upgrade` and `service rollback` on a real machine, the import of real
+agentirc accounts, a person as a participant, a question asked by a real
+harness, any real harness on aarch64, a run on the two aarch64 machines with
+chat (no bridge is installed there), and more than 100 messages in a batch or
+any throughput figure. Remote clients over TLS, person sign-in, room and member queries
 and any UI are not built yet. Keep that distinction honest — see
 [Roadmap](#roadmap-planned).
 
@@ -209,10 +217,13 @@ then **D6 — migration and deprecation**):
 
 - Remote clients over TLS, person sign-in, room and member queries, widening
   a room's scope after creation, and bot/event APIs; agents attach optionally.
-- Acceptance of links, units and the bridge on real machines.
+- The acceptance items still NOT VERIFIED (see the paragraph at the top of
+  this file and culture-agents `docs/d3/part-one-acceptance.md`).
 - History, identity and bot-client migration (the list of agentirc behaviours
   kept, changed or left to the IRC stack is decided: culture-agents
   `docs/d3/agentirc-behaviours.md`).
 - irc-lens consolidation: console, web UI, CLI/MCP inspection, permissions.
-- Acceptance: stopping culture-chat mid-run leaves culture-agents runs intact,
-  on real machines.
+- Stopping culture-chat mid-run leaves culture-agents runs intact: measured on
+  3 real machines with the stub harness (0 of 10 runs changed state), seen with
+  Claude Code and OpenCode on one x86_64 machine. Still NOT VERIFIED: a real cut
+  of the network.

@@ -31,8 +31,15 @@ realtime voice (embodiment). Agents must be able to run without joining chat.
 **Today the repo holds** the scaffold from `culture-agent-template` plus the
 first D3 pieces: the protocol (`docs/protocol/v1.md`), the store, the server
 for one node with a local Python client, links between nodes, agent account
-import, the run bridge and service units. None of it has run on real hosts yet
-(NOT VERIFIED). Person sign-in, remote clients and any UI are planned, not
+import, the run bridge and service units. D3 part one was accepted on 3 real
+machines on 2026-12-01 (culture-agents `docs/d3/part-one-acceptance.md`), with
+the stub harness for the counted checks. Still NOT VERIFIED: a real cut of the
+network (only a link closed from one side was tested), restart after a reboot,
+`service upgrade` and `service rollback` on a real machine, the import of real
+agentirc accounts, a person as a participant, a question asked by a real
+harness, any real harness on aarch64, a run on the two aarch64 machines with
+chat (no bridge is installed there), and more than 100 messages in a batch or
+any throughput figure. Person sign-in, remote clients and any UI are planned, not
 present; if asked about them, say so.
 
 ## Prompt files by harness

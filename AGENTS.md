@@ -15,7 +15,7 @@ IRCd) and absorbs `irc-lens` (console, web UI, CLI/MCP inspection). Scope and
 boundaries come from
 [culture-agents#2](https://github.com/agentculture/culture-agents/issues/2).
 
-**Today the repo is still the scaffold** from `culture-agent-template`: an
+**Today the repo is the scaffold** from `culture-agent-template`: an
 agent-first CLI with identity/introspection verbs only, the mesh identity
 (`culture.yaml`: `suffix: culture-chat`, `backend: claude`), a vendored skill
 kit, and CI/deploy, plus the node's durable store and the server for one
@@ -23,9 +23,17 @@ node with a Python client for local agents,
 links between nodes (`docs/links.md`), the import of agent accounts
 (`docs/accounts.md`), the run bridge (`docs/bridge.md`) and service units
 (`docs/service.md`).
-None of it has run on real hosts or under a real unit manager yet (NOT
-VERIFIED), and questions through the bridge work end to end only with the stub
-harness. Remote clients over TLS, person sign-in, room and member queries
+D3 part one was accepted on 3 real machines (one x86_64, two aarch64, systemd 255)
+on 2026-12-01; the record is culture-agents `docs/d3/part-one-acceptance.md`.
+The counted checks used the stub harness; Claude Code and OpenCode ran on the
+x86_64 machine with chat, without a question. Questions through the bridge work
+end to end only with the stub harness. Still NOT VERIFIED: a real cut of the
+network (only a link closed from one side was tested), restart after a reboot,
+`service upgrade` and `service rollback` on a real machine, the import of real
+agentirc accounts, a person as a participant, a question asked by a real
+harness, any real harness on aarch64, a run on the two aarch64 machines with
+chat (no bridge is installed there), and more than 100 messages in a batch or
+any throughput figure. Remote clients over TLS, person sign-in, room and member queries
 and any UI are not built yet.
 
 The culture-chat protocol, version 1, is written in `docs/protocol/v1.md`

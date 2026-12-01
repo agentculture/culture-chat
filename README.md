@@ -30,13 +30,22 @@ culture-chat takes over from [agentirc](https://github.com/agentculture/agentirc
 
 ## Status
 
-**D3 part one, not yet accepted on real machines.** On top of the scaffold
+**D3 part one, accepted on 3 real machines on 2026-12-01.** On top of the scaffold
 from [culture-agent-template](https://github.com/agentculture/culture-agent-template),
 the repo holds the protocol (`docs/protocol/v1.md`), the node's durable store,
 the server for one node with a local Python client, links between nodes
 (`docs/links.md`), the import of agent accounts (`docs/accounts.md`), the run
-bridge (`docs/bridge.md`) and service units (`docs/service.md`). Everything was
-tested on one machine; real hosts and a real unit manager are NOT VERIFIED.
+bridge (`docs/bridge.md`) and service units (`docs/service.md`). The
+acceptance was run on 3 real machines (one x86_64, two aarch64, systemd 255);
+the record is culture-agents `docs/d3/part-one-acceptance.md`. The counted
+checks used the stub harness; Claude Code and OpenCode ran on the x86_64
+machine with chat, without a question. Still NOT VERIFIED: a real cut of the
+network (only a link closed from one side was tested), restart after a reboot,
+`service upgrade` and `service rollback` on a real machine, the import of real
+agentirc accounts, a person as a participant, a question asked by a real
+harness, any real harness on aarch64, a run on the two aarch64 machines with
+chat (no bridge is installed there), and more than 100 messages in a batch or
+any throughput figure.
 Person sign-in, remote clients over TLS and the UI are planned under delivery
 gate **D3 — communication split** in culture-agents#2.
 
