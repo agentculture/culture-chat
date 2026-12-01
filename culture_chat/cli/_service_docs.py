@@ -55,15 +55,25 @@ Lists the `service` verbs. Read-only.
 
 Writes both units, runs `systemctl --user daemon-reload` and `enable` (it does
 not start them). With `--wheel W` it also builds release `<version>` from the
-wheel and points `current` at it. Running it again rewrites the same content.
+wheel and points `current` at it. Running it again rewrites the same content; a
+unit file whose content differs is named in a `replace ... (its content
+differs)` step, in the dry run and with `--apply`.
+
+`--bridge-agent ID` (required unless `--without-bridge`) is the bridge's own
+agent account on this node, written into the bridge unit as `bridge run --as ID`.
+The unit requires `<state>/bridge.env`, one line `CULTURE_CHAT_CREDENTIAL=<the
+account's secret>`, mode 0600; `install` warns (and still installs) when it is
+missing or not 0600. `--without-bridge` installs the server unit only.
+`--listen <ip>:<port>` puts the node's link listen address on the server unit.
 
 {_COMMON}
-    culture-chat service install --wheel PATH [--label NAME] [--installer-arg ARG] [--apply]
+    culture-chat service install --bridge-agent ID [--without-bridge] [--listen IP:PORT] \\
+        [--wheel PATH] [--label NAME] [--installer-arg ARG] [--apply]
 """,
     ("service", "uninstall"): f"""\
 # culture-chat service uninstall
 
-Stops (bridge, then server), disables and removes both units. The state
+Stops (bridge, then server), disables and removes the units whose files exist. The state
 directory and the releases are kept. With no units installed it does nothing
 and exits 0.
 
@@ -73,15 +83,18 @@ and exits 0.
     ("service", "start"): f"""\
 # culture-chat service start
 
-`systemctl --user start` for the server, then the bridge.
+`systemctl --user start` for the server, then the bridge (the units installed),
+then, after `--settle` seconds (default 3), `systemctl --user is-active` for each:
+a unit that is not active is exit 2. A process that fails after the wait is not
+caught. Never run under a real systemd (NOT VERIFIED).
 
 {_COMMON}
-    culture-chat service start [--apply]
+    culture-chat service start [--settle SECONDS] [--apply]
 """,
     ("service", "stop"): f"""\
 # culture-chat service stop
 
-`systemctl --user stop` for the bridge, then the server.
+`systemctl --user stop` for the bridge, then the server (the units installed).
 
 {_COMMON}
     culture-chat service stop [--apply]
@@ -91,23 +104,26 @@ and exits 0.
 
 Builds the new release and checks it starts (`culture-chat --version`) while the
 old one still runs. Then: stop the bridge and the server, point `current` at the
-new release and `previous` at the old one, start the server and the bridge. When
-a start fails, `current` goes back to the old release, the units are started
-again and the exit is 2. The label defaults to the wheel's version; an existing
+new release and `previous` at the old one, start the server and the bridge, and
+after `--settle` seconds (default 3) check each is active. When a start or that
+check fails, `current` goes back to the old release, the units are started again
+and the exit is 2. The label defaults to the wheel's version; an existing
 label is reused, never rebuilt.
 
 {_COMMON}
-    culture-chat service upgrade --wheel PATH [--label NAME] [--installer-arg ARG] [--apply]
+    culture-chat service upgrade --wheel PATH [--label NAME] [--installer-arg ARG] \\
+        [--settle SECONDS] [--apply]
 """,
     ("service", "rollback"): f"""\
 # culture-chat service rollback
 
 Returns to `previous` (or `--to LABEL`): stop, swap `current` and `previous`,
-start. The newer release stays on disk. A node refuses a store written by a
+start and check `is-active` after `--settle` seconds (a failure puts `current`
+back). The newer release stays on disk. A node refuses a store written by a
 different schema version, so roll back only across builds that share one.
 
 {_COMMON}
-    culture-chat service rollback [--to LABEL] [--apply]
+    culture-chat service rollback [--to LABEL] [--settle SECONDS] [--apply]
 """,
     ("service", "status"): """\
 # culture-chat service status

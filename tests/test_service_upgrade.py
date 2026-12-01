@@ -30,6 +30,8 @@ from tests.service_support import (
     run_node,
 )
 
+BRIDGE = ["--bridge-agent", "thor-bridge"]
+
 
 @pytest.fixture(scope="module")
 def wheels(tmp_path_factory):
@@ -79,6 +81,7 @@ def test_install_upgrade_and_roll_back_keep_rooms_and_messages(wheels, monkeypat
 
         def step(*verb: str) -> subprocess.CompletedProcess:
             extra = [] if verb[0] == "rollback" else ["--installer-arg=--no-deps"]
+            extra += BRIDGE if verb[0] == "install" else ["--settle", "0"]
             out = cli("service", *verb, *args, *extra, "--apply")
             assert out.returncode == 0, out.stderr
             lend_dependencies(root)
@@ -102,9 +105,11 @@ def test_install_upgrade_and_roll_back_keep_rooms_and_messages(wheels, monkeypat
             "--user stop culture-chat-bridge-thor.service",
             "--user stop culture-chat-server-thor.service",
         ]
-        assert calls(log)[-2:] == [
+        assert calls(log)[-4:] == [
             "--user start culture-chat-server-thor.service",
             "--user start culture-chat-bridge-thor.service",
+            "--user is-active culture-chat-server-thor.service",
+            "--user is-active culture-chat-bridge-thor.service",
         ]
         _, texts = _rooms_and_text(base, secret, room)
         assert "written by 0.11.1" in texts
@@ -121,12 +126,30 @@ def test_a_failed_start_after_upgrade_returns_to_the_older_build(wheels, monkeyp
     with short_dir() as base:
         plant_systemctl(base, monkeypatch)
         args = _node_args(base) + ["--installer-arg=--no-deps", "--apply"]
-        assert cli("service", "install", "--wheel", str(old), *args).returncode == 0
+        assert cli("service", "install", "--wheel", str(old), *args, *BRIDGE).returncode == 0
         monkeypatch.setenv("FAKE_SYSTEMCTL_FAIL", "start culture-chat-server")
-        out = cli("service", "upgrade", "--wheel", str(new), *args)
+        out = cli("service", "upgrade", "--wheel", str(new), *args, "--settle", "0")
         assert out.returncode == 2
         assert "hint:" in out.stderr
         assert _version(base / "root") == "0.11.1"
+
+
+def test_a_unit_not_active_after_the_upgrade_returns_to_the_older_build(wheels, monkeypatch):
+    old, new = wheels
+    with short_dir() as base:
+        log = plant_systemctl(base, monkeypatch)
+        args = _node_args(base) + ["--installer-arg=--no-deps", "--apply"]
+        assert cli("service", "install", "--wheel", str(old), *args, *BRIDGE).returncode == 0
+        monkeypatch.setenv("FAKE_SYSTEMCTL_FAIL", "is-active culture-chat-server")
+        log.unlink()
+        out = cli("service", "upgrade", "--wheel", str(new), *args, "--settle", "0")
+        assert out.returncode == 2
+        assert "not active" in out.stderr
+        assert _version(base / "root") == "0.11.1"
+        assert calls(log)[-2:] == [  # put back on the older build, then started again
+            "--user start culture-chat-server-thor.service",
+            "--user start culture-chat-bridge-thor.service",
+        ]
 
 
 def test_upgrade_is_a_dry_run_by_default(wheels, monkeypatch) -> None:
@@ -134,7 +157,7 @@ def test_upgrade_is_a_dry_run_by_default(wheels, monkeypatch) -> None:
     with short_dir() as base:
         plant_systemctl(base, monkeypatch)
         args = _node_args(base)
-        assert cli("service", "install", "--wheel", str(old), *args, "--apply",
+        assert cli("service", "install", "--wheel", str(old), *args, "--apply", *BRIDGE,
                    "--installer-arg=--no-deps").returncode == 0  # fmt: skip
         out = cli("service", "upgrade", "--wheel", str(new), *args)
         assert out.returncode == 0
@@ -152,7 +175,7 @@ def test_the_server_comes_back_after_a_crash_under_its_units_own_restart_rule(
         plant_systemctl(base, monkeypatch)
         secret = Accounts(base / "state" / "accounts.json").add("thor-alice")
         args = _node_args(base)
-        assert cli("service", "install", "--wheel", str(old), *args, "--apply",
+        assert cli("service", "install", "--wheel", str(old), *args, "--apply", *BRIDGE,
                    "--installer-arg=--no-deps").returncode == 0  # fmt: skip
         lend_dependencies(base / "root")
         text = (base / "units" / "culture-chat-server-thor.service").read_text()
