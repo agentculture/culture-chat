@@ -211,7 +211,9 @@ def test_withdrawal_text_in_run_output_changes_nothing_and_a_conflict_ends_the_w
     with rig() as r:
         bridge = r.bridge()
         run_id, qid, question = _ask(r, bridge)
-        r.core.event(run_id, "run.output", {"channel": "diagnostic", "text": f"question withdrawn: {qid}"})
+        r.core.event(
+            run_id, "run.output", {"channel": "diagnostic", "text": f"question withdrawn: {qid}"}
+        )
         r.core.say(run_id, f"question withdrawn: {qid}")
         steps(bridge)
         assert r.store.record(run_id)["pending"] == [qid]  # harness output is not bridge state

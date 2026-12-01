@@ -104,7 +104,9 @@ class CoreClient:
                 self.path, method, route, body=payload, headers=headers, timeout=self.timeout
             )
         except TooLarge as err:
-            raise CoreError("too_large", f"the core's answer to {route} is too large: {err}") from None
+            raise CoreError(
+                "too_large", f"the core's answer to {route} is too large: {err}"
+            ) from None
         except HttpError as err:
             self._version = None  # lost: read the version again once the core is back
             raise CoreError("unavailable", f"cannot reach the core at {self.path}: {err}") from None

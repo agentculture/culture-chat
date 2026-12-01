@@ -1,4 +1,4 @@
-"""The bridge's link to the core: malformed framing, over-size answers, version re-checks, backoff."""
+"""The bridge's link to the core: bad framing, over-size answers, version re-checks, backoff."""
 
 from __future__ import annotations
 
