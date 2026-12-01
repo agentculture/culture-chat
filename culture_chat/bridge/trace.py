@@ -18,12 +18,12 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
-_TRACEPARENT = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
+_TRACEPARENT = re.compile(r"00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})")
 
 
 def parse(traceparent: Any) -> tuple[str, str, str] | None:
     """(trace id, parent id, flags) of a version 00 ``traceparent``, else ``None``."""
-    found = _TRACEPARENT.match(traceparent) if isinstance(traceparent, str) else None
+    found = _TRACEPARENT.fullmatch(traceparent) if isinstance(traceparent, str) else None
     return found.groups() if found else None  # type: ignore[return-value]
 
 
