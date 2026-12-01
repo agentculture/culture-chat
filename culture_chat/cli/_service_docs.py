@@ -84,9 +84,12 @@ and exits 0.
 # culture-chat service start
 
 `systemctl --user start` for the server, then the bridge (the units installed),
-then, after `--settle` seconds (default 3), `systemctl --user is-active` for each:
-a unit that is not active is exit 2. A process that fails after the wait is not
-caught. Never run under a real systemd (NOT VERIFIED).
+then, after `--settle` seconds (default 3), `systemctl --user is-active` for each,
+then (with the server unit) one plain connect to the node's socket, no hello: a unit
+that is not active, or a socket that does not accept the connection, is exit 2. That
+proves the units were active and the node's socket accepted a connection at that
+time; not that the bridge has connected or signed in (it waits up to 30 seconds for
+its node, and its unit reads active meanwhile), nor anything after it.
 
 {_COMMON}
     culture-chat service start [--settle SECONDS] [--apply]
@@ -105,10 +108,11 @@ caught. Never run under a real systemd (NOT VERIFIED).
 Builds the new release and checks it starts (`culture-chat --version`) while the
 old one still runs. Then: stop the bridge and the server, point `current` at the
 new release and `previous` at the old one, start the server and the bridge, and
-after `--settle` seconds (default 3) check each is active. When a start or that
-check fails, `current` goes back to the old release, the units are started again
-and the exit is 2. The label defaults to the wheel's version; an existing
-label is reused, never rebuilt.
+after `--settle` seconds (default 3) check each is active and that the node's
+socket accepts a connection. When a start or that check fails, `current` goes
+back to the old release, the units are started again and the exit is 2. The
+label defaults to the wheel's version; an existing label is reused, never
+rebuilt.
 
 {_COMMON}
     culture-chat service upgrade --wheel PATH [--label NAME] [--installer-arg ARG] \\
@@ -118,8 +122,8 @@ label is reused, never rebuilt.
 # culture-chat service rollback
 
 Returns to `previous` (or `--to LABEL`): stop, swap `current` and `previous`,
-start and check `is-active` after `--settle` seconds (a failure puts `current`
-back). The newer release stays on disk. A node refuses a store written by a
+start and check `is-active` and the node's socket after `--settle` seconds (a
+failure puts `current` back). The newer release stays on disk. A node refuses a store written by a
 different schema version, so roll back only across builds that share one.
 
 {_COMMON}

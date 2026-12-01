@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from culture_chat.service import units
-from tests.service_support import calls, cli, plant_systemctl
+from tests.service_support import calls, cli, listening, plant_systemctl
 
 
 def test_server_unit_restarts_after_a_crash_and_starts_at_boot() -> None:
@@ -130,11 +130,12 @@ def test_start_stop_and_uninstall_order_and_keep_the_state(tmp_path: Path, monke
     state.mkdir()
     (state / "node.db").write_text("rooms")
     common = ["--node", "thor", "--unit-dir", str(unit_dir), "--state-dir", str(state)]
-    common += ["--root", str(tmp_path / "root")]
+    common += ["--root", str(tmp_path / "root"), "--socket", str(tmp_path / "s.sock")]
     bridge = ["--bridge-agent", "thor-bridge"]
     assert cli("service", "install", *common, *bridge, "--apply").returncode == 0
     log.unlink()
-    assert cli("service", "start", *common, "--settle", "0", "--apply").returncode == 0
+    with listening(tmp_path / "s.sock"):  # the node's socket accepts: the start passes
+        assert cli("service", "start", *common, "--settle", "0", "--apply").returncode == 0
     assert calls(log) == [
         "--user start culture-chat-server-thor.service",
         "--user start culture-chat-bridge-thor.service",
@@ -171,7 +172,9 @@ def test_install_needs_the_bridge_agent_unless_the_bridge_is_left_out(tmp_path, 
     assert [p.name for p in (tmp_path / "units").iterdir()] == ["culture-chat-server-thor.service"]
     assert "--user enable culture-chat-bridge-thor.service" not in calls(log)
     log.unlink()
-    assert cli("service", "start", *_args(tmp_path, "--settle", "0"), "--apply").returncode == 0
+    with listening(tmp_path / "s.sock"):
+        out = cli("service", "start", *_args(tmp_path, "--settle", "0"), "--apply")
+    assert out.returncode == 0, out.stderr
     assert not any("bridge" in line for line in calls(log))  # only what is installed
 
 
@@ -229,3 +232,28 @@ def test_a_unit_that_is_not_active_after_start_fails_the_start(tmp_path, monkeyp
     assert "not active" in out.stderr
     steps = json.loads(cli("service", "start", *_args(tmp_path), "--json").stdout)["steps"]
     assert any(step.startswith("wait 3s, then systemctl --user is-active") for step in steps)
+
+
+def test_units_active_but_no_node_socket_fail_the_start(tmp_path, monkeypatch):
+    plant_systemctl(tmp_path, monkeypatch)
+    args = _args(tmp_path, "--bridge-agent", "thor-bridge")
+    assert cli("service", "install", *args, "--apply").returncode == 0
+    out = cli("service", "start", *_args(tmp_path, "--settle", "0"), "--apply")
+    assert out.returncode == 2
+    sock = tmp_path / "s.sock"
+    assert f"the node's socket {sock} does not accept a connection 0s after start" in out.stderr
+    assert "hint:" in out.stderr
+
+
+def test_the_dry_run_of_start_shows_the_socket_check_after_is_active(tmp_path, monkeypatch):
+    plant_systemctl(tmp_path, monkeypatch)
+    assert (
+        cli(
+            "service", "install", *_args(tmp_path, "--bridge-agent", "thor-bridge"), "--apply"
+        ).returncode
+        == 0
+    )
+    steps = json.loads(cli("service", "start", *_args(tmp_path), "--json").stdout)["steps"]
+    sock = tmp_path / "s.sock"
+    assert steps[-2].startswith("wait 3s, then systemctl --user is-active")
+    assert steps[-1] == f"connect to {sock}: the node's socket must accept a connection"

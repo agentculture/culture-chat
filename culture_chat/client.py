@@ -10,8 +10,11 @@ events that arrive meanwhile wait in the client's inbox until read with
 from __future__ import annotations
 
 import collections
+import errno
+import math
 import secrets
 import socket
+import stat
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -24,6 +27,12 @@ from culture_chat.store.ids import order_key
 
 Frame = dict[str, Any]
 
+NODE_WAIT = 30.0  # seconds a starting bridge waits for its node's socket
+NODE_WAIT_MAX = 600.0  # the longest wait ``bridge run --node-wait`` accepts
+NODE_RETRY = 0.25  # seconds between two tries of that wait
+#: Dial errors that mean "no node yet": no socket file, or nothing accepts on it.
+NOT_YET = (errno.ENOENT, errno.ECONNREFUSED)
+
 
 class ChatError(Exception):
     """The node refused a request: ``code`` is a ``client.json`` error code."""
@@ -35,6 +44,59 @@ class ChatError(Exception):
 
 class NodeUnavailable(ConnectionError):
     """No node answers on the socket, or the connection broke."""
+
+
+class NoNodeYet(NodeUnavailable):
+    """Nothing listens on the socket yet (no file, or a stale one): worth another try."""
+
+
+class ConnectionLost(NodeUnavailable):
+    """The node closed the connection, or it broke."""
+
+
+class WaitStopped(Exception):
+    """The caller's stop predicate ended the wait for a node."""
+
+
+def no_node_yet(path: Path, err: OSError) -> bool:
+    """``err`` from dialling ``path`` means no node listens yet, so a later try may work.
+
+    Only "no such file" and "connection refused", and only when the path, if it exists,
+    is a socket: a directory or a regular file there also refuses, and never turns
+    into a node.
+    """
+    if err.errno not in NOT_YET:
+        return False
+    try:
+        mode = path.stat().st_mode
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return stat.S_ISSOCK(mode)
+
+
+class _Wait:
+    """The bounded wait of :meth:`Client.connect`: deadline, stop check, one log line."""
+
+    def __init__(self, path: Path, wait: float, log, clock, sleep, stopped) -> None:
+        if not (isinstance(wait, (int, float)) and math.isfinite(wait) and wait >= 0):
+            raise ValueError(f"wait must be a finite number of seconds from 0, not {wait!r}")
+        self.path, self.wait, self.log, self.clock, self.sleep = path, wait, log, clock, sleep
+        self.stopped, self.deadline, self.said = stopped, clock() + wait, False
+
+    def check_stop(self) -> None:
+        if self.stopped is not None and self.stopped():
+            raise WaitStopped(f"stopped while waiting for the node on {self.path}")
+
+    def over(self) -> bool:
+        return self.clock() >= self.deadline
+
+    def pause(self) -> None:
+        if not self.said and self.log:
+            self.log(f"waiting for the node on {self.path} (up to {self.wait:g} s)")
+        self.said = True
+        self.sleep(NODE_RETRY)
 
 
 def as_participant(who: str | dict[str, Any]) -> dict[str, Any]:
@@ -66,23 +128,54 @@ class Client:
         *,
         socket_path: str | Path | None = None,
         timeout: float = 30.0,
+        wait: float = 0.0,
+        log: Callable[[str], None] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+        stopped: Callable[[], bool] | None = None,
     ) -> Client:
-        """Open a session as ``agent`` with its account secret; raises :class:`ChatError`."""
+        """Open a session as ``agent`` with its account secret; raises :class:`ChatError`.
+
+        ``wait`` (finite, from 0; else :class:`ValueError`) is how long to keep trying while
+        no node is there yet, every :data:`NODE_RETRY` seconds, saying so once through
+        ``log``: no socket file, a socket file nothing accepts on, or a connection closed
+        before the node answered the hello. Any other dial error fails at once, and so
+        does any answer that refuses ``agent`` and a hello not answered within
+        ``timeout``. The worst case is ``wait`` plus one ``timeout``. ``stopped`` is
+        asked before each try; when it is true the wait ends with :class:`WaitStopped`.
+        """
         path = Path(socket_path) if socket_path else default_socket_path()
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.settimeout(timeout)
-        try:
-            sock.connect(str(path))
-        except OSError as err:
-            sock.close()
-            raise NodeUnavailable(f"no node answers on {path}: {err.strerror or err}") from None
-        client = cls(sock, agent, credential, path, timeout)
+        waiting = _Wait(path, wait, log, clock, sleep, stopped)
+        while True:
+            waiting.check_stop()
+            try:
+                return cls._open(agent, credential, path, timeout)
+            except (NoNodeYet, ConnectionLost):
+                if waiting.over():
+                    raise
+            waiting.pause()
+
+    @classmethod
+    def _open(cls, agent: str, credential: str, path: Path, timeout: float) -> Client:
+        client = cls(cls._dial(path, timeout), agent, credential, path, timeout)
         try:
             client._hello()
         except BaseException:
             client.close()
             raise
         return client
+
+    @staticmethod
+    def _dial(path: Path, timeout: float) -> socket.socket:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(timeout)
+        try:
+            sock.connect(str(path))
+        except OSError as err:
+            sock.close()
+            kind = NoNodeYet if no_node_yet(path, err) else NodeUnavailable
+            raise kind(f"no node answers on {path}: {err.strerror or err}") from None
+        return sock
 
     def _hello(self) -> None:
         self._write(
@@ -123,7 +216,7 @@ class Client:
         try:
             self._sock.sendall(encode(frame))
         except OSError as err:
-            raise NodeUnavailable(f"the connection broke: {err}") from None
+            raise ConnectionLost(f"the connection broke: {err}") from None
 
     def _read(self, deadline: float | None) -> Frame:
         while b"\n" not in self._buf:
@@ -138,9 +231,9 @@ class Client:
             except socket.timeout:
                 raise TimeoutError("no frame from the node in time") from None
             except OSError as err:
-                raise NodeUnavailable(f"the connection broke: {err}") from None
+                raise ConnectionLost(f"the connection broke: {err}") from None
             if not chunk:
-                raise NodeUnavailable("the node closed the connection")
+                raise ConnectionLost("the node closed the connection")
             self._buf += chunk
         line, self._buf = self._buf.split(b"\n", 1)
         return decode(line)

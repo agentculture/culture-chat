@@ -26,6 +26,7 @@ from tests.service_support import (
     calls,
     cli,
     lend_dependencies,
+    listening,
     plant_systemctl,
     run_node,
 )
@@ -82,7 +83,8 @@ def test_install_upgrade_and_roll_back_keep_rooms_and_messages(wheels, monkeypat
         def step(*verb: str) -> subprocess.CompletedProcess:
             extra = [] if verb[0] == "rollback" else ["--installer-arg=--no-deps"]
             extra += BRIDGE if verb[0] == "install" else ["--settle", "0"]
-            out = cli("service", *verb, *args, *extra, "--apply")
+            with listening(base / "run" / "node.sock"):  # the started node's socket accepts
+                out = cli("service", *verb, *args, *extra, "--apply")
             assert out.returncode == 0, out.stderr
             lend_dependencies(root)
             return out
@@ -147,6 +149,28 @@ def test_a_unit_not_active_after_the_upgrade_returns_to_the_older_build(wheels, 
         assert "not active" in out.stderr
         assert _version(base / "root") == "0.11.1"
         assert calls(log)[-2:] == [  # put back on the older build, then started again
+            "--user start culture-chat-server-thor.service",
+            "--user start culture-chat-bridge-thor.service",
+        ]
+
+
+def test_units_active_but_no_node_socket_after_the_upgrade_return_to_the_older_build(
+    wheels, monkeypatch
+):
+    old, new = wheels
+    with short_dir() as base:
+        log = plant_systemctl(base, monkeypatch)
+        args = _node_args(base) + ["--installer-arg=--no-deps", "--apply"]
+        assert cli("service", "install", "--wheel", str(old), *args, *BRIDGE).returncode == 0
+        log.unlink()
+        out = cli("service", "upgrade", "--wheel", str(new), *args, "--settle", "0")
+        assert out.returncode == 2
+        sock = base / "run" / "node.sock"
+        assert f"the node's socket {sock} does not accept a connection" in out.stderr
+        assert _version(base / "root") == "0.11.1"
+        assert calls(log)[-4:] == [  # both active, then put back on the older build and started
+            "--user is-active culture-chat-server-thor.service",
+            "--user is-active culture-chat-bridge-thor.service",
             "--user start culture-chat-server-thor.service",
             "--user start culture-chat-bridge-thor.service",
         ]

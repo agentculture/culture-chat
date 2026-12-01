@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import os
+import socket
 import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+
+#: Seconds the post-start check gives the node's socket to accept a connection.
+SOCKET_CHECK_TIMEOUT = 5.0
 
 
 class StepError(RuntimeError):
@@ -86,3 +90,27 @@ def wait_active(names: list[str], settle: float) -> None:
         if done.returncode != 0:
             state = done.stdout.strip() or "unknown"
             raise StepError(f"{name} is not active {settle:g}s after start ({state})")
+
+
+def socket_step(path: Path) -> str:
+    return f"connect to {path}: the node's socket must accept a connection"
+
+
+def socket_accepts(path: Path, settle: float, timeout: float = SOCKET_CHECK_TIMEOUT) -> None:
+    """After :func:`wait_active`: the node's socket must accept a connection.
+
+    A plain connect, bounded by ``timeout``, closed at once: no hello is sent, so
+    this proves the node listens, not that any client (the bridge) has signed in.
+    """
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.settimeout(timeout)
+    try:
+        sock.connect(str(path))
+    except OSError as err:
+        reason = err.strerror or str(err) or type(err).__name__
+        raise StepError(
+            f"the node's socket {path} does not accept a connection {settle:g}s after start"
+            f" ({reason})"
+        ) from None
+    finally:
+        sock.close()

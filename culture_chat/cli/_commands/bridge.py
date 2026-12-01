@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import signal
 import sys
 from typing import Any
@@ -12,6 +13,7 @@ from culture_chat.cli._bridge_docs import COMMANDS, EXPLAIN  # noqa: F401  (re-e
 from culture_chat.cli._chat import client_args, noun, signed_in, verb
 from culture_chat.cli._errors import EXIT_ENV_ERROR, EXIT_USER_ERROR, CliError
 from culture_chat.cli._output import emit_diagnostic, emit_result
+from culture_chat.client import NODE_WAIT, NODE_WAIT_MAX
 
 
 def _store(args: argparse.Namespace) -> Any:
@@ -61,22 +63,11 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 def _serve_until_stopped(args: argparse.Namespace, store: Any, stop: dict) -> None:
     """Serve; sign in again after the node closed the session as ``too_large``."""
-    from culture_chat.bridge.core import CoreError
-    from culture_chat.bridge.service import Bridge
-
-    announced, stuck, position = False, 0, store.chat_position()
+    first, stuck, position = True, 0, store.chat_position()
     while not stop["now"]:
-        with signed_in(args) as chat:
-            bridge = Bridge(chat, _core(args), store, log=emit_diagnostic)
-            try:
-                bridge.start()
-            except CoreError as err:
-                raise _core_error(err) from None
-            if not announced:
-                _announce(args, bridge)
-                announced = True
-            if not serve_session(bridge, args.poll, stop):
-                return
+        if not _one_session(args, store, stop, first=first):
+            return
+        first = False
         stuck = stuck + 1 if store.chat_position() == position else 0
         position = store.chat_position()
         if stuck >= RECONNECTS:
@@ -85,6 +76,34 @@ def _serve_until_stopped(args: argparse.Namespace, store: Any, stop: dict) -> No
                 f"chat node: closed the session {RECONNECTS} times as too_large with no progress",
                 "check the node's log; the bridge restarts under its unit",
             )
+
+
+def _one_session(args: argparse.Namespace, store: Any, stop: dict, *, first: bool) -> bool:
+    """One signed-in session; ``True`` when the node asks for a new one.
+
+    Only the first sign-in waits for the node. A stop during that wait, or one that
+    lands while the node answers the hello, ends the bridge before the core is
+    contacted and before the ready line.
+    """
+    from culture_chat.bridge.core import CoreError
+    from culture_chat.bridge.service import Bridge
+    from culture_chat.client import WaitStopped
+
+    wait = args.node_wait if first else 0.0
+    try:
+        with signed_in(args, wait=wait, log=emit_diagnostic, stopped=lambda: stop["now"]) as chat:
+            if stop["now"]:
+                return False
+            bridge = Bridge(chat, _core(args), store, log=emit_diagnostic)
+            try:
+                bridge.start()
+            except CoreError as err:
+                raise _core_error(err) from None
+            if first:
+                _announce(args, bridge)
+            return serve_session(bridge, args.poll, stop)
+    except WaitStopped:
+        return False
 
 
 def _announce(args: argparse.Namespace, bridge: Any) -> None:
@@ -207,6 +226,17 @@ def cmd_replies(args: argparse.Namespace) -> int:
     return 0
 
 
+def node_wait(text: str) -> float:
+    """``--node-wait``: a finite number of seconds from 0 to :data:`NODE_WAIT_MAX`."""
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    if not (math.isfinite(value) and 0 <= value <= NODE_WAIT_MAX):
+        raise argparse.ArgumentTypeError(f"takes seconds from 0 to {NODE_WAIT_MAX:g}, not {text!r}")
+    return value
+
+
 def _paths(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
     p.add_argument("--state-dir", help="Bridge state directory (default <state>/bridge).")
     p.add_argument("--token-dir", help="Run token directory (default: the culture-agents CLI's).")
@@ -222,6 +252,15 @@ def _core_args(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
 def register(sub: argparse._SubParsersAction) -> None:
     verbs = noun(sub, "bridge", "The run bridge (see 'bridge overview').", COMMANDS)
     run = _core_args(client_args(verb(verbs, "run", "Serve runs until stopped.", cmd_run)))
+    run.add_argument(
+        "--node-wait",
+        type=node_wait,
+        default=NODE_WAIT,
+        help=(
+            f"Seconds to wait at start for the node, 0 to {NODE_WAIT_MAX:g} "
+            f"(default {NODE_WAIT:g})."
+        ),
+    )
     run.add_argument("--poll", type=float, default=0.5, help="Seconds between reads of the core.")
     submit = _core_args(verb(verbs, "submit", "Submit a run for a chat identity.", cmd_submit))
     submit.add_argument("--for", dest="owner", required=True, help="Agent id that may answer.")
