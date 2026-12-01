@@ -120,5 +120,7 @@ with it. That weakness is the IRC stack's until D6 (behaviours A15 in
 ## Not verified
 
 The import was tested on invented accounts files with the format read from
-agentirc's `accounts.py`; it was never run on a real mesh's files, and the
+agentirc's `accounts.py`; it was never run on a real mesh's files (the 3-machine
+acceptance of 2026-12-01 used accounts made new; culture-agents
+`docs/d3/part-one-acceptance.md`), and the
 format was not compared with a file written by the culture admin surface.

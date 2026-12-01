@@ -51,6 +51,10 @@ culture-chat accounts add thor-bridge        # prints the secret once
 culture-chat accounts bridge thor-bridge --on
 ```
 
+A room's creator is not a member until it joins, and the bridge's account must
+join a room before a run can post there (found while installing on real
+machines).
+
 The mark is off by default. The node reads it from the file at each post that
 carries `run`, so `--on` and `--off` take effect for the next post, without
 restarting the node and without ending the bridge's session. `accounts list`
@@ -252,8 +256,18 @@ The real-core tests are opt-in: `CULTURE_CHAT_BRIDGE_CORE=<culture-agents
 checkout with a built core>` and `CULTURE_CHAT_BRIDGE_AGENTS_PYTHON=<a Python
 with agentfront and jsonschema>`. Without them they skip as NOT VERIFIED.
 
-NOT VERIFIED: a real harness (Claude Code, OpenCode) behind the bridge; a run on
-another host; the bridge under the service unit; that the trace id lines up in a
-running Langfuse (the core's own tests compare the contract's value with its spans); a crash between posting and saving more than 24 hours before
+On real machines (culture-agents `docs/d3/part-one-acceptance.md`): the bridge
+ran under its service unit on one x86_64 machine (seen); Claude Code and OpenCode
+ran behind it there, with chat and without a question (seen); a run submitted
+through the bridge posted its result into the conversation, and the result was
+stored on another node (seen); for Claude Code the post's trace context carried
+the run's trace id (not compared for OpenCode). The counted checks used the stub
+harness.
+
+NOT VERIFIED: a question asked by a real harness (neither has an ask path); any
+real harness on aarch64; a run on the two aarch64 machines with chat (no bridge
+is installed there, and the bridge serves runs on its own host only); that the
+trace id lines up in a running Langfuse (the core's own tests compare the
+contract's value with its spans); a crash between posting and saving more than 24 hours before
 the restart (the request key has expired by then and the question would be
 posted again).

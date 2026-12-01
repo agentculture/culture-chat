@@ -1,11 +1,13 @@
 # Links between nodes
 
-Status: built in `culture_chat/federation/`, **off by default**, and tested
-only on one host, with several node processes on loopback. This is the link
+Status: built in `culture_chat/federation/`, **off by default**. The tests run
+on one host, with several node processes on loopback; the links were then run on
+3 real machines (one x86_64, two aarch64) with the released 0.12.0, and the
+record is culture-agents `docs/d3/part-one-acceptance.md`. This is the link
 protocol of [`docs/protocol/v1.md`](protocol/v1.md) ("The link protocol",
 "Transport", "Containment belongs to the room", "The replay range after a
-dropped link"). Acceptance on real machines is a later task (NOT VERIFIED
-below).
+dropped link"). What the acceptance on real machines measured and what stays
+NOT VERIFIED is under "Not done and NOT VERIFIED" below.
 
 ## What it does
 
@@ -117,6 +119,14 @@ below).
 `culture-chat links cert` prints the entry another node's trust list needs,
 with the SHA-256 fingerprint to compare by eye.
 
+Stated limits found while installing on real machines:
+
+- `links cert` needs `--node` on a machine with no culture `server.yaml`; the
+  other `links` verbs do not take it.
+- `links status` lists no links in text mode; `--json` lists them.
+- The link listener binds one address at start. If that address is not up yet
+  at boot, the unit fails and systemd starts it again (not exercised).
+
 ## Tests
 
 All run real node processes on loopback (`tests/federation_support.py`); a
@@ -202,16 +212,18 @@ should confirm or change each one. Neither `docs/protocol/v1.md` nor
 
 ## Not done and NOT VERIFIED
 
-- **NOT VERIFIED on real hosts:** every test runs on one machine over
-  loopback, with a test proxy to cut a link. A real network (latency, loss,
-  NAT, firewalls), another OpenSSL build, aarch64, and a reboot are not
-  covered. That is a later task.
+- **Measured on 3 real machines** (one x86_64, two aarch64, stub harness;
+  culture-agents `docs/d3/part-one-acceptance.md`): 100 messages through a
+  middle node stored once with the same ids; containment by a room's scope; a
+  closed link and replay of 50 messages; a triangle; a node killed during a
+  partition. The three clocks were in step (`clock_skew` 0).
+- **NOT VERIFIED:** a real cut of the network (a firewall rule or an unplugged
+  cable; only a link closed from one side was tested, with `links forget` and
+  `links dial`), restart after a reboot, more than 100 messages in a batch,
+  any measure of throughput or delay, and clocks far apart between machines.
 - **The 45-second silence and the 1,024-event window** are built, but no test
   waits 45 seconds or fills the window. The 4 MiB write-buffer bound is tested
   only against a stand-in transport, not a real neighbour that stops reading.
 - **The 60-second backoff ceiling** is built, but no test waits for it.
 - **Scope widening, local link policy, and the display rule for events from a
   removed origin** are not built (choices 3, 5 and 6).
-- The prompt files (`CLAUDE.md`, `AGENTS.md`, `QWEN.md`) still say links
-  between nodes are not built; they were left alone to keep this change clear
-  of the tasks running beside it, and need one line each at merge.

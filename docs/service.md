@@ -88,7 +88,10 @@ before it has proved anything. So `start`, `upgrade` and `rollback` then wait
 unit; a unit that is not active fails the step (and, for `upgrade` and
 `rollback`, puts `current` back). The limit, stated plainly: a process that
 fails after the wait is not caught by this check (its unit's `Restart=` takes
-over), and the check has never run under a real systemd (NOT VERIFIED). Rooms and messages live in the state directory (`node.db`,
+over). The units themselves were loaded, enabled and started by real systemd 255
+on 3 real machines (seen; culture-agents `docs/d3/part-one-acceptance.md`), but
+the record does not show the `is-active` check itself, and `upgrade` and
+`rollback` were not run on a real machine (NOT VERIFIED). Rooms and messages live in the state directory (`node.db`,
 `node.key`, `accounts.json`), which no verb here touches.
 
 A node refuses a store written by a different schema version
@@ -102,14 +105,17 @@ one. Both builds above use schema 1.
 | install, upgrade and roll back with two locally built wheels in temporary virtual environments; stored rooms and messages readable after each step | verified | `tests/test_service_upgrade.py` |
 | the units carry `Restart=on-failure` and `RestartSec=5`; a node killed with SIGKILL and restarted from the unit's own `ExecStart` has its messages | verified by an emulated supervisor (a test reads the unit's lines and restarts the child), not by systemd | `tests/test_service_upgrade.py`, `tests/test_service_units.py` |
 | dry run changes nothing; `--apply` writes the units and calls `systemctl --user` in the documented order | verified against a recording fake `systemctl` | `tests/test_service_units.py` |
-| the units are accepted by `systemd-analyze verify` and loaded by a real user manager | NOT VERIFIED | needs a real unit manager |
-| restart after a crash under real systemd | NOT VERIFIED | needs a real unit manager |
-| restart after a reboot (`enable` plus `enable-linger`) | NOT VERIFIED | needs a reboot of a real machine |
+| the units written by `install --apply` are loaded, enabled and started by a real user manager (systemd 255, on 3 real machines) | seen | culture-agents `docs/d3/part-one-acceptance.md` ("Also seen"); `systemd-analyze verify` is not in the record |
+| restart after a crash under real systemd | seen | a node killed with SIGKILL was restarted by systemd on a real machine (a new process 5.4 s after the kill in one case), 3 kills on 2 machines; same record |
+| restart after a reboot (`enable` plus `enable-linger`) | NOT VERIFIED | no machine was rebooted |
+| `service upgrade` and `service rollback` on a real machine | NOT VERIFIED | not run on the real machines |
 | the units carry `--as <bridge agent>`, `--listen` when given, and a required `EnvironmentFile`; `install` warns about a missing or open `bridge.env` | verified against the rendered units and the CLI | `tests/test_service_units.py` |
 | `start`, `upgrade` and `rollback` check `is-active` after `--settle` seconds, and a failed check puts `current` back | verified against a recording fake `systemctl` | `tests/test_service_units.py`, `tests/test_service_upgrade.py` |
-| `culture-chat bridge run` as the unit's command, and the `is-active` check under real systemd | NOT VERIFIED | needs a real unit manager |
+| `culture-chat bridge run` as the unit's command, under real systemd | seen | the bridge unit ran `bridge run` as its command on one real machine, and read `activating` while its node was down; same record |
+| the `is-active` check under real systemd | NOT VERIFIED | not shown by the record |
 | install on a node without `uv` (falls back to `python -m venv` and `pip`) | NOT VERIFIED | not exercised here |
 
 Acceptance on real machines: run the sequence above, then
 `systemctl --user kill -s KILL culture-chat-server-thor.service` and check
-`culture-chat service status` after the restart; reboot and check again.
+`culture-chat service status` after the restart (the kill and restart were done
+on real machines); reboot and check again (NOT VERIFIED).
