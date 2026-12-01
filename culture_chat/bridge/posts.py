@@ -21,7 +21,7 @@ OUTPUT_TAIL = 2000
 #: C0 controls but tab and newline, DEL, C1, the bidi marks, embeddings, overrides and
 #: isolates, the Unicode line breaks, and lone surrogates.
 _UNSAFE = re.compile(
-    "[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069" "\ud800-\udfff]"
+    "[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff]"
 )
 _NAMED = {"\r": "\\r"}
 

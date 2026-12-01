@@ -17,9 +17,9 @@ MAX_RESPONSE = 8 * 1024 * 1024
 _MAX_HEAD = 64 * 1024
 
 
-_DIGITS = re.compile(rb"[0-9]{1,15}")
+_DIGITS = re.compile(rb"\d{1,15}")
 _HEX = re.compile(rb"[0-9A-Fa-f]{1,15}")
-_STATUS = re.compile(r"[0-9]{3}")
+_STATUS = re.compile(r"\d{3}", re.ASCII)
 
 
 class HttpError(OSError):
