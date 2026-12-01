@@ -29,7 +29,7 @@ The counted checks used the stub harness; Claude Code and OpenCode ran on the
 x86_64 machine with chat, without a question. Questions through the bridge work
 end to end only with the stub harness. Still NOT VERIFIED: a real cut of the
 network (only a link closed from one side was tested), restart after a reboot,
-`service rollback` as a verb on a real machine (`service upgrade` was seen on one machine: it failed on a start race and rolled back cleanly, then succeeded with `--settle 10`; the bridge's wait for its node, added since, was seen once on one real machine at the first build of this change; the fixes made since (a stop during the wait, the upgrade's socket check, the retry rules) are NOT VERIFIED on a real machine), the import of real
+`service rollback` as a verb on a real machine (`service upgrade` was seen on one machine: it failed on a start race and rolled back cleanly, then succeeded with `--settle 10`; the bridge's wait for its node, added since, was seen once on one real machine at the first build of this change; of the fixes made since, the socket check was seen passing once on that machine (`service start` and an upgrade to the fixed build); its failing case, a stop during the wait and the retry rules are NOT VERIFIED on a real machine), the import of real
 agentirc accounts, a person as a participant, a question asked by a real
 harness, any real harness on aarch64, a run on the two aarch64 machines with
 chat (no bridge is installed there), and more than 100 messages in a batch or

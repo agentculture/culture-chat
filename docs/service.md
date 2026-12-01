@@ -113,9 +113,7 @@ with systemd 255: the first upgrade failed because the bridge unit read
 socket not yet there, and systemd restarted it after `RestartSec`) and rolled
 back cleanly; a second upgrade with `--settle 10` succeeded, with one bridge
 restart. The wait in `bridge run` is the fix for that: the bridge's wait for its
-node was seen once on one real machine at the first build of this change; the
-fixes made since (a stop during the wait, the upgrade's socket check, the retry
-rules) are NOT VERIFIED on a real machine. `service install` and `service rollback` as verbs were not run on
+node was seen once on one real machine at the first build of this change; of the fixes made since, the socket check was seen passing once on that machine (`service start` and an upgrade to the fixed build); its failing case, a stop during the wait and the retry rules are NOT VERIFIED on a real machine. `service install` and `service rollback` as verbs were not run on
 a real machine (NOT VERIFIED). Rooms and messages live in the state directory
 (`node.db`, `node.key`, `accounts.json`), which no verb here touches.
 
@@ -138,7 +136,8 @@ one. Both builds above use schema 1.
 | `service rollback` as a verb, and `service install --apply` followed by the check, on a real machine since the bridge waits for its node | NOT VERIFIED | not run |
 | `bridge run` started before its node's socket exists comes up once the node appears; with no node it exits 2 after the wait; a refused identity fails at once; SIGTERM during the wait exits 0 without a ready line; `--node-wait` outside 0 to 600 is exit 1 | verified with real node and bridge processes | `tests/test_bridge_wait.py` |
 | the wait retries only no socket file, a stale socket and a connection closed before the hello is answered; every other dial error, a refusal and a hello timeout fail at once; only the first sign-in waits | verified with fake listeners and an injected clock, in process | `tests/test_client_wait.py`, `tests/test_bridge_sessions.py` |
-| the stop during the wait, the socket check and the retry rules on a real machine | NOT VERIFIED | not run since they were added |
+| the socket check after a start, under real systemd 255 | seen passing on one real machine, once | `service start --apply` with the fixed build: both units active, then the connect to the node's socket succeeded; the failing case was not staged |
+| a stop during the wait, the socket check's failing case and the retry rules on a real machine | NOT VERIFIED | not staged: starting the bridge unit also starts its node, so the bridge waits for a fraction of a second only |
 | the units carry `--as <bridge agent>`, `--listen` when given, and a required `EnvironmentFile`; `install` warns about a missing or open `bridge.env` | verified against the rendered units and the CLI | `tests/test_service_units.py` |
 | `start`, `upgrade` and `rollback` check `is-active` after `--settle` seconds, then that the node's socket accepts a connection; a failed check puts `current` back | verified against a recording fake `systemctl` and a test socket that accepts (or none) | `tests/test_service_units.py`, `tests/test_service_upgrade.py` |
 | `culture-chat bridge run` as the unit's command, under real systemd | seen | the bridge unit ran `bridge run` as its command on one real machine, and read `activating` while its node was down; same record |
