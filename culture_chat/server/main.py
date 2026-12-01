@@ -59,7 +59,8 @@ class Server:
         self.accounts = accounts
         self.sessions: set[Session] = set()
         self.stopping = False
-        #: The key of the accounts file version last reported as unusable, else ``None``.
+        #: ``False`` while the accounts file is usable; else the key (inode, mtime, size)
+        #: of the version last reported as unusable (``None`` when it could not be stat'ed).
         self._unusable: tuple[int, int, int] | None | bool = False
         node.listeners.append(self._deliver)
 
@@ -107,7 +108,7 @@ class Server:
 
     def accounts_unusable(self, err: AccountsFileError) -> None:
         """Log that the accounts file cannot be used, once per version of the file."""
-        if self._unusable is False or self._unusable != err.key:
+        if self._unusable != err.key:  # False never equals a key, so the first is logged
             self._unusable = err.key
             _log(
                 "cannot use the accounts file; no session is closed and no sign-in is "
