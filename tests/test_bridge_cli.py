@@ -4,24 +4,21 @@ from __future__ import annotations
 
 import json
 import os
-import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-from tests.bridge_support import ALICE, BRIDGE, rig
-from tests.server_support import _read_line
-
-
-def _env(r, **extra: str) -> dict[str, str]:
-    env = r.node.env(BRIDGE)
-    env.update(
-        CULTURE_AGENTS_SOCKET=str(r.core.path),
-        CULTURE_CHAT_BRIDGE_TOKEN_DIR=str(r.base / "tokens"),
-    )
-    env.update(extra)
-    return env
+from tests.bridge_support import (
+    ALICE,
+    bridge_env,
+    end_process,
+    rig,
+    start_bridge,
+    state_args,
+    stderr_until,
+    stop_bridge,
+)
 
 
 def _cli(env: dict[str, str], *args: str) -> subprocess.CompletedProcess:
@@ -34,41 +31,6 @@ def _cli(env: dict[str, str], *args: str) -> subprocess.CompletedProcess:
     )
 
 
-def _state(r) -> list[str]:
-    return ["--state-dir", str(r.base / "bridge")]
-
-
-def _start(env: dict[str, str], r) -> subprocess.Popen:
-    proc = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "culture_chat",
-            "bridge",
-            "run",
-            "--json",
-            "--poll",
-            "0.1",
-            *_state(r),
-        ],
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    ready = json.loads(_read_line(proc, 20))
-    assert ready == {"bridge": "ready", "as": BRIDGE, "node": "thor"}
-    return proc
-
-
-def _stop(proc: subprocess.Popen) -> tuple[int, str]:
-    proc.send_signal(signal.SIGTERM)
-    code = proc.wait(timeout=10)
-    err = proc.stderr.read().decode()
-    proc.stdout.close()
-    proc.stderr.close()
-    return code, err
-
-
 def _until(probe, timeout: float = 10.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -79,31 +41,13 @@ def _until(probe, timeout: float = 10.0):
     raise AssertionError("timed out")
 
 
-def _stderr_until(proc: subprocess.Popen, text: str, timeout: float = 20.0) -> str:
-    """The process's stderr up to and including the first line holding ``text``."""
-    import selectors
-
-    sel = selectors.DefaultSelector()
-    sel.register(proc.stderr, selectors.EVENT_READ)
-    deadline, buf = time.monotonic() + timeout, b""
-    while text.encode() not in buf:
-        left = deadline - time.monotonic()
-        if left <= 0 or not sel.select(left):
-            raise AssertionError(f"no {text!r} on stderr: {buf.decode()!r}")
-        chunk = os.read(proc.stderr.fileno(), 4096)
-        if not chunk:
-            raise AssertionError(f"stderr closed: {buf.decode()!r}")
-        buf += chunk
-    return buf.decode()
-
-
 def test_submit_run_stop_and_start_again_through_the_cli():
     with rig() as r:
-        env = _env(r)
+        env = bridge_env(r)
         sent = _cli(
             env,
             "submit",
-            *_state(r),
+            *state_args(r),
             "--for",
             ALICE,
             "--room",
@@ -126,21 +70,21 @@ def test_submit_run_stop_and_start_again_through_the_cli():
         r.core.state(run_id, "running")
         r.core.ask(run_id, "Which colour?")
 
-        proc = _start(env, r)
+        proc = start_bridge(env, r)
         try:
             question = _until(lambda: r.run_posts(run_id, "question"))[0]
         finally:
-            code, _ = _stop(proc)
+            code, _ = stop_bridge(proc)
         assert code == 0
 
-        proc = _start(env, r)  # stopped and started again while the question is open
+        proc = start_bridge(env, r)  # stopped and started again while the question is open
         try:
             time.sleep(1.0)
             assert len(r.run_posts(run_id, "question")) == 1
             r.alice.post(r.room, "blue", thread=question["id"])
             _until(lambda: r.core.answers(run_id))
         finally:
-            code, err = _stop(proc)
+            code, err = stop_bridge(proc)
         assert code == 0
         assert held not in err
         assert r.core.answers(run_id)[0]["data"]["answer"] == "blue"
@@ -148,34 +92,34 @@ def test_submit_run_stop_and_start_again_through_the_cli():
 
 def test_status_and_the_off_switch_through_the_cli():
     with rig() as r:
-        env = _env(r)
-        off = _cli(env, "replies", "off", *_state(r), "--json")
+        env = bridge_env(r)
+        off = _cli(env, "replies", "off", *state_args(r), "--json")
         assert off.returncode == 0
         assert json.loads(off.stdout) == {"pass_replies": False}
         assert r.store.pass_replies() is False
         run_id = r.submit()
-        status = _cli(env, "status", *_state(r), "--json")
+        status = _cli(env, "status", *state_args(r), "--json")
         shown = json.loads(status.stdout)
         assert shown["pass_replies"] is False
         assert shown["not_passed"] == {}
         assert [run["run_id"] for run in shown["runs"]] == [run_id]
-        text = _cli(env, "status", *_state(r))
+        text = _cli(env, "status", *state_args(r))
         assert "replies passed on: off" in text.stdout
-        assert _cli(env, "replies", "on", *_state(r)).stdout.strip() == "replies on"
+        assert _cli(env, "replies", "on", *state_args(r)).stdout.strip() == "replies on"
 
 
 def test_the_bridge_exits_2_without_a_core_and_submit_refuses_another_host():
     with rig() as r:
-        env = _env(r, CULTURE_AGENTS_SOCKET=str(Path(r.base) / "none.sock"))
-        done = _cli(env, "run", *_state(r))
+        env = bridge_env(r, CULTURE_AGENTS_SOCKET=str(Path(r.base) / "none.sock"))
+        done = _cli(env, "run", *state_args(r))
         assert done.returncode == 2
         assert "hint:" in done.stderr
         assert done.stdout == ""
-        env = _env(r)
+        env = bridge_env(r)
         refused = _cli(
             env,
             "submit",
-            *_state(r),
+            *state_args(r),
             "--for",
             ALICE,
             "--room",
@@ -230,18 +174,18 @@ def test_an_incompatible_core_after_a_restart_ends_bridge_run_with_exit_2():
     from tests.bridge_fake_core import FakeCore
 
     with rig() as r:
-        env = _env(r)
+        env = bridge_env(r)
         r.submit()
-        proc = _start(env, r)
-        r.core.stop()  # the core goes away ...
-        seen = _stderr_until(proc, "retrying with backoff")  # the bridge saw it go
-        newer = FakeCore(r.core.path, api="5.0").start()  # ... and a newer one answers
+        proc, newer = start_bridge(env, r), None
         try:
+            r.core.stop()  # the core goes away ...
+            seen = stderr_until(proc, "retrying with backoff")  # the bridge saw it go
+            newer = FakeCore(r.core.path, api="5.0").start()  # ... and a newer one answers
             code = proc.wait(timeout=30)
             err = seen + proc.stderr.read().decode()
         finally:
-            newer.stop()
-            proc.stdout.close()
-            proc.stderr.close()
+            end_process(proc)
+            if newer is not None:
+                newer.stop()
         assert code == 2
         assert err.count("5.0") == 1

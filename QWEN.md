@@ -16,7 +16,7 @@ Today it holds the protocol, the store, the server for one node with a local
 client, links between nodes, agent account import, the run bridge and service
 units. D3 part one was accepted on 3 real machines on 2026-12-01
 (culture-agents `docs/d3/part-one-acceptance.md`), with the stub harness for the
-counted checks; a real cut of the network, restart after a reboot, `service rollback` as a verb on a real machine (`service upgrade` was seen on one machine: it failed on a start race and rolled back cleanly, then succeeded with `--settle 10`; the bridge's wait for its node, added since, is not seen on a real machine yet), the import of real agentirc
+counted checks; a real cut of the network, restart after a reboot, `service rollback` as a verb on a real machine (`service upgrade` was seen on one machine: it failed on a start race and rolled back cleanly, then succeeded with `--settle 10`; the bridge's wait for its node, added since, was seen once on one real machine at the first build of this change; the fixes made since (a stop during the wait, the upgrade's socket check, the retry rules) are NOT VERIFIED on a real machine), the import of real agentirc
 accounts, a person as a participant, a question asked by a real harness, any
 real harness on aarch64 and more than 100 messages in a batch remain NOT
 VERIFIED. Person sign-in and any UI are not built yet.

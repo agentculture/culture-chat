@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
+import selectors
+import signal
 import sqlite3
+import subprocess
+import sys
+import time
 from collections.abc import Iterator
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
@@ -16,7 +22,7 @@ from culture_chat.bridge.store import BridgeStore
 from culture_chat.bridge.submit import submit
 from culture_chat.store import order_key
 from tests.bridge_fake_core import FakeCore
-from tests.server_support import Node, connect, running_node
+from tests.server_support import Node, _read_line, connect, running_node
 
 BRIDGE, ALICE, BOB = "thor-bridge", "thor-alice", "thor-bob"
 AGENT = "thor-worker"
@@ -100,3 +106,91 @@ def rig() -> Iterator[Rig]:
 def steps(bridge: Bridge, count: int = 3) -> None:
     for _ in range(count):
         bridge.step(wait=0.2)
+
+
+# -- the bridge as a process, as an operator and a service unit run it ------------------
+
+
+def bridge_env(r: Rig, **extra: str) -> dict[str, str]:
+    """The environment ``bridge run`` gets: signed in as the bridge, the rig's core."""
+    env = r.node.env(BRIDGE)
+    env.update(
+        CULTURE_AGENTS_SOCKET=str(r.core.path),
+        CULTURE_CHAT_BRIDGE_TOKEN_DIR=str(r.base / "tokens"),
+    )
+    env.update(extra)
+    return env
+
+
+def state_args(r: Rig) -> list[str]:
+    return ["--state-dir", str(r.base / "bridge")]
+
+
+def run_cmd(*extra: str) -> list[str]:
+    return [sys.executable, "-m", "culture_chat", "bridge", "run", *extra]
+
+
+def spawn_bridge(env: dict[str, str], *extra: str) -> subprocess.Popen:
+    return subprocess.Popen(
+        run_cmd(*extra), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    )
+
+
+def end_process(proc: subprocess.Popen) -> None:
+    """Kill ``proc`` if it still runs, reap it and close its pipes (a test's last word)."""
+    if proc.poll() is None:
+        proc.kill()
+    proc.wait()
+    for pipe in (proc.stdout, proc.stderr):
+        if pipe is not None:
+            pipe.close()
+
+
+@contextmanager
+def bridge_process(env: dict[str, str], *extra: str) -> Iterator[subprocess.Popen]:
+    """``bridge run`` as a child that is ended however the test ends."""
+    proc = spawn_bridge(env, *extra)
+    try:
+        yield proc
+    finally:
+        end_process(proc)
+
+
+def start_bridge(env: dict[str, str], r: Rig) -> subprocess.Popen:
+    """A bridge that printed its ready line; killed again if it does not."""
+    proc = spawn_bridge(env, "--json", "--poll", "0.1", *state_args(r))
+    try:
+        ready = json.loads(_read_line(proc, 20))
+        assert ready == {"bridge": "ready", "as": BRIDGE, "node": "thor"}
+    except BaseException:
+        end_process(proc)
+        raise
+    return proc
+
+
+def stop_bridge(proc: subprocess.Popen) -> tuple[int, str]:
+    """SIGTERM, then the exit status and the rest of stderr; killed if it does not stop."""
+    if proc.poll() is None:
+        proc.send_signal(signal.SIGTERM)
+    try:
+        code = proc.wait(timeout=10)
+        err = proc.stderr.read().decode()
+    finally:
+        end_process(proc)
+    return code, err
+
+
+def stderr_until(proc: subprocess.Popen, text: str, timeout: float = 20.0) -> str:
+    """The process's stderr up to and including the first line holding ``text``."""
+    sel = selectors.DefaultSelector()
+    sel.register(proc.stderr, selectors.EVENT_READ)
+    deadline, buf = time.monotonic() + timeout, b""
+    while text.encode() not in buf:
+        left = deadline - time.monotonic()
+        if left <= 0 or not sel.select(left):
+            raise AssertionError(f"no {text!r} on stderr: {buf.decode()!r}")
+        chunk = os.read(proc.stderr.fileno(), 4096)
+        if not chunk:
+            raise AssertionError(f"stderr closed: {buf.decode()!r}")
+        buf += chunk
+    return buf.decode()

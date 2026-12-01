@@ -167,13 +167,24 @@ state directory: a second one is refused (exit 2) while the first holds
 
 ## When the core or the node misbehaves
 
-- **The node is not there at start:** `bridge run` waits for the node's socket for
-  up to 30 seconds (`--node-wait`), trying about every 0.25 seconds and logging once
-  that it is waiting, then fails as it always did (exit 2, `no node answers on
-  <socket>`). This is only for the first connection: a node that answers and
-  refuses the bridge (a wrong credential, a suspended account) fails at once, and a
-  node that goes away later ends `bridge run` (exit 2) without a wait, for its unit
-  to restart. While it waits, its unit reads `active`.
+- **The node is not there at start:** `bridge run` waits for its node for up to
+  30 seconds (`--node-wait`, a number of seconds from 0 to 600; anything else is a
+  usage error, exit 1), trying about every 0.25 seconds and logging once that it is
+  waiting, then fails as it always did (exit 2, `no node answers on <socket>`). It
+  retries only "no node yet": no socket file (`ENOENT`), a socket file nothing
+  accepts on (`ECONNREFUSED`, the stale socket of a killed node), and a connection
+  the node closes before it answered the hello (an old node shutting down). A
+  directory or a regular file at the socket path, a path too long for a Unix
+  socket, permission denied and any other error fail at once, as before. Any
+  answer to the hello ends the wait: a refusal (a wrong credential, a suspended
+  account, any error frame) fails at once, and a hello not answered within
+  `--timeout` is not retried, so the worst case is the wait plus one `--timeout`.
+  SIGTERM or SIGINT during the wait ends `bridge run` within one retry interval,
+  exit 0, without a ready line and without contacting the core (also when the
+  node answers just after the signal). Only the first connection waits: a node
+  that goes away later ends `bridge run` (exit 2) without a wait, for its unit to
+  restart, and a sign-in again after `too_large` does not wait. While it waits,
+  its unit reads `active`.
 - **An events answer over the size cap** (8 MiB) is `too_large`, never
   "unavailable": the bridge logs it and reads the page again at half the size,
   down to one event. When one event alone is over the cap, the control API has no

@@ -5,8 +5,11 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from tests.server_support import READY_TIMEOUT, _read_line
@@ -114,3 +117,21 @@ def cli(*args: str, env: dict | None = None) -> subprocess.CompletedProcess:
         text=True,
         env=env,
     )
+
+
+@contextmanager
+def listening(path: Path) -> Iterator[None]:
+    """A socket at ``path`` that accepts connections, as a started node's does.
+
+    The kernel completes a connect into the listen queue, so nothing needs to read;
+    the socket is closed and its file removed afterwards.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        sock.bind(str(path))
+        sock.listen(16)
+        yield
+    finally:
+        sock.close()
+        path.unlink(missing_ok=True)

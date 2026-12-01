@@ -20,13 +20,15 @@ from culture_chat.service import releases, units
 from culture_chat.service.plan import (
     Plan,
     StepError,
+    socket_accepts,
+    socket_step,
     systemctl,
     unit_step,
     wait_active,
     write_unit,
 )
 
-#: Seconds ``start``, ``upgrade`` and ``rollback`` wait before ``systemctl is-active``.
+#: Seconds ``start``, ``upgrade`` and ``rollback`` wait before ``is-active`` and the socket check.
 SETTLE = 3.0
 
 
@@ -145,6 +147,8 @@ def _start(plan: Plan, ctx: Ctx, settle: float) -> None:
             f"wait {settle:g}s, then systemctl --user is-active {' '.join(present)}",
             lambda: wait_active(present, settle),
         )
+    if ctx.names[0] in present:  # the server unit: its socket must accept, too
+        plan.add(socket_step(ctx.socket), lambda: socket_accepts(ctx.socket, settle))
 
 
 def _build(plan: Plan, ctx: Ctx, args: argparse.Namespace) -> str:

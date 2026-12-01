@@ -55,8 +55,11 @@ Signs in to the node as `--as` (the bridge's own agent account, secret in
 prints one readiness line (with `--json`: `{{"bridge": "ready", ...}}`), then every
 `--poll` seconds reads each served run's new events and handles replies, until
 SIGTERM or SIGINT (exit 0). Exit 2 when the node or the core cannot be reached at
-start (after waiting up to `--node-wait` seconds, default 30, for the node's socket;
-a node that refuses the bridge fails at once), the node goes away or suspends the
+start (after waiting up to `--node-wait` seconds, from 0 to 600, default 30, while
+no node is there yet: no socket file, a stale socket, or a connection closed before
+the hello is answered; any other error, a refusal and a hello timeout fail at once,
+so the worst case is the wait plus one `--timeout`; SIGTERM during the wait is exit
+0 with no ready line), the node goes away or suspends the
 bridge, the core turns out to speak an
 incompatible version (read again after the core was lost), or another
 `bridge run` holds the state directory's `run.lock`. While the core is away it
