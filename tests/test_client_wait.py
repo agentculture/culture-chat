@@ -174,8 +174,9 @@ def test_a_dial_error_that_is_not_no_node_yet_fails_at_once(make):
         pytest.skip("root is not refused by a file mode")
     fake = _Time()
     with short_dir() as base:
+        path = make(base)
         with pytest.raises(NodeUnavailable) as err:
-            _connect(make(base), fake, wait=600.0)
+            _connect(path, fake, wait=600.0)
     assert str(err.value).startswith("no node answers on ")
     assert fake.sleeps == []
 
@@ -196,8 +197,9 @@ def _missing_directory(base: Path) -> Path:
 def test_no_node_yet_is_retried_for_the_whole_wait(make):
     fake = _Time()
     with short_dir() as base:
+        path = make(base)
         with pytest.raises(NodeUnavailable):
-            _connect(make(base), fake)
+            _connect(path, fake)
     assert fake.sleeps == [NODE_RETRY] * 8
 
 
