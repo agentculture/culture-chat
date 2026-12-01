@@ -20,11 +20,13 @@ _NAMED = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
 
 #: C0 controls, DEL, C1 controls, the Unicode line and paragraph separators, the bidi
 #: controls (marks, embeddings, overrides, isolates) and lone surrogates.
-_UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f؜‎‏ -‮⁦-⁩\ud800-\udfff]")
+_UNSAFE = re.compile(
+    r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff]"
+)
 
 #: What ``json.dumps(ensure_ascii=False)`` leaves raw although a line reader or a
 #: terminal treats it specially, or it cannot be encoded at all.
-_JSON_RAW = re.compile("[\x7f-\x9f؜‎‏ -‮⁦-⁩\ud800-\udfff]")
+_JSON_RAW = re.compile(r"[\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff]")
 
 
 def _shown(match: re.Match[str]) -> str:

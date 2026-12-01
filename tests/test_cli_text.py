@@ -11,7 +11,9 @@ import pytest
 from culture_chat.cli._text import json_line, visible
 from tests.server_support import connect, running_node
 
-HOSTILE = "hi\x1b[2J\x07 there\nfake line ‮gnp.exe\x9b\x7f"
+# bidi and separator characters are built with chr(), so no source line holds one raw
+RLO, LRI, RLM, LSEP, PSEP = (chr(c) for c in (0x202E, 0x2066, 0x200F, 0x2028, 0x2029))
+HOSTILE = "hi\x1b[2J\x07 there\nfake line " + RLO + "gnp.exe\x9b\x7f"
 
 
 @pytest.mark.parametrize(
@@ -20,8 +22,8 @@ HOSTILE = "hi\x1b[2J\x07 there\nfake line ‮gnp.exe\x9b\x7f"
         ("\x1b[31m", "\\x1b[31m"),
         ("a\nb\tc\r", "a\\nb\\tc\\r"),
         ("\x7f\x85\x9b", "\\x7f\\x85\\x9b"),
-        ("‮abc⁦‏", "\\u202eabc\\u2066\\u200f"),
-        (" ", "\\u2028"),
+        (RLO + "abc" + LRI + RLM, "\\u202eabc\\u2066\\u200f"),
+        (LSEP, "\\u2028"),
         ("plain é ünïcode \\ kept", "plain é ünïcode \\ kept"),
     ],
 )
@@ -30,7 +32,7 @@ def test_visible_shows_controls_and_keeps_ordinary_text(raw: str, shown: str) ->
 
 
 def test_json_line_is_one_line_and_reads_back_exactly() -> None:
-    payload = {"text": HOSTILE + "  "}
+    payload = {"text": HOSTILE + LSEP + PSEP}
     line = json_line(payload)
     assert "\n" not in line
     assert "\x1b" in json.loads(line)["text"]
@@ -58,7 +60,7 @@ def test_watch_and_history_escape_chat_text_in_text_mode_only() -> None:
             shown = _cli(env, *args)
             assert shown.returncode == 0, shown.stderr
             assert "\x1b" not in shown.stdout
-            assert "‮" not in shown.stdout
+            assert RLO not in shown.stdout
             assert "\x9b" not in shown.stdout
             assert "hi\\x1b[2J\\x07 there\\nfake line \\u202egnp.exe" in shown.stdout
         exact = _cli(env, "messages", "watch", "--count", "3", "--json")
