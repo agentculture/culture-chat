@@ -16,6 +16,7 @@ from typing import Any
 
 from culture_chat.cli._commands.overview import emit_overview
 from culture_chat.cli._errors import EXIT_ENV_ERROR, EXIT_USER_ERROR, CliError
+from culture_chat.cli._text import visible
 
 _JSON_HELP = "Emit structured JSON."
 
@@ -105,7 +106,7 @@ def signed_in(args: argparse.Namespace) -> Iterator[Any]:
         ) as client:
             yield client
     except ChatError as err:
-        detail = f": {err.detail}" if err.detail else ""
+        detail = f": {visible(err.detail)}" if err.detail else ""
         raise CliError(
             EXIT_USER_ERROR,
             f"the node refused ({err.code}){detail}",

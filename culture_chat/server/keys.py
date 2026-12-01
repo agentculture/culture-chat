@@ -82,8 +82,9 @@ class NodeKey:
         if not isinstance(sig, str) or not sig.startswith(SIG_PREFIX):
             return False
         try:
-            public = Ed25519PublicKey.from_public_bytes(base64.b64decode(public_b64))
-            public.verify(base64.b64decode(sig[len(SIG_PREFIX) :]), signing_input(event))
+            public = Ed25519PublicKey.from_public_bytes(base64.b64decode(public_b64, validate=True))
+            raw = base64.b64decode(sig[len(SIG_PREFIX) :], validate=True)
+            public.verify(raw, signing_input(event))
         except (InvalidSignature, ValueError):
             return False
         return True

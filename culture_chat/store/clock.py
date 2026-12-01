@@ -6,7 +6,10 @@ SKEW_LIMIT_MS = 60_000
 
 
 def tick(clock: tuple[int, int], now_ms: int) -> tuple[int, int]:
-    """The reading for an event this node creates at physical time ``now_ms``."""
+    """The reading for an event this node creates at physical time ``now_ms``.
+
+    A reading far ahead is adopted as it is (protocol "Display order", stated limits).
+    """
     if now_ms > clock[0]:
         return (now_ms, 0)
     return (clock[0], clock[1] + 1)

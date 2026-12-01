@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 import time
 
 from culture_chat.cli._chat import client_args, noun, signed_in, verb
 from culture_chat.cli._errors import EXIT_USER_ERROR, CliError
 from culture_chat.cli._output import emit_result
+from culture_chat.cli._text import json_line, visible
 
 COMMANDS = [
     (("messages", "post"), "post a message, optionally in a thread and with mentions"),
@@ -96,14 +96,16 @@ def cmd_close_thread(args: argparse.Namespace) -> int:
 
 
 def _show(frame: dict, json_mode: bool) -> None:
+    """One event per line: the exact frame as JSON, or a line with controls shown as escapes."""
     event = frame["event"]
     if json_mode:
-        sys.stdout.write(json.dumps(frame, ensure_ascii=False) + "\n")
+        sys.stdout.write(json_line(frame) + "\n")
     else:
         sender = event["sender"]
         who = sender.get("id") or sender.get("email") or sender.get("node")
         text = event["data"].get("text", event["type"])
-        sys.stdout.write(f"{frame['position']} {event.get('room', '-')} {who}: {text}\n")
+        line = f"{frame['position']} {event.get('room', '-')} {who}: {text}"
+        sys.stdout.write(visible(line) + "\n")
     sys.stdout.flush()
 
 

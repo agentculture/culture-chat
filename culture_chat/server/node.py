@@ -60,8 +60,10 @@ class Node:
         """Create, sign, store and deliver one event from this node.
 
         The caller has run the origin's checks (:mod:`.rules`). Size and the
-        canonical-JSON limits are checked here, before an id is drawn, so a refused
-        event leaves no gap in this epoch's sequence.
+        canonical-JSON limits are checked here, before an id is drawn, so an event
+        refused by a check leaves no gap in this epoch's sequence. A failure after the
+        id is drawn (an event that does not validate, which raises ``RuntimeError``, or
+        a store error) does leave one: the sequence number is not used again.
         """
         body: dict[str, Any] = {"v": 1, "type": etype, "sender": sender, "data": data}
         if room is not None:
