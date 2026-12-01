@@ -14,8 +14,7 @@ culture-agents as a package, so the bridge carries the schemas it uses.
   the new commit, update the commit above and `SOURCE_COMMIT` in
   `culture_chat/bridge/contract.py`, and run the tests.
 - `tests/test_bridge_contract.py` fails when a file here differs from the
-  culture-agents checkout named by `CULTURE_CHAT_AGENTS_CONTRACT` (default: the
-  sibling worktree `d3-review-fix` of culture-agents), and says it was skipped when that
-  checkout is not on the machine.
+  culture-agents checkout named by `CULTURE_CHAT_AGENTS_CONTRACT`, and says it
+  was skipped when that variable is not set.
 - They are validated with culture-chat's own standard-library validator
   (`culture_chat/protocol/schema_subset.py`), never with `jsonschema`.

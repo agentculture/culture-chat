@@ -18,6 +18,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Service units for the server and the bridge with install, upgrade and roll back (`service` verbs, dry run unless `--apply`; `docs/service.md`).
 - One runtime dependency, `cryptography`, approved by the owner.
 
+### Fixed
+
+Found by code review of this release before it was merged:
+
+- Links: revoking a node closes its live link within a second; a bad frame closes the link without ending the dialling; events refused for an unknown origin are offered again after `links admit`; at most 32 handshakes are in progress at once.
+- Server: a participant removed from a room receives nothing more of it; an unusable accounts file no longer stops the account watcher; a client that stops reading is closed past 4 MiB of buffered output; patterns no longer accept a trailing newline; archived rooms and rooms outside the node's scope refuse joins and posts.
+- Bridge: only an agent may own a run (`bridge submit --for <email>` is refused until person sign-in exists, planned); an over-size page of run events is read in smaller pages; a reply naming an answered question is never passed to another question; run text is posted with control characters shown as visible escapes. `bridge submit --as` is removed.
+- Service: the bridge unit carries its agent (`service install --bridge-agent`), and a start is checked with `is-active` after a short wait (NOT VERIFIED under a real unit manager).
+- The CLI shows control characters in chat text as visible escapes in text mode.
+
 ### Changed
 
 - The prompt files and README describe what is on disk. Nothing here has run on real hosts or under a real unit manager yet (NOT VERIFIED).
