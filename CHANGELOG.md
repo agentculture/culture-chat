@@ -12,6 +12,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Docs: the README, the prompt files, `docs/links.md`, `docs/bridge.md`, `docs/service.md` and `docs/accounts.md` now state what the D3 part one acceptance on 3 real machines (2026-12-01; culture-agents `docs/d3/part-one-acceptance.md`) measured or saw, and keep what stays NOT VERIFIED: a real cut of the network, restart after a reboot, `service upgrade` and `service rollback` on a real machine, the import of real agentirc accounts, a person as a participant, a question asked by a real harness, any real harness on aarch64, a run on the two aarch64 machines with chat, and more than 100 messages in a batch or any throughput figure.
 - Docs: four limits found while installing are stated where they belong (`links cert` needs `--node` without a culture `server.yaml`; `links status` lists no links in text mode; a room creator is not a member until it joins, and the bridge account must join a room before a run can post; the link listener binds one address at start).
 
+### Fixed
+
+- A test helper that builds a wheel copied the whole checkout, which raced with coverage data files that other test workers create and remove beside it and failed a CI run. It now copies only the files the wheel is built from.
+
 ## [0.12.0] - 2026-12-01
 
 ### Added
