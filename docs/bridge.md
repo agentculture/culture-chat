@@ -231,16 +231,19 @@ it never cancels a run.
 **Version check.** At start, and before a submit (once per client of the core, before its first
 request, and again after the core was lost or sent an answer that does not validate), the bridge reads `GET /v1/version`. It refuses, naming both versions and writing nothing, a core
 of another major version and a core older than 4.0. It serves a core of major
-version 4 whose minor version is 4.0 or newer. The reason: the bridge sends its
-own version on every request (`Agents-Api-Version: 4.0`), and the control API's
-contract makes a new field in a closed response object a major change, so
-within one major version a core answers a 4.0 client with shapes the 4.0
-schemas accept (a 4.1 core gives `pending_questions` of a remote run only to a
-caller that sent 4.1 or later). The bridge keeps validating every answer
-strictly against its vendored 4.0 schemas, which are unchanged; if a core ever
-breaks that promise, the bridge refuses that answer as `internal`, exactly as
-before. A core can therefore be upgraded within major version 4 before or after
-the bridge.
+version 4 whose minor version is 4.0 or newer. The reason: the control API's
+contract says a client and a core of one major version are compatible when the
+core's minor version is not older, and it makes a new field in a response a
+major change, so within major version 4 the answers the bridge reads keep
+their 4.0 shapes. That is the contract's promise; the core does not enforce it,
+and on the routes the bridge calls the core reads the bridge's
+`Agents-Api-Version: 4.0` header only to refuse an incompatible client, never
+to shape an answer. Two things hold the promise up here. The bridge keeps
+validating every answer strictly against its vendored 4.0 schemas, which are
+unchanged; if a core ever breaks the promise, the bridge refuses that answer as
+`internal`, exactly as before. And for 4.1 the vendored files were compared
+with the 4.1 contract: they differ in one description text only. A core can
+therefore be upgraded within major version 4 before or after the bridge.
 
 ## Acceptance (task t10 of the D3 plan)
 

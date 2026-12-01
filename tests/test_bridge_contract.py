@@ -1,4 +1,4 @@
-"""The vendored control API 4.0 schemas: the same bytes as culture-agents, and they validate.
+"""The vendored control API 4.0 schemas: the same as culture-agents at 4.0, and they validate.
 
 When ``$CULTURE_CHAT_AGENTS_CONTRACT`` names the ``contract/`` directory of the
 culture-agents checkout holding those schemas, every vendored file must be identical
@@ -79,9 +79,18 @@ def test_the_vendored_schemas_use_only_keywords_the_validator_implements():
 
 
 def _without_prose(node):
-    """The same JSON with every ``description`` removed: what validates, not how it is said."""
+    """The same JSON with every ``description`` text removed: what validates, not how it is said.
+
+    Only a ``description`` whose value is a string is prose. A property that is itself
+    named ``description`` (a question's choice has one) has a schema as its value, and
+    that schema is kept and compared.
+    """
     if isinstance(node, dict):
-        return {k: _without_prose(v) for k, v in node.items() if k != "description"}
+        return {
+            k: _without_prose(v)
+            for k, v in node.items()
+            if not (k == "description" and isinstance(v, str))
+        }
     if isinstance(node, list):
         return [_without_prose(v) for v in node]
     return node
@@ -140,3 +149,12 @@ def test_every_culture_agents_fixture_of_these_files_validates_or_fails_as_named
     for path in invalid:
         instance = json.loads(path.read_text(encoding="utf-8"))
         assert contract.problems(_target(path), instance) != [], path.name
+
+
+def test_a_property_named_description_is_not_treated_as_prose():
+    """A changed schema of a property named ``description`` must not be hidden as prose."""
+    before = {"properties": {"description": {"type": "string", "description": "text"}}}
+    after = {"properties": {"description": {"type": "integer", "description": "other text"}}}
+    reworded = {"properties": {"description": {"type": "string", "description": "new words"}}}
+    assert _without_prose(before) != _without_prose(after)
+    assert _without_prose(before) == _without_prose(reworded)

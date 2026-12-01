@@ -60,13 +60,15 @@ def version_problem(server: str, client: str = contract.API_VERSION) -> str | No
     The bridge serves a core of its own MAJOR whose MINOR is equal to or newer than its
     own; it refuses another MAJOR and an older MINOR. This is the contract's rule
     (a client at ``C.x`` and a core at ``S.y`` are compatible when ``C == S`` and
-    ``y >= x``). In plain words: the bridge sends its own version on every request
-    (``Agents-Api-Version: 4.0``), and the contract makes a new field in a closed
-    response object a MAJOR change, so within one MAJOR a core answers a 4.0 client with
-    shapes the 4.0 schemas accept (a 4.1 core gives ``pending_questions`` only to a
-    caller that sent 4.1 or later). The bridge still validates every answer strictly
-    against its vendored 4.0 schemas, unchanged; a core that breaks that promise is
-    refused on that answer (``internal``), exactly as before.
+    ``y >= x``), and the contract makes a new field in a response a MAJOR change, so
+    within one MAJOR the answers the bridge reads keep their 4.0 shapes. That is the
+    contract's promise; the core does not enforce it, and on the routes the bridge
+    calls the core reads the bridge's ``Agents-Api-Version`` header only to refuse an
+    incompatible client, never to shape an answer. What holds the promise up here: the
+    bridge still validates every answer strictly against its vendored 4.0 schemas,
+    unchanged, so a core that breaks it is refused on that answer (``internal``),
+    exactly as before; and for 4.1 the vendored files were compared with the 4.1
+    contract and differ in one description text only (``agents_contract/README.md``).
     """
     found = re.fullmatch(r"(\d+)\.(\d+)", server or "")
     if not found:

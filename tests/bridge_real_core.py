@@ -1,4 +1,4 @@
-"""The real culture-agents core (control API 4.0) with its stub harness, for opt-in tests.
+"""The real culture-agents core (control API 4.x) with its stub harness, for opt-in tests.
 
 ``CULTURE_CHAT_BRIDGE_CORE`` names a culture-agents checkout whose ``core/`` is
 built (``npm ci && npm run build``). ``CULTURE_CHAT_BRIDGE_AGENTS_PYTHON`` names
