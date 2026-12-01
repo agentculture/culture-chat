@@ -12,13 +12,14 @@ import os
 import signal
 import socket
 import stat
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from culture_chat.protocol.framing import MAX_LINE
-from culture_chat.server.accounts import Accounts
+from culture_chat.server.accounts import Accounts, AccountsFileError
 from culture_chat.server.keys import NodeKey
 from culture_chat.server.node import Node
 from culture_chat.server.session import Session
@@ -58,6 +59,8 @@ class Server:
         self.accounts = accounts
         self.sessions: set[Session] = set()
         self.stopping = False
+        #: The key of the accounts file version last reported as unusable, else ``None``.
+        self._unusable: tuple[int, int, int] | None | bool = False
         node.listeners.append(self._deliver)
 
     def _deliver(self, stored: StoredEvent) -> None:
@@ -84,13 +87,40 @@ class Server:
                 "presence.update", self.node.as_sender, {"participant": who, "state": "offline"}
             )
 
+    def still_active(self, agent: str) -> bool:
+        """Whether a signed-in session of ``agent`` may go on (protocol: hello).
+
+        ``False`` only when the accounts file, as it is now, says the account is not
+        active. While the file cannot be read or is not valid, no session is closed
+        because of it: the failure is logged once per change of the file, and the check
+        resumes with the next valid version (protocol "The client protocol").
+        """
+        try:
+            state = self.accounts.state(agent)
+        except AccountsFileError as err:
+            self.accounts_unusable(err)
+            return True
+        if self._unusable is not False:
+            self._unusable = False
+            _log("the accounts file is valid again; account states are enforced")
+        return state == "active"
+
+    def accounts_unusable(self, err: AccountsFileError) -> None:
+        """Log that the accounts file cannot be used, once per version of the file."""
+        if self._unusable is False or self._unusable != err.key:
+            self._unusable = err.key
+            _log(
+                "cannot use the accounts file; no session is closed and no sign-in is "
+                f"accepted until it is valid again: {err}"
+            )
+
     def _inactive(self) -> list[Session]:
         """Sessions signed in as an account that is not active; one not signed in has none."""
         return [
             s
             # A snapshot: this runs in an executor thread while the loop edits the set.
             for s in tuple(self.sessions)
-            if s.participant is not None and self.accounts.state(s.agent) != "active"
+            if s.participant is not None and not self.still_active(s.agent)
         ]
 
     async def enforce_accounts(self) -> None:
@@ -127,6 +157,10 @@ class Server:
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         await Session(self, reader, writer).run()
+
+
+def _log(line: str) -> None:
+    print(f"culture-chat: {line}", file=sys.stderr, flush=True)
 
 
 def _lock(state: Path) -> int:

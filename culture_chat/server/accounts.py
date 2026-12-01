@@ -48,20 +48,82 @@ def hash_matches(material: str, fields: dict[str, Any]) -> bool:
     return hmac.compare_digest(_hash(material, salt, fields["scrypt"]), fields["hash"])
 
 
+class AccountsFileError(ValueError):
+    """The accounts file cannot be read, or is not a valid accounts file.
+
+    ``key`` identifies the version of the file that failed (inode, mtime, size), so a
+    caller can report one failure once per change of the file.
+    """
+
+    def __init__(self, message: str, key: tuple[int, int, int] | None = None):
+        super().__init__(message)
+        self.key = key
+
+
+def _entry_problem(name: Any, entry: Any) -> str | None:
+    if not isinstance(entry, dict):
+        return f"the entry of {name!r} is not an object"
+    if not isinstance(entry.get("state"), str):
+        return f"the entry of {name!r} has no state"
+    if not isinstance(entry.get("scrypt"), dict) or not isinstance(entry.get("hash"), str):
+        return f"the entry of {name!r} has no hash"
+    return None
+
+
 class Accounts:
-    """Accounts in one JSON file, mode 0600, rewritten atomically on every change."""
+    """Accounts in one JSON file, mode 0600, rewritten atomically on every change.
+
+    Reads for a sign-in or a check (:meth:`state`, :meth:`verify`, :meth:`is_bridge`)
+    parse the file again only when it changed (its inode, mtime or size), so the
+    node's per-frame check costs one ``stat``. Edits always read the file afresh.
+    """
 
     def __init__(self, path: str | Path):
         self.path = Path(path)
+        self._cache: tuple[Any, dict[str, Any] | AccountsFileError] | None = None
 
     def _read(self) -> dict[str, Any]:
+        """The whole file, read now; raises :class:`AccountsFileError` when it is not valid."""
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return {"version": 1, "agents": {}}
+        except (OSError, ValueError) as err:  # unreadable, not UTF-8, or not JSON
+            raise AccountsFileError(f"{self.path} cannot be read: {err}") from None
         if not isinstance(data, dict) or not isinstance(data.get("agents"), dict):
-            raise ValueError(f"{self.path} is not an accounts file")
+            raise AccountsFileError(f"{self.path} is not an accounts file")
+        for name, entry in data["agents"].items():
+            problem = _entry_problem(name, entry)
+            if problem:
+                raise AccountsFileError(f"{self.path} is not an accounts file: {problem}")
         return data
+
+    def _file_key(self) -> tuple[int, int, int] | None:
+        try:
+            info = os.stat(self.path)
+        except FileNotFoundError:
+            return None
+        except OSError as err:
+            raise AccountsFileError(f"{self.path} cannot be read: {err}") from None
+        return (info.st_ino, info.st_mtime_ns, info.st_size)
+
+    def agents(self) -> dict[str, Any]:
+        """The accounts by mesh id, from memory unless the file changed since the last read.
+
+        Raises :class:`AccountsFileError` (carrying the file's key) while the file is not
+        valid. The result is shared: callers must not change it.
+        """
+        key = self._file_key()
+        cached = self._cache
+        if cached is None or cached[0] != key:
+            try:
+                found: dict[str, Any] | AccountsFileError = self._read()["agents"]
+            except AccountsFileError as err:
+                found = AccountsFileError(str(err), key)
+            cached = self._cache = (key, found)
+        if isinstance(cached[1], AccountsFileError):  # a fresh one, so no traceback piles up
+            raise AccountsFileError(str(cached[1]), cached[1].key)
+        return cached[1]
 
     def _write(self, data: dict[str, Any]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -142,16 +204,16 @@ class Accounts:
                 entry.pop("bridge", None)
 
     def is_bridge(self, agent: str) -> bool:
-        """Whether the account is marked as a bridge identity (read from the file each time).
+        """Whether the account is marked as a bridge identity (as the file says now).
 
         Only the boolean ``true`` on an account added here counts, so a hand edit to
         anything else, or a mark on an imported entry, is not honoured.
         """
-        entry = self._read()["agents"].get(agent)
+        entry = self.agents().get(agent)
         return entry is not None and self.is_bridge_entry(entry)
 
     def state(self, agent: str) -> str | None:
-        entry = self._read()["agents"].get(agent)
+        entry = self.agents().get(agent)
         return entry["state"] if entry else None
 
     def verify(self, agent: str, secret: str) -> str | None:
@@ -161,7 +223,7 @@ class Accounts:
         SHA-256 of the secret (what the IRC stack stored); on a match its entry is
         rewritten as a scrypt hash of the secret itself.
         """
-        entry = self._read()["agents"].get(agent)
+        entry = self.agents().get(agent)
         if entry is None:
             _hash(secret, b"\0" * 16)  # spend the same time for an unknown agent
             return None

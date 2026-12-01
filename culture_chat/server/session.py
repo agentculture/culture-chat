@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from culture_chat.protocol.contract import ROOMLESS_TYPES, problems
 from culture_chat.protocol.framing import FrameError, decode, encode
 from culture_chat.server import delivery
+from culture_chat.server.accounts import AccountsFileError
 from culture_chat.server.rules import Refusal, check
 from culture_chat.store import StoredEvent
 from culture_chat.store.projection import pkey
@@ -137,9 +138,15 @@ class Session:
             self.end(f"unauthenticated: {agent} is not an agent of {self.node.name}")
             return False
         loop = asyncio.get_running_loop()
-        state = await loop.run_in_executor(
-            None, self.server.accounts.verify, agent, hello["credential"]
-        )
+        try:
+            state = await loop.run_in_executor(
+                None, self.server.accounts.verify, agent, hello["credential"]
+            )
+        except AccountsFileError as err:
+            self.server.accounts_unusable(err)
+            self.error("unauthenticated", "the node cannot check accounts now; try again later")
+            self.end(f"unauthenticated: the accounts file is not usable, {agent} not checked")
+            return False
         if state is None:
             self.error("unauthenticated", "unknown agent or wrong credential")
             self.end(f"unauthenticated: unknown agent or wrong credential for {agent}")
@@ -162,7 +169,7 @@ class Session:
 
     async def handle(self, frame: dict[str, Any]) -> bool:
         """Answer one frame; ``False`` ends the session."""
-        if self.server.accounts.state(self.agent) != "active":
+        if not self.server.still_active(self.agent):
             self.error("suspended", "the account is no longer active")
             self.end("suspended: the account is no longer active")
             return False
@@ -208,7 +215,7 @@ class Session:
                 etype,
                 room,
                 data,
-                lambda: self.server.accounts.is_bridge(self.agent),
+                self._is_bridge,
             )
             stored = self.node.originate(
                 etype, self.participant, data, room=room, trace=frame.get("trace"), request=key
@@ -217,6 +224,13 @@ class Session:
             self.error(refusal.code, refusal.detail, request)
             return
         self.write(_sent(request, stored.event["id"]))
+
+    def _is_bridge(self) -> bool:
+        try:
+            return self.server.accounts.is_bridge(self.agent)
+        except AccountsFileError as err:
+            self.server.accounts_unusable(err)
+            raise Refusal("not_permitted", "the node cannot check the bridge mark now") from None
 
     # -- subscribe and delivery ---------------------------------------------
 
