@@ -64,6 +64,8 @@ class FakeCore:
         self.keys: dict[str, str] = {}
         #: How many submits to take and then answer with nothing (a lost answer).
         self.drop_submit_answers = 0
+        #: Answer shapes to send broken (a required field dropped, not validated).
+        self.corrupt: set[str] = set()
         self.lock = threading.Lock()
         self._server: socketserver.UnixStreamServer | None = None
 
@@ -168,7 +170,10 @@ class FakeCore:
             return
         if not 200 <= status < 300:
             shape = "error"
-        self._valid(shape, answer)
+        if shape in self.corrupt:
+            answer = {k: v for k, v in answer.items() if k not in ("state", "more")}
+        else:
+            self._valid(shape, answer)
         data = json.dumps(answer).encode()
         handler.send_response(status)
         handler.send_header("Content-Type", "application/json")

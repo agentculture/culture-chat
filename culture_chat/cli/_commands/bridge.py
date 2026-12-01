@@ -121,7 +121,7 @@ def _core(args: argparse.Namespace) -> Any:
 
 
 def _core_error(err: Any) -> CliError:
-    env = err.code in ("unavailable", "internal", "incompatible_version")
+    env = err.code in ("unavailable", "internal", "incompatible_version", "too_large")
     hint = (
         "start the culture-agents core, or pass --core-socket"
         if env
@@ -130,10 +130,12 @@ def _core_error(err: Any) -> CliError:
     return CliError(EXIT_ENV_ERROR if env else EXIT_USER_ERROR, f"core: {err}", hint)
 
 
+#: Reconnects in a row after ``too_large`` with no chat progress before the bridge gives up.
+RECONNECTS = 3
+
+
 def cmd_run(args: argparse.Namespace) -> int:
-    from culture_chat.bridge.core import CoreError
-    from culture_chat.bridge.service import Bridge
-    from culture_chat.client import NodeUnavailable
+    from culture_chat.bridge.store import StoreLocked
 
     stop = {"now": False}
 
@@ -142,25 +144,79 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
-    with signed_in(args) as chat:
-        bridge = Bridge(chat, _core(args), _store(args), log=emit_diagnostic)
-        try:
-            bridge.start()
-        except CoreError as err:
-            raise _core_error(err) from None
-        ready = {"bridge": "ready", "as": bridge.me["id"], "node": bridge.node}
-        emit_result(
-            ready if args.json else f"bridge ready as {bridge.me['id']}", json_mode=args.json
-        )
-        sys.stdout.flush()
-        try:
-            while not stop["now"]:
-                bridge.step(wait=args.poll)
-        except (NodeUnavailable, TimeoutError) as err:
-            raise CliError(
-                EXIT_ENV_ERROR, f"chat node: {err}", "start the node; the bridge restarts"
-            ) from None
+    store = _store(args)
+    try:
+        with store.lock():
+            _serve_until_stopped(args, store, stop)
+    except StoreLocked as err:
+        raise CliError(EXIT_ENV_ERROR, str(err), "stop the other bridge first") from None
     return 0
+
+
+def _serve_until_stopped(args: argparse.Namespace, store: Any, stop: dict) -> None:
+    """Serve; sign in again after the node closed the session as ``too_large``."""
+    from culture_chat.bridge.core import CoreError
+    from culture_chat.bridge.service import Bridge
+
+    announced, stuck, position = False, 0, store.chat_position()
+    while not stop["now"]:
+        with signed_in(args) as chat:
+            bridge = Bridge(chat, _core(args), store, log=emit_diagnostic)
+            try:
+                bridge.start()
+            except CoreError as err:
+                raise _core_error(err) from None
+            if not announced:
+                _announce(args, bridge)
+                announced = True
+            if not serve_session(bridge, args.poll, stop):
+                return
+        stuck = stuck + 1 if store.chat_position() == position else 0
+        position = store.chat_position()
+        if stuck >= RECONNECTS:
+            raise CliError(
+                EXIT_ENV_ERROR,
+                f"chat node: closed the session {RECONNECTS} times as too_large with no progress",
+                "check the node's log; the bridge restarts under its unit",
+            )
+
+
+def _announce(args: argparse.Namespace, bridge: Any) -> None:
+    ready = {"bridge": "ready", "as": bridge.me["id"], "node": bridge.node}
+    emit_result(ready if args.json else f"bridge ready as {bridge.me['id']}", json_mode=args.json)
+    sys.stdout.flush()
+
+
+def serve_session(bridge: Any, poll: float, stop: dict) -> bool:
+    """Step until stopped (``False``) or until the node asks for a new session (``True``).
+
+    A chat error pushed while reading: ``too_large`` (the node closed a session whose
+    output passed its buffer) means sign in again and resume from the saved chat
+    position; ``suspended`` and any other code end the bridge, exit 2. A core of an
+    incompatible version ends it too, exit 2.
+    """
+    from culture_chat.bridge.core import CoreError
+    from culture_chat.client import ChatError, NodeUnavailable
+
+    try:
+        while not stop["now"]:
+            bridge.step(wait=poll)
+    except ChatError as err:
+        if err.code == "too_large":
+            emit_diagnostic("bridge: the node closed the session (too_large); signing in again")
+            return True
+        raise CliError(
+            EXIT_ENV_ERROR,
+            f"chat node: {err}",
+            "the node suspended the bridge's account; see: culture-chat accounts list",
+        ) from None
+    except CoreError as err:
+        raise _core_error(err) from None
+    except (NodeUnavailable, TimeoutError) as err:
+        raise CliError(
+            EXIT_ENV_ERROR, f"chat node: {err}", "start the node; the bridge restarts"
+        ) from None
+    return False
 
 
 def _no_token_warning(run_id: str) -> str:
@@ -220,10 +276,8 @@ def cmd_submit(args: argparse.Namespace) -> int:
 
 def cmd_status(args: argparse.Namespace) -> int:
     store = _store(args)
-    runs = [
-        {k: r.get(k) for k in ("run_id", "owner", "room", "state", "done", "skip")}
-        for r in store.records()
-    ]
+    keys = ("run_id", "owner", "room", "state", "done", "skip", "skip_detail")
+    runs = [{k: r.get(k) for k in keys} for r in store.records()]
     status = {"pass_replies": store.pass_replies(), "not_passed": store.counts(), "runs": runs}
     if args.json:
         emit_result(status, json_mode=True)

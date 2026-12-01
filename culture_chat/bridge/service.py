@@ -15,13 +15,15 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from culture_chat.bridge import posts, trace
+from culture_chat.bridge import posts, trace, unixhttp
+from culture_chat.bridge.backoff import Backoff
 from culture_chat.bridge.core import CoreClient, CoreError
 from culture_chat.bridge.replies import ReplyHandler
 from culture_chat.bridge.store import BridgeStore
 from culture_chat.client import ChatError, Client
 
 TERMINAL = frozenset({"succeeded", "failed", "cancelled", "timed_out", "unanswered", "unknown"})
+PAGE = 500  # events per read; halved (down to 1) while an answer is over the size cap
 
 
 class Bridge:
@@ -32,12 +34,15 @@ class Bridge:
         store: BridgeStore,
         *,
         log: Callable[[str], None] | None = None,
+        backoff: Backoff | None = None,
     ):
         self.chat, self.core, self.store = chat, core, store
         self.me = dict(chat.welcome["participant"])
         self.log = log or (lambda line: None)
         self.node = ""
         self.replies = ReplyHandler(self)
+        self.backoff = backoff or Backoff()
+        self._limits: dict[str, int] = {}  # run id -> the page size that fits the cap
 
     def start(self) -> None:
         """Check the core's version and node, then follow the chat from where it stopped."""
@@ -53,7 +58,7 @@ class Bridge:
     # -- runs -> chat -------------------------------------------------------------
 
     def serve(self, record: dict[str, Any]) -> None:
-        if not self._servable(record):
+        if not self._servable(record) or not self.backoff.ready(record["run_id"]):
             return
         while True:
             page = self._read_page(record)
@@ -76,16 +81,47 @@ class Bridge:
         return True
 
     def _read_page(self, record: dict[str, Any]) -> dict[str, Any] | None:
-        """The run's next page of events, or ``None`` when it cannot be read now."""
+        """The run's next page of events, or ``None`` when it cannot be read now.
+
+        An answer over the size cap is not "unavailable": the page is read again at half
+        the size, down to one event, and each over-size answer is logged.
+        """
         run_id = record["run_id"]
-        try:
-            return self.core.events(run_id, after=record["cursor"])
-        except CoreError as err:
-            if err.code == "not_found":
-                self._skip(record, "not_found", err.message)
-            elif err.code != "unavailable":
-                self.log(f"bridge: reading {run_id}: {err}")
-            return None
+        limit = self._limits.get(run_id, PAGE)
+        while True:
+            try:
+                page = self.core.events(run_id, after=record["cursor"], limit=limit)
+            except CoreError as err:
+                if err.code != "too_large" or limit == 1:
+                    self._read_failed(record, err)
+                    return None
+                self.log(
+                    f"bridge: reading {run_id}: a page of {limit} events is over the "
+                    f"{unixhttp.MAX_RESPONSE}-byte cap; reading {limit // 2} at a time"
+                )
+                limit //= 2
+                continue
+            self._limits[run_id] = limit
+            self.backoff.ok(run_id)
+            return page
+
+    def _read_failed(self, record: dict[str, Any], err: CoreError) -> None:
+        run_id = record["run_id"]
+        if err.code == "incompatible_version":
+            self.store.audit("bridge_stopped", err.code, run_id=run_id, detail=err.message)
+            raise err  # culture-chat bridge run stops (exit 2) rather than fail every poll
+        if err.code == "not_found":
+            self._skip(record, "not_found", err.message)
+        elif err.code == "too_large":
+            self._skip(
+                record,
+                "stalled",
+                f"event {record['cursor'] + 1} alone is larger than the bridge's "
+                f"{unixhttp.MAX_RESPONSE}-byte cap, and the control API has no way to move "
+                "past an event without reading it; the run's later events are not posted",
+            )
+        elif self.backoff.failed(run_id, str(err)):
+            self.log(f"bridge: reading {run_id}: {err} (retrying with backoff)")
 
     def _apply_events(self, record: dict[str, Any], events: list[dict[str, Any]]) -> bool:
         """Handle a page's events in order; ``False`` stops serving the run."""
@@ -148,7 +184,9 @@ class Bridge:
         """
         try:
             run = self.core.run(record["run_id"])
-        except CoreError:
+        except CoreError as err:
+            if err.code == "incompatible_version":
+                raise
             run = {"trace": record.get("trace")}
         run_trace = run.get("trace")
         if run_trace:
@@ -197,6 +235,8 @@ class Bridge:
 
     def _skip(self, record: dict[str, Any], reason: str, detail: str, audit: bool = True) -> None:
         record["skip"] = reason
+        if detail:
+            record["skip_detail"] = detail
         self.store.save_record(record)
         if audit:
             self.store.audit("run_not_served", reason, run_id=record["run_id"], detail=detail)
