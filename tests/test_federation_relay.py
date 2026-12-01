@@ -6,8 +6,6 @@ Real node processes on loopback, linked over TLS 1.3 by the link protocol.
 
 from __future__ import annotations
 
-import time
-
 from tests.federation_support import eventually, everyone, mesh, mesh_room
 
 LINE = [("a", "b"), ("b", "c")]  # no a-c link
@@ -30,6 +28,23 @@ def test_in_a_line_a_message_from_a_is_stored_on_c_once_with_the_same_id() -> No
         assert m["c"].event(posted) == m["a"].event(posted)  # signature and all, unchanged
 
 
+def _position(node, event_id: str) -> int:
+    return node.rows("SELECT position FROM log WHERE id = ?", (event_id,))[0][0]
+
+
+def _cursor(node, neighbour: str) -> int:
+    rows = node.rows("SELECT position FROM cursors WHERE neighbour = ?", (neighbour,))
+    return rows[0][0] if rows else 0
+
+
+def _ids_until(client, last: str) -> list[str]:
+    """The ids of every event delivered to ``client`` up to and including ``last``."""
+    ids: list[str] = []
+    while last not in ids:
+        ids.append(client.next_event(timeout=30)["event"]["id"])
+    return ids
+
+
 def test_in_a_triangle_an_event_from_two_neighbours_is_stored_and_delivered_once() -> None:
     with mesh(("a", "b", "c"), TRIANGLE) as m:
         room = mesh_room(m["a"], "tri", ["a", "b", "c"])
@@ -39,13 +54,18 @@ def test_in_a_triangle_an_event_from_two_neighbours_is_stored_and_delivered_once
             carol.drain()
             with m["a"].client() as alice:
                 posted = alice.post(room, "two paths to c")
-            got = carol.wait_for(lambda f: f["event"]["id"] == posted, timeout=30)
-            assert got["event"]["data"]["text"] == "two paths to c"
-            # both neighbours of c hold it, so both offer it to c; give the second copy time
-            eventually(lambda: m["b"].holds(posted), what="b holds the message")
-            time.sleep(1.0)
-            again = [f for f in carol.drain() if f["event"]["id"] == posted]
-            assert again == []  # delivered once
+                marker = alice.post(room, "after it, on both paths")
+            # b stores posted before marker and sends its log in order, so once c's cursor
+            # for b has passed marker, c has processed both neighbours' copies of posted
+            eventually(lambda: m["b"].holds(marker), what="b holds the marker")
+            at_b = _position(m["b"], marker)
+            eventually(lambda: _cursor(m["c"], "b") >= at_b, what="c past b's marker")
+            eventually(lambda: _cursor(m["c"], "a") >= _position(m["a"], marker), what="c past a")
+            with m["c"].client() as cleo:  # delivered to carol after anything c did before it
+                last = cleo.post(room, "a last word from c")
+            seen = _ids_until(carol, last)
+        assert seen.count(posted) == 1  # delivered once
+        assert seen.count(marker) == 1
         rows = m["c"].rows("SELECT id FROM log WHERE id = ?", (posted,))
         assert len(rows) == 1
         assert m["c"].refusals() == []  # a duplicate is not a refusal

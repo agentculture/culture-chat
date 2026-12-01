@@ -18,8 +18,8 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from culture_chat.federation import checks
-from culture_chat.protocol.contract import problems
-from culture_chat.protocol.framing import FrameError, decode, encode
+from culture_chat.protocol.contract import problems, validator
+from culture_chat.protocol.framing import MAX_LINE, FrameError, decode, encode
 from culture_chat.store import Cursor, parse_id
 
 if TYPE_CHECKING:
@@ -30,7 +30,9 @@ log = logging.getLogger(__name__)
 MAX_UNACKED = 1024
 PING_EVERY = 15.0
 SILENT_FOR = 45.0
-_DRAIN_EVERY = 64
+#: Bytes waiting in the transport's write buffer past which the link is closed: the
+#: neighbour has stopped reading (acks, refuses and pongs are written without a drain).
+MAX_WRITE_BUFFER = 4 * MAX_LINE
 _ARRIVED_KEEP = 65536
 
 
@@ -43,11 +45,13 @@ class Link:
         writer: asyncio.StreamWriter,
         dialled_by: str,
         peer_epoch: str,
+        peer_der: bytes | None,
     ):
         self.mesh, self.peer = mesh, peer
         self.node, self.store = mesh.node, mesh.node.store
         self.reader, self.writer = reader, writer
         self.dialled_by, self.peer_epoch = dialled_by, peer_epoch
+        self.peer_der = peer_der  # the certificate the peer presented, checked at each use
         self.wake = asyncio.Event()
         self.acked = asyncio.Event()
         self.unacked: collections.deque[int] = collections.deque()
@@ -62,8 +66,13 @@ class Link:
     # -- writing ----------------------------------------------------------------
 
     def write(self, frame: dict[str, Any]) -> None:
-        if not self.writer.is_closing():
-            self.writer.write(encode(frame))
+        if self.writer.is_closing():
+            return
+        self.writer.write(encode(frame))
+        if self.writer.transport.get_write_buffer_size() > MAX_WRITE_BUFFER:
+            log.warning("closed the link to %s: it does not read what is sent", self.peer)
+            self.closed = True  # no bye: it would wait behind the same full buffer
+            self.writer.transport.abort()
 
     def close(self, reason: str | None = None, detail: str = "") -> None:
         """Send ``bye`` (when a reason is given) and close the connection."""
@@ -81,38 +90,44 @@ class Link:
 
     async def run(self) -> None:
         """Read frames until the link ends; the caller has registered the link."""
-        cursor = self.store.cursor(self.peer)
+        cursor = self.mesh.resume_point(self.peer)
         resume: dict[str, Any] = {"frame": "resume"}
         if cursor is not None:
             resume["after"] = {"position": cursor.position, "id": cursor.event_id}
         self.write(resume)
         self._tasks.append(asyncio.create_task(self._ping()))
         try:
-            while not self.closed:
-                try:
-                    line = await asyncio.wait_for(self.reader.readline(), SILENT_FOR)
-                except TimeoutError:
-                    self.close("protocol_error", "no frame for 45 seconds")
-                    break
-                except ValueError:
-                    self.close("protocol_error", "a frame is longer than 1 MiB")
-                    break
-                if not line:
-                    break
-                try:
-                    frame = decode(line)
-                except FrameError as err:
-                    self.close("protocol_error", err.detail)
-                    break
-                self._on_frame(frame)
+            await self._read_frames()
         except OSError:  # includes ConnectionError
             pass
+        except Exception:  # a frame this code did not expect must not end the node's links
+            log.exception("the link to %s failed", self.peer)
+            self.close("protocol_error", "the frame could not be processed")
         finally:
             for task in self._tasks:
                 task.cancel()
             self.close()
             self.done.set()
             self.mesh.dropped(self)
+
+    async def _read_frames(self) -> None:
+        while not self.closed:
+            try:
+                line = await asyncio.wait_for(self.reader.readline(), SILENT_FOR)
+            except TimeoutError:
+                self.close("protocol_error", "no frame for 45 seconds")
+                return
+            except ValueError:
+                self.close("protocol_error", "a frame is longer than 1 MiB")
+                return
+            if not line:
+                return
+            try:
+                frame = decode(line)
+            except FrameError as err:
+                self.close("protocol_error", err.detail)
+                return
+            self._on_frame(frame)
 
     def _on_frame(self, frame: dict[str, Any]) -> None:
         kind = frame.get("frame")
@@ -135,11 +150,13 @@ class Link:
             self.close("protocol_error", f"a link does not carry {kind!r} frames")
 
     def _on_ack(self, frame: dict[str, Any]) -> None:
-        position = frame.get("position")
-        if isinstance(position, int):
-            while self.unacked and self.unacked[0] <= position:
-                self.unacked.popleft()
-            self.acked.set()
+        if problems("link.json#/$defs/ack", frame):
+            self.close("protocol_error", "an ack needs a position")
+            return
+        position = frame["position"]
+        while self.unacked and self.unacked[0] <= position:
+            self.unacked.popleft()
+        self.acked.set()
 
     def _on_resume(self, frame: dict[str, Any]) -> None:
         if problems("link.json#/$defs/resume", frame) or self._has_sender():
@@ -155,14 +172,18 @@ class Link:
         return any(t.get_name() == "sender" for t in self._tasks)
 
     def _on_event(self, frame: dict[str, Any]) -> None:
-        position, event = frame.get("position"), frame.get("event")
-        if not isinstance(position, int) or isinstance(position, bool) or position < 1:
-            self.close("protocol_error", "an event frame needs a position")
+        wrong = _frame_problem(frame)
+        if wrong:
+            self.close("protocol_error", f"not an event frame: {wrong}")
             return
+        trust = self.mesh.trust  # read again if the file changed: may close this link
+        if self.closed:
+            return
+        position, event = frame["position"], frame["event"]
         cursor = self._event_cursor(position, event)
         try:
             verdict = checks.check(
-                event, self.store, self.mesh.trust, self.node.name, self.node.key
+                event, self.store, trust, self.node.name, self.node.key, via=self.peer
             )
         except checks.Refused as refused:
             self._answer_refused(position, event, cursor, refused)
@@ -184,6 +205,9 @@ class Link:
         self, position: int, event: Any, cursor: Cursor | None, refused: checks.Refused
     ) -> None:
         self.mesh.refuse(self.peer, refused.code, event, refused.detail)
+        if refused.code == "unknown_origin" and cursor is not None:
+            origin = parse_id(cursor.event_id).node
+            self.mesh.note_unknown_origin(self.peer, origin, self.store.cursor(self.peer))
         if refused.code == "conflict":
             self.node.commit(event, cursor=cursor)  # keeps the first; the store audits it
         elif cursor is not None:
@@ -233,7 +257,7 @@ class Link:
             await self.wake.wait()
 
     async def _stream(self, after: int, upto: int) -> None:
-        while True:
+        while not self.closed:
             batch = list(itertools.islice(self.store.iter_log(after, upto), 256))
             if not batch:
                 return
@@ -247,10 +271,14 @@ class Link:
             await self.writer.drain()
 
     def _should_send(self, stored: Any) -> bool:
-        """Not an event that arrived over this connection, and one the peer's scope holds."""
+        """A peer the trust list still holds, not an event that arrived over this connection,
+        and one the peer's scope holds."""
+        trust = self.mesh.trust  # read again if the file changed: may close this link
+        if self.closed or trust.node_of(self.peer_der) != self.peer:
+            return False
         if stored.event["id"] in self.arrived:
             return False
-        return checks.wants(stored.event, self.peer, self.store, self.mesh.trust, self.node.name)
+        return checks.wants(stored.event, self.peer, self.store, trust, self.node.name)
 
     async def _await_window(self) -> bool:
         """Wait until fewer than ``MAX_UNACKED`` events are unacked; ``False`` once closed."""
@@ -262,10 +290,21 @@ class Link:
     async def _send_event(self, stored: Any) -> None:
         self.write({"frame": "event", "position": stored.position, "event": stored.event})
         self.unacked.append(stored.position)
-        if len(self.unacked) % _DRAIN_EVERY == 0:
-            await self.writer.drain()
+        await self.writer.drain()  # waits only while the buffer is over its high-water mark
 
     async def _ping(self) -> None:
         for nonce in itertools.count():
             await asyncio.sleep(PING_EVERY)
             self.write({"frame": "ping", "nonce": nonce % 4294967296})
+
+
+def _frame_problem(frame: dict[str, Any]) -> str | None:
+    """Why an event frame breaks ``link.json``, outside its ``event``; ``None`` when it does not.
+
+    The event itself is judged by :func:`checks.check`, so a bad event is refused
+    (``invalid``) and the link stays up; a bad frame around it is a protocol error.
+    """
+    for err in validator("link.json#/$defs/event").errors(frame):
+        if err.path[:1] != ("event",):
+            return f"{err.keyword} at {list(err.path)}: {err.message}"[:200]
+    return None

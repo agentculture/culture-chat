@@ -81,7 +81,10 @@ the fingerprint of its certificate. Read-only.
 
 Adds `<node> <cert>` (as `links cert` prints them on that node) to the trust
 list. Exit 1 when the name or the key is already listed, or the cert is not an
-Ed25519 certificate.
+Ed25519 certificate. A running node reads the change within about a second. A
+neighbour that sent events of this node which were refused as `unknown_origin`
+since the running node started has its link closed (`bye` `policy`), and the
+next link asks it to replay from before the first of them, so they arrive.
 
     culture-chat links admit thor <cert>
 {_STATE}
@@ -89,8 +92,11 @@ Ed25519 certificate.
     ("links", "revoke"): f"""\
 # culture-chat links revoke
 
-Removes a node from the trust list. A running node refuses its next
-connection and its next event. Exit 1 when the node is not listed.
+Removes a node from the trust list. A running node checks the file every
+second: within about a second it closes its link to that node with `bye`
+(`policy`), sends it nothing more, and refuses its next connection at the TLS
+handshake and any event of that origin (`unknown_origin`). Exit 1 when the
+node is not listed.
 
     culture-chat links revoke thor
 {_STATE}
@@ -107,8 +113,9 @@ Lists `peers.json`: the nodes this node dials and their addresses. Read-only.
 # culture-chat links dial
 
 Adds a node and its address, `<ip>:<port>` or `[<ipv6>]:<port>` (never a host
-name), to the peers this node dials, replacing an earlier address. The node
-reads the file at start.
+name), to the peers this node dials, replacing an earlier address. A running
+node reads the change within about a second and dials it (a new address
+replaces the old dialling and closes a link this node dialled there).
 
     culture-chat links dial thor 127.0.0.1:7100
 {_STATE}
@@ -116,7 +123,10 @@ reads the file at start.
     ("links", "forget"): f"""\
 # culture-chat links forget
 
-Removes a node from the peers this node dials. Exit 1 when it is not listed.
+Removes a node from the peers this node dials. A running node stops dialling
+it within about a second and closes a link this node dialled to it; a link
+the other node dialled stays up while the trust list holds it. Exit 1 when it
+is not listed.
 
     culture-chat links forget thor
 {_STATE}

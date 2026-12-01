@@ -2,9 +2,11 @@
 
 - ``trust.json`` in the state directory: ``[{"node": "thor", "cert": "<base64 DER>"}]``.
   It names every node this node accepts events from, not only its neighbours
-  (protocol "Proving identity across hops"). Adding an entry admits a node;
-  removing it revokes the node at its next connection and its next event. A
-  list that gives one name to two keys, or one key to two names, is refused.
+  (protocol "Proving identity across hops"). A running node reads it again
+  when it changes (checked every second, and at each connection, event and
+  send): adding an entry admits a node, removing it closes that node's link
+  at once. A list that gives one name to two keys, or one key to two names,
+  is refused.
 - ``peers.json``: ``[{"node": "thor", "address": "127.0.0.1:7100"}]``, the
   nodes this node dials. An address is ``<ip>:<port>`` or ``[<ipv6>]:<port>``;
   a host name is refused, so nothing resolves a name (protocol "Transport").
@@ -65,7 +67,7 @@ def _read_list(path: Path) -> list[Any]:
 def write_list(path: Path, value: list[dict[str, Any]]) -> None:
     """Replace the file atomically (mode 0600)."""
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")  # two writers never share one
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(json.dumps(value, indent=1) + "\n")

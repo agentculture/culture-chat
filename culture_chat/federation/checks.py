@@ -51,8 +51,13 @@ def _key(node: str, me: str, own: NodeKey, trust: TrustList) -> str | None:
     return own.public_b64 if node == me else trust.key_of(node)
 
 
-def check(event: Any, store: Store, trust: TrustList, me: str, own: NodeKey) -> str | None:
-    """``None`` to store the event, :data:`DUPLICATE` to drop it; raises :class:`Refused`."""
+def check(
+    event: Any, store: Store, trust: TrustList, me: str, own: NodeKey, *, via: str | None = None
+) -> str | None:
+    """``None`` to store the event, :data:`DUPLICATE` to drop it; raises :class:`Refused`.
+
+    ``via`` is the neighbour that relayed the event: it must be inside the room's scope too.
+    """
     if not isinstance(event, dict) or problems("envelope.json", event):
         wrong = problems("envelope.json", event)
         raise Refused("invalid", wrong[0] if wrong else "not an event")
@@ -79,15 +84,22 @@ def check(event: Any, store: Store, trust: TrustList, me: str, own: NodeKey) -> 
         wrong = problems("event.json", event)
         if wrong:
             raise Refused("invalid", wrong[0])
-    _room_rules(event, etype, origin, store, trust, me)
+    _room_rules(event, etype, (origin, via), store, trust, me)
     return None
 
 
 def _room_rules(
-    event: dict[str, Any], etype: str, origin: str, store: Store, trust: TrustList, me: str
+    event: dict[str, Any],
+    etype: str,
+    sources: tuple[str, str | None],
+    store: Store,
+    trust: TrustList,
+    me: str,
 ) -> None:
+    origin, via = sources
     if etype == "room.create":
         _create_scope_rules(event, origin, trust, me)
+        _relay_rule(event["data"].get("scope"), via, trust, me)
         return
     room_id = event.get("room")
     if room_id is None:
@@ -100,7 +112,14 @@ def _room_rules(
         raise Refused("out_of_scope", f"{me} is outside the room's scope")
     if not in_scope(scope, origin, trust, me):
         raise Refused("out_of_scope", f"the origin {origin} is outside the room's scope")
+    _relay_rule(scope, via, trust, me)
     _authority_rules(event, etype, origin, room)
+
+
+def _relay_rule(scope: Any, via: str | None, trust: TrustList, me: str) -> None:
+    """A neighbour outside a room's scope must not hold the room's events, so none it relays."""
+    if via is not None and not in_scope(scope, via, trust, me):
+        raise Refused("out_of_scope", f"the relaying neighbour {via} is outside the room's scope")
 
 
 def _create_scope_rules(event: dict[str, Any], origin: str, trust: TrustList, me: str) -> None:
@@ -125,7 +144,12 @@ def _authority_rules(event: dict[str, Any], etype: str, origin: str, room: dict[
 
 
 def wants(event: dict[str, Any], peer: str, store: Store, trust: TrustList, me: str) -> bool:
-    """Whether this node sends a stored event to the neighbour ``peer`` (containment)."""
+    """Whether this node sends a stored event to the neighbour ``peer`` (containment).
+
+    Never to a peer the trust list does not hold, whatever the room's scope says.
+    """
+    if trust.key_of(peer) is None:
+        return False
     etype = event.get("type")
     if etype == "room.create":
         room = store.room(event["id"])
@@ -135,12 +159,16 @@ def wants(event: dict[str, Any], peer: str, store: Store, trust: TrustList, me: 
         room = store.room(room_id)
         return room is not None and in_scope(room.get("scope"), peer, trust, me)
     if etype == "presence.update":
-        who = event.get("data", {}).get("participant")
-        if not isinstance(who, dict):
-            return False
-        for rid in store.rooms_of(who):
-            room = store.room(rid)
-            if room is not None and in_scope(room.get("scope"), peer, trust, me):
-                return True
-        return False
+        return _shares_a_room(event.get("data", {}).get("participant"), peer, store, trust, me)
     return True  # node.start, and a later type without a room
+
+
+def _shares_a_room(who: Any, peer: str, store: Store, trust: TrustList, me: str) -> bool:
+    """Whether a participant is in a room whose scope holds ``peer`` (for its presence)."""
+    if not isinstance(who, dict):
+        return False
+    for rid in store.rooms_of(who):
+        room = store.room(rid)
+        if room is not None and in_scope(room.get("scope"), peer, trust, me):
+            return True
+    return False

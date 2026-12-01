@@ -52,17 +52,15 @@ class Rogue:
         return event
 
 
-class RogueLink:
-    """One link from the rogue to a node, by hand."""
+class RogueFrames:
+    """Frames over one TLS socket between the rogue and a node, written and read by hand."""
 
-    def __init__(self, rogue: Rogue, port: int, trusted: list[dict[str, str]]):
-        cert = tlsctx.write_cert(rogue.key_path, rogue.cert_name, rogue.folder / "link.crt")
-        trust = TrustList.from_entries(trusted)
-        ctx = tlsctx.context(server=False, cert=cert, key=rogue.key_path, trust=trust)
-        raw = socket.create_connection(("127.0.0.1", port), timeout=10)
-        self.sock: ssl.SSLSocket = ctx.wrap_socket(raw, server_hostname=None)
+    def __init__(self, sock: ssl.SSLSocket):
+        self.sock = sock
         self.buf = b""
         self.position = 0
+
+    def greet(self, rogue: Rogue) -> None:
         self.send(
             {
                 "frame": "hello",
@@ -88,6 +86,17 @@ class RogueLink:
         line, self.buf = self.buf.split(b"\n", 1)
         return json.loads(line)
 
+    def until_bye(self, timeout: float = 10.0) -> dict[str, Any] | None:
+        """Read until the node's ``bye``; ``None`` if it closed without one."""
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                frame = self.read(max(0.01, deadline - time.monotonic()))
+            except ConnectionError:
+                return None
+            if frame.get("frame") == "bye":
+                return frame
+
     def offer(self, event: dict[str, Any], timeout: float = 10.0) -> dict[str, Any]:
         """Send one event; return the node's ``refuse`` or ``ack`` for it."""
         self.position += 1
@@ -103,3 +112,45 @@ class RogueLink:
             self.sock.close()
         except OSError:
             pass
+
+
+def _context(rogue: Rogue, trusted: list[dict[str, str]], server: bool) -> ssl.SSLContext:
+    cert = tlsctx.write_cert(rogue.key_path, rogue.cert_name, rogue.folder / "link.crt")
+    trust = TrustList.from_entries(trusted)
+    return tlsctx.context(server=server, cert=cert, key=rogue.key_path, trust=trust)
+
+
+class RogueLink(RogueFrames):
+    """One link from the rogue to a node, by hand."""
+
+    def __init__(self, rogue: Rogue, port: int, trusted: list[dict[str, str]]):
+        ctx = _context(rogue, trusted, server=False)
+        raw = socket.create_connection(("127.0.0.1", port), timeout=10)
+        super().__init__(ctx.wrap_socket(raw, server_hostname=None))
+        self.greet(rogue)
+
+
+class RogueServer:
+    """The rogue listening on loopback, so a node that names it in ``peers.json`` dials it."""
+
+    def __init__(self, rogue: Rogue, trusted: list[dict[str, str]]):
+        from tests.federation_support import free_port
+
+        self.rogue = rogue
+        self.ctx = _context(rogue, trusted, server=True)
+        self.listener = socket.socket()
+        self.listener.bind(("127.0.0.1", free_port()))
+        self.listener.listen(8)
+        self.port = self.listener.getsockname()[1]
+
+    def accept(self, timeout: float = 15.0) -> RogueFrames:
+        """The next connection from a node, after TLS and with the rogue's hello sent."""
+        self.listener.settimeout(timeout)
+        raw, _ = self.listener.accept()
+        raw.settimeout(timeout)
+        link = RogueFrames(self.ctx.wrap_socket(raw, server_side=True))
+        link.greet(self.rogue)
+        return link
+
+    def close(self) -> None:
+        self.listener.close()
