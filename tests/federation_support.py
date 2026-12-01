@@ -92,6 +92,10 @@ class MeshNode:
         return self.base / "run" / "node.sock"
 
     @property
+    def address(self) -> str:
+        return f"127.0.0.1:{self.port}"
+
+    @property
     def agent(self) -> str:
         return f"{self.name}-agent"
 

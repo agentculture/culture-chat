@@ -108,14 +108,24 @@ def test_a_hello_with_another_name_than_the_trust_list_gives_the_key_is_closed()
             assert {"frame": "bye", "reason": "policy"}.items() <= frames[-1].items()
 
 
-def test_the_tls_context_allows_tls_1_3_only_and_no_tickets() -> None:
+def _contexts(d) -> list[ssl.SSLContext]:
+    NodeKey.load_or_create(d / "node.key")
+    cert = tlsctx.write_cert(d / "node.key", "thor", d / "link.crt")
+    return [
+        tlsctx.context(server=server, cert=cert, key=d / "node.key", trust=TrustList([]))
+        for server in (True, False)
+    ]
+
+
+@pytest.mark.parametrize("side", [0, 1], ids=["server", "client"])
+def test_the_tls_context_allows_tls_1_3_only_and_no_tickets(side: int) -> None:
     with short_dir() as d:
-        NodeKey.load_or_create(d / "node.key")
-        cert = tlsctx.write_cert(d / "node.key", "thor", d / "link.crt")
-        ctx = tlsctx.context(server=True, cert=cert, key=d / "node.key", trust=TrustList([]))
+        ctx = _contexts(d)[side]
         assert ctx.minimum_version == ssl.TLSVersion.TLSv1_3
+        assert ctx.maximum_version == ssl.TLSVersion.TLSv1_3
         assert ctx.options & ssl.OP_NO_TICKET
         assert ctx.verify_mode == ssl.CERT_REQUIRED
+        assert not ctx.check_hostname
 
 
 def test_a_second_different_event_under_one_id_is_a_counted_conflict() -> None:
