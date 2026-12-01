@@ -24,6 +24,7 @@ from .reads import Cursor, StoreReads
 from .schema import DDL, PROJECTION_TABLES, SCHEMA_VERSION
 
 REQUEST_KEEP_MS = 24 * 3600 * 1000
+_MEMBER_TYPES = ("member.join", "member.leave")
 
 
 class AppendResult(NamedTuple):
@@ -221,6 +222,8 @@ class Store(StoreReads):
                 raise
             if status == "stored":
                 self._clock = new_clock
+                if event["type"] in _MEMBER_TYPES and isinstance(event.get("room"), str):
+                    self._reload_room_members(event["room"])
             return AppendResult(status, position, skewed)
 
     def _insert(
@@ -331,3 +334,5 @@ class Store(StoreReads):
             except BaseException:
                 self._conn.execute("ROLLBACK")
                 raise
+            finally:
+                self._members = None  # read again from the projection at the next use

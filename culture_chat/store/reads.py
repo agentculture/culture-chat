@@ -8,6 +8,7 @@ import threading
 from collections.abc import Iterator
 from typing import Any, NamedTuple, Protocol
 
+from .membership import Membership
 from .projection import pkey
 
 _PAGE = 500
@@ -43,6 +44,7 @@ class StoreReads:
 
     _lock: threading.RLock
     _conn: sqlite3.Connection
+    _members: Membership | None = None
 
     def _all(self, sql: str, args: tuple = ()) -> list[Record]:
         with self._lock:
@@ -161,19 +163,37 @@ class StoreReads:
         return [{"participant": json.loads(r["participant"]), "state": r["state"]} for r in rows]
 
     def rooms_of(self, participant: dict[str, Any]) -> set[str]:
-        """The ids of the rooms a participant is a member of now."""
-        rows = self._all(
-            "SELECT room FROM members WHERE participant = ? AND state = 'joined'",
-            (pkey(participant),),
-        )
-        return {r["room"] for r in rows}
+        """The ids of the rooms a participant is a member of now (read from memory)."""
+        with self._lock:
+            return set(self._membership().rooms_of(pkey(participant)))
 
     def is_member(self, room_id: str, participant: dict[str, Any]) -> bool:
-        row = self._one(
-            "SELECT 1 FROM members WHERE room = ? AND participant = ? AND state = 'joined'",
-            (room_id, pkey(participant)),
-        )
-        return row is not None
+        """Whether a participant is a member of a room now (read from memory)."""
+        with self._lock:
+            return self._membership().has(room_id, pkey(participant))
+
+    def _membership(self) -> Membership:
+        """Who is a member of which room: loaded from the projection once, then kept current.
+
+        The store reloads a room's entry after each stored ``member.join`` or
+        ``member.leave`` (and drops the whole map when it rebuilds the projections), so a
+        read here equals a read of the ``members`` table without a query per event.
+        """
+        if self._members is None:
+            rows = self._conn.execute(
+                "SELECT room, participant FROM members WHERE state = 'joined'"
+            ).fetchall()
+            self._members = Membership((r["room"], r["participant"]) for r in rows)
+        return self._members
+
+    def _reload_room_members(self, room_id: str) -> None:
+        """Read one room's members again after a join or leave was committed."""
+        if self._members is None:
+            return
+        rows = self._conn.execute(
+            "SELECT participant FROM members WHERE room = ? AND state = 'joined'", (room_id,)
+        ).fetchall()
+        self._members.set_room(room_id, {r["participant"] for r in rows})
 
     def thread(self, thread_id: str) -> dict[str, Any] | None:
         row = self._one("SELECT * FROM threads WHERE id = ?", (thread_id,))

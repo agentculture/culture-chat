@@ -1,12 +1,16 @@
 """Which stored events a client session is sent (protocol "The client protocol").
 
 A subscription names rooms, or none for "every room the participant has
-joined", read at the moment of each event so a later join takes effect at once.
+joined". Membership is read at the moment of each event, from the store's
+in-memory map, so a later join takes effect at once and a participant that
+leaves or is removed receives the ``member.leave`` that names it and no event of
+that room after it, even from a subscription that named the room.
 On top of the rooms, a participant always receives:
 
 - an event it sent, and a ``member.leave`` that names it;
 - a ``message.post`` that mentions it, whatever room it is in (mention delivery);
-- a ``presence.update`` about itself or about a participant it shares a room with.
+- a ``presence.update`` about itself or about a participant it shares a room with now
+  (among the rooms the subscription follows).
 
 ``node.start`` belongs to no room and is not sent to clients. A type this
 version does not know (a later 1.x) is stored but never delivered.
@@ -29,7 +33,9 @@ class Subscription:
         self.rooms = set(rooms) if rooms else None
 
     def _rooms(self) -> set[str]:
-        return self.rooms if self.rooms is not None else self.store.rooms_of(self.participant)
+        """The rooms this session follows now: the named ones it is still a member of."""
+        current = self.store.rooms_of(self.participant)
+        return current if self.rooms is None else current & self.rooms
 
     def wants(self, event: dict[str, Any]) -> bool:
         etype, data, me = event.get("type"), event.get("data") or {}, self.participant
@@ -45,6 +51,6 @@ class Subscription:
             who = data.get("participant")
             return who == me or bool(self._rooms() & self.store.rooms_of(who))
         room = event["id"] if etype == "room.create" else event.get("room")
-        if self.rooms is not None:
-            return room in self.rooms
+        if self.rooms is not None and room not in self.rooms:
+            return False
         return self.store.is_member(room, me)
