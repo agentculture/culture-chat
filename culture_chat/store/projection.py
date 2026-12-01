@@ -90,23 +90,44 @@ def _set_presence(conn: sqlite3.Connection, event: dict[str, Any], okey: str) ->
     )
 
 
+def _update_room(conn: sqlite3.Connection, event: dict[str, Any], room: str, okey: str) -> None:
+    data = event.get("data", {})
+    for name in ("title", "topic", "archived", "scope"):
+        if name in data:
+            _field(conn, room, name, data[name], okey)
+
+
+def _join(conn: sqlite3.Connection, event: dict[str, Any], room: str, okey: str) -> None:
+    _member(conn, room, event["sender"], "joined", okey)
+
+
+def _leave(conn: sqlite3.Connection, event: dict[str, Any], room: str, okey: str) -> None:
+    _member(conn, room, event.get("data", {})["participant"], "left", okey)
+
+
+def _post(conn: sqlite3.Connection, event: dict[str, Any], room: str, okey: str) -> None:
+    thread = event.get("data", {}).get("thread")
+    if thread:
+        _count_reply(conn, room, thread)
+
+
+#: Room events by type: each folds an event into the tables for its room.
+_ROOM_EVENTS = {
+    "room.update": _update_room,
+    "room.scope": _update_room,
+    "member.join": _join,
+    "member.leave": _leave,
+    "message.post": _post,
+    "thread.close": _close_thread,
+}
+
+
 def apply_event(conn: sqlite3.Connection, event: dict[str, Any]) -> None:
     """Fold one stored event into the projection tables (inside the caller's transaction)."""
-    etype, data, okey = event["type"], event.get("data", {}), order_key(event)
-    room = event.get("room")
+    etype, okey, room = event["type"], order_key(event), event.get("room")
     if etype == "room.create":
         _create_room(conn, event, okey)
-    elif etype in ("room.update", "room.scope") and room:
-        for name in ("title", "topic", "archived", "scope"):
-            if name in data:
-                _field(conn, room, name, data[name], okey)
-    elif etype == "member.join" and room:
-        _member(conn, room, event["sender"], "joined", okey)
-    elif etype == "member.leave" and room:
-        _member(conn, room, data["participant"], "left", okey)
-    elif etype == "message.post" and room and data.get("thread"):
-        _count_reply(conn, room, data["thread"])
-    elif etype == "thread.close" and room:
-        _close_thread(conn, event, room, okey)
     elif etype == "presence.update":
         _set_presence(conn, event, okey)
+    elif room and etype in _ROOM_EVENTS:
+        _ROOM_EVENTS[etype](conn, event, room, okey)
