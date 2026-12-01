@@ -5,8 +5,8 @@ These files are copies, byte for byte, of the JSON Schemas that the run bridge
 culture-agents as a package, so the bridge carries the schemas it uses.
 
 - Source: [agentculture/culture-agents](https://github.com/agentculture/culture-agents),
-  directory `contract/`, commit `734648e` (control API version 4.0, not
-  released when copied).
+  directory `contract/`, commit `4ba1948` (control API version 4.0, not
+  released when copied; a replayed submit carries no `run_token`).
 - Files: `common.json`, `control-action.json`, `event.json`, `run.json`,
   `error.json`, `version.json`, and `capabilities.json` (which
   `control-action.json` and `error.json` reference). No other file is copied.
@@ -15,7 +15,7 @@ culture-agents as a package, so the bridge carries the schemas it uses.
   `culture_chat/bridge/contract.py`, and run the tests.
 - `tests/test_bridge_contract.py` fails when a file here differs from the
   culture-agents checkout named by `CULTURE_CHAT_AGENTS_CONTRACT` (default: the
-  sibling worktree of the 4.0 snapshot), and says it was skipped when that
+  sibling worktree `d3-review-fix` of culture-agents), and says it was skipped when that
   checkout is not on the machine.
 - They are validated with culture-chat's own standard-library validator
   (`culture_chat/protocol/schema_subset.py`), never with `jsonschema`.

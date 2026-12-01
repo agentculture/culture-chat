@@ -17,7 +17,17 @@ from culture_chat.cli._output import emit_diagnostic, emit_result
 from culture_chat.cli._service_docs import COMMANDS, EXPLAIN  # noqa: F401  (re-exported)
 from culture_chat.paths import read_node_name, server_yaml_path, socket_path, state_dir
 from culture_chat.service import releases, units
-from culture_chat.service.plan import Plan, StepError, systemctl, write_unit
+from culture_chat.service.plan import (
+    Plan,
+    StepError,
+    systemctl,
+    unit_step,
+    wait_active,
+    write_unit,
+)
+
+#: Seconds ``start``, ``upgrade`` and ``rollback`` wait before ``systemctl is-active``.
+SETTLE = 3.0
 
 
 @dataclass
@@ -31,6 +41,10 @@ class Ctx:
     @property
     def names(self) -> tuple[str, str]:
         return units.server_unit_name(self.node), units.bridge_unit_name(self.node)
+
+    def installed(self) -> list[str]:
+        """The unit files present, server first."""
+        return [n for n in self.names if (self.unit_dir / n).exists()]
 
 
 def _context(args: argparse.Namespace) -> Ctx:
@@ -82,29 +96,55 @@ def _finish(args: argparse.Namespace, ctx: Ctx, plan: Plan, extra: dict | None =
     return 0
 
 
-def _unit_texts(ctx: Ctx) -> dict[str, str]:
+def _unit_texts(ctx: Ctx, args: argparse.Namespace) -> dict[str, str]:
     server, bridge = ctx.names
     try:
-        return {
-            server: units.render_server(ctx.node, ctx.root, ctx.state, ctx.socket),
-            bridge: units.render_bridge(ctx.node, ctx.root, ctx.state, ctx.socket),
+        texts = {
+            server: units.render_server(ctx.node, ctx.root, ctx.state, ctx.socket, args.listen)
         }
+        if not args.without_bridge:
+            texts[bridge] = units.render_bridge(
+                ctx.node, ctx.root, ctx.state, ctx.socket, args.bridge_agent
+            )
     except units.UnitError as err:
         raise CliError(
-            EXIT_USER_ERROR, str(err), "use paths without spaces, % $ or quotes"
+            EXIT_USER_ERROR, str(err), "use paths without spaces, % $ \\ or quotes"
         ) from None
+    return texts
+
+
+def _check_bridge_env(ctx: Ctx) -> None:
+    """Warn (never fail) when the bridge's secret file is missing or not owner-only."""
+    path = ctx.state / "bridge.env"
+    try:
+        mode = path.stat().st_mode & 0o777
+    except FileNotFoundError:
+        emit_diagnostic(
+            f"culture-chat: warning: {path} is missing; the bridge unit will not start until it "
+            "holds CULTURE_CHAT_CREDENTIAL=<the bridge account's secret> (mode 0600)"
+        )
+        return
+    if mode != 0o600:
+        emit_diagnostic(f"culture-chat: warning: {path} has mode {mode:04o}; make it 0600")
 
 
 def _stop(plan: Plan, ctx: Ctx) -> None:
     server, bridge = ctx.names
+    present = ctx.installed()
     for name in (bridge, server):  # the bridge first: it depends on the server
-        plan.add(f"systemctl --user stop {name}", lambda n=name: systemctl("stop", n))
+        if name in present:
+            plan.add(f"systemctl --user stop {name}", lambda n=name: systemctl("stop", n))
 
 
-def _start(plan: Plan, ctx: Ctx) -> None:
-    server, bridge = ctx.names
-    for name in (server, bridge):
+def _start(plan: Plan, ctx: Ctx, settle: float) -> None:
+    present = ctx.installed()
+    for name in present:
         plan.add(f"systemctl --user start {name}", lambda n=name: systemctl("start", n))
+    if present:
+        plan.add(
+            f"wait {settle:g}s, then systemctl --user is-active {' '.join(present)}",
+            lambda: wait_active(present, settle),
+        )
 
 
 def _build(plan: Plan, ctx: Ctx, args: argparse.Namespace) -> str:
@@ -125,6 +165,13 @@ def _build(plan: Plan, ctx: Ctx, args: argparse.Namespace) -> str:
 
 
 def cmd_install(args: argparse.Namespace) -> int:
+    if not args.without_bridge and not args.bridge_agent:
+        raise CliError(
+            EXIT_USER_ERROR,
+            "the bridge unit needs the bridge's agent id",
+            "pass --bridge-agent <node>-<name> (an account marked with 'accounts bridge "
+            "<id> --on'), or --without-bridge",
+        )
     ctx = _context(args)
     plan = Plan()
     label = _build(plan, ctx, args) if args.wheel else None
@@ -135,13 +182,15 @@ def cmd_install(args: argparse.Namespace) -> int:
         )
     elif releases.read_link(ctx.root, "current") is None:
         emit_diagnostic("culture-chat: no build yet; pass --wheel, or use 'service upgrade' later")
-    for name, text in _unit_texts(ctx).items():
-        plan.add(
-            f"write {ctx.unit_dir / name}", lambda n=name, t=text: write_unit(ctx.unit_dir / n, t)
-        )
+    texts = _unit_texts(ctx, args)
+    for name, text in texts.items():
+        path = ctx.unit_dir / name
+        plan.add(unit_step(path, text), lambda p=path, t=text: write_unit(p, t))
     plan.add("systemctl --user daemon-reload", lambda: systemctl("daemon-reload"))
-    for name in ctx.names:
+    for name in texts:
         plan.add(f"systemctl --user enable {name}", lambda n=name: systemctl("enable", n))
+    if not args.without_bridge:
+        _check_bridge_env(ctx)
     code = _finish(args, ctx, plan, {"release": label})
     emit_diagnostic('culture-chat: to start at boot, run once: loginctl enable-linger "$USER"')
     return code
@@ -150,7 +199,7 @@ def cmd_install(args: argparse.Namespace) -> int:
 def cmd_uninstall(args: argparse.Namespace) -> int:
     ctx = _context(args)
     plan = Plan()
-    present = [n for n in ctx.names if (ctx.unit_dir / n).exists()]
+    present = ctx.installed()
     if present:
         _stop(plan, ctx)
         for name in present:
@@ -166,7 +215,8 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
 def cmd_start(args: argparse.Namespace) -> int:
     ctx = _context(args)
     plan = Plan()
-    _start(plan, ctx)
+    _start(plan, ctx, args.settle)
+    _say_if_empty(plan)
     return _finish(args, ctx, plan)
 
 
@@ -174,10 +224,18 @@ def cmd_stop(args: argparse.Namespace) -> int:
     ctx = _context(args)
     plan = Plan()
     _stop(plan, ctx)
+    _say_if_empty(plan)
     return _finish(args, ctx, plan)
 
 
-def _switch(plan: Plan, ctx: Ctx, label: str, old: str | None, keep_previous: bool) -> None:
+def _say_if_empty(plan: Plan) -> None:
+    if not plan.steps:
+        emit_diagnostic("culture-chat: no units installed; nothing to do")
+
+
+def _switch(
+    plan: Plan, ctx: Ctx, label: str, old: str | None, keep_previous: bool, settle: float
+) -> None:
     """Stop, flip ``current`` (and ``previous``), start; put ``current`` back if a start fails."""
     flipped: list[bool] = []
 
@@ -192,13 +250,13 @@ def _switch(plan: Plan, ctx: Ctx, label: str, old: str | None, keep_previous: bo
             return
         if old:
             releases.point(ctx.root, "current", old)
-        for name in ctx.names:
+        for name in ctx.installed():
             systemctl("start", name, check=False)
         emit_diagnostic(f"culture-chat: the start failed; current is back on {old}")
 
     _stop(plan, ctx)
     plan.add(f"point {ctx.root}/current at release {label} (was {old})", flip)
-    _start(plan, ctx)
+    _start(plan, ctx, settle)
     plan.on_failure = undo
 
 
@@ -217,7 +275,7 @@ def cmd_upgrade(args: argparse.Namespace) -> int:
         raise CliError(
             EXIT_USER_ERROR, f"release {label} is already current", "pass a newer wheel or --label"
         )
-    _switch(plan, ctx, label, old, keep_previous=True)
+    _switch(plan, ctx, label, old, keep_previous=True, settle=args.settle)
     return _finish(args, ctx, plan, {"from": old, "to": label})
 
 
@@ -236,7 +294,7 @@ def cmd_rollback(args: argparse.Namespace) -> int:
             EXIT_USER_ERROR, f"no release {target!r}", "see: culture-chat service status"
         )
     plan = Plan()
-    _switch(plan, ctx, target, old, keep_previous=True)
+    _switch(plan, ctx, target, old, keep_previous=True, settle=args.settle)
     return _finish(args, ctx, plan, {"from": old, "to": target})
 
 
@@ -279,6 +337,16 @@ def _common(p: argparse.ArgumentParser, *, applies: bool = True) -> argparse.Arg
     return p
 
 
+def _settle(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
+    p.add_argument(
+        "--settle",
+        type=float,
+        default=SETTLE,
+        help=f"Seconds to wait after start before 'is-active' (default {SETTLE:g}).",
+    )
+    return p
+
+
 def _wheel(p: argparse.ArgumentParser, *, required: bool) -> None:
     p.add_argument("--wheel", required=required, help="The culture-chat wheel to install.")
     p.add_argument("--label", help="Release name (default: the wheel's version).")
@@ -292,20 +360,25 @@ def register(sub: argparse._SubParsersAction) -> None:
         "Install the node and bridge as user units (see 'service overview').",
         COMMANDS,
     )
-    _wheel(
-        _common(
-            verb(verbs, "install", "Install both units, and a build with --wheel.", cmd_install)
-        ),
-        required=False,
+    install = _common(
+        verb(verbs, "install", "Install both units, and a build with --wheel.", cmd_install)
     )
+    _wheel(install, required=False)
+    install.add_argument("--bridge-agent", help="The bridge's agent id (required with the bridge).")
+    install.add_argument(
+        "--without-bridge", action="store_true", help="Install the server unit only."
+    )
+    install.add_argument("--listen", help="Link listen address <ip>:<port> for the server unit.")
     _common(verb(verbs, "uninstall", "Remove both units; state and releases stay.", cmd_uninstall))
-    _common(verb(verbs, "start", "Start the server, then the bridge.", cmd_start))
+    _settle(_common(verb(verbs, "start", "Start the server, then the bridge.", cmd_start)))
     _common(verb(verbs, "stop", "Stop the bridge, then the server.", cmd_stop))
     _wheel(
-        _common(verb(verbs, "upgrade", "Install a newer build and switch to it.", cmd_upgrade)),
+        _settle(
+            _common(verb(verbs, "upgrade", "Install a newer build and switch to it.", cmd_upgrade))
+        ),
         required=True,
     )
-    p = _common(verb(verbs, "rollback", "Return to the previous build.", cmd_rollback))
+    p = _settle(_common(verb(verbs, "rollback", "Return to the previous build.", cmd_rollback)))
     p.add_argument("--to", help="Release to return to (default: the previous one).")
     _common(
         verb(verbs, "status", "Show builds and unit states (read-only).", cmd_status), applies=False

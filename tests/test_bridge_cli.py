@@ -79,6 +79,24 @@ def _until(probe, timeout: float = 10.0):
     raise AssertionError("timed out")
 
 
+def _stderr_until(proc: subprocess.Popen, text: str, timeout: float = 20.0) -> str:
+    """The process's stderr up to and including the first line holding ``text``."""
+    import selectors
+
+    sel = selectors.DefaultSelector()
+    sel.register(proc.stderr, selectors.EVENT_READ)
+    deadline, buf = time.monotonic() + timeout, b""
+    while text.encode() not in buf:
+        left = deadline - time.monotonic()
+        if left <= 0 or not sel.select(left):
+            raise AssertionError(f"no {text!r} on stderr: {buf.decode()!r}")
+        chunk = os.read(proc.stderr.fileno(), 4096)
+        if not chunk:
+            raise AssertionError(f"stderr closed: {buf.decode()!r}")
+        buf += chunk
+    return buf.decode()
+
+
 def test_submit_run_stop_and_start_again_through_the_cli():
     with rig() as r:
         env = _env(r)
@@ -176,3 +194,54 @@ def test_the_bridge_exits_2_without_a_core_and_submit_refuses_another_host():
         assert not any(req[0] == "POST" for req in r.core.requests)
         tokens = r.base / "tokens"
         assert not tokens.exists() or os.listdir(tokens) == []
+
+
+class _Stepper:
+    """A bridge whose step raises what the node (or the core) pushed."""
+
+    def __init__(self, err: Exception):
+        self.err = err
+
+    def step(self, wait: float) -> None:
+        raise self.err
+
+
+def test_a_too_large_close_from_the_node_asks_for_a_new_session():
+    from culture_chat.cli._commands.bridge import serve_session
+    from culture_chat.client import ChatError
+
+    assert serve_session(_Stepper(ChatError("too_large", "4 MiB")), 0.1, {"now": False}) is True
+
+
+def test_a_suspended_bridge_ends_with_an_environment_error():
+    import pytest
+
+    from culture_chat.cli._commands.bridge import serve_session
+    from culture_chat.cli._errors import CliError
+    from culture_chat.client import ChatError
+
+    bridge, stop = _Stepper(ChatError("suspended", "by the operator")), {"now": False}
+    with pytest.raises(CliError) as err:
+        serve_session(bridge, 0.1, stop)
+    assert err.value.code == 2
+
+
+def test_an_incompatible_core_after_a_restart_ends_bridge_run_with_exit_2():
+    from tests.bridge_fake_core import FakeCore
+
+    with rig() as r:
+        env = _env(r)
+        r.submit()
+        proc = _start(env, r)
+        r.core.stop()  # the core goes away ...
+        seen = _stderr_until(proc, "retrying with backoff")  # the bridge saw it go
+        newer = FakeCore(r.core.path, api="4.1").start()  # ... and a newer one answers
+        try:
+            code = proc.wait(timeout=30)
+            err = seen + proc.stderr.read().decode()
+        finally:
+            newer.stop()
+            proc.stdout.close()
+            proc.stderr.close()
+        assert code == 2
+        assert err.count("4.1") == 1

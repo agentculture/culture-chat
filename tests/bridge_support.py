@@ -44,7 +44,6 @@ class Rig:
             CoreClient(self.core.path, timeout=5),
             self.store,
             owner=kw.pop("owner", ALICE),
-            bridge_id=BRIDGE,
             agent_id=kw.pop("agent_id", AGENT),
             harness="stub",
             repo="/srv/repo",
@@ -52,7 +51,7 @@ class Rig:
             room=self.room if room == "default" else room,
             **kw,
         )
-        return run["id"]
+        return run["run"]["id"]
 
     def history(self, room: str | None = None) -> list[dict[str, Any]]:
         return self.alice.history(room or self.room)

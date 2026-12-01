@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-LABEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
+LABEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}", re.ASCII)
 _FRAGILE = {".venv", "venv", ".worktrees"}
 
 
@@ -46,7 +46,7 @@ def label_from_wheel(wheel: Path) -> str:
 
 
 def venv_dir(root: Path, label: str) -> Path:
-    if not LABEL_RE.match(label):
+    if not LABEL_RE.fullmatch(label):
         raise ReleaseError(f"not a release label: {label!r}")
     return root / "releases" / label / "venv"
 

@@ -12,10 +12,18 @@ part of the core. Code: `culture_chat/bridge/`; verbs:
 **The bridge is trusted with every run on its host.** The core cannot tell a chat
 participant from the bridge: both connect to its socket as the same operating
 system user. So for a reply that arrives through chat, the bridge is where the
-owner check happens. The chat identity that may answer a run is recorded in the
-run's caller reference at submit, and the bridge passes a reply only from that
-identity. The core's own check is the run token: without it, `answer`, `steer`
-and `cancel` are refused, whoever asks.
+owner check happens. The agent that may answer a run is recorded in the run's
+caller reference at submit, and the bridge passes a reply only from that agent.
+The core's own check is the run token: without it, `answer`, `steer` and
+`cancel` are refused, whoever asks.
+
+**Only an agent owns a run.** Chat protocol version 1 lets any trusted linked
+node speak for a person (a node vouches for its own participants), so another
+node could answer as a person. Until person sign-in arrives in part two
+(planned), `bridge submit --for <email>` is refused (exit 1) and only an agent
+id is accepted as the owner. The reply path refuses any reply whose sender is
+not an agent (`not_agent`), and a stored record whose owner is not an agent id
+(written by an older bridge) is never answered (`person_owner`).
 
 **Questions work end to end with the stub harness only.** The Claude Code and
 OpenCode drivers of culture-agents report `answer` as unsupported, so a run on
@@ -64,18 +72,37 @@ nodes. There is no registry of bridge identities across nodes. See
 
 ## What it does
 
-1. `culture-chat bridge submit --for <identity> --room <room> [--thread <root>] ...`
+1. `culture-chat bridge submit --for <agent id> --room <room> [--thread <root>] ...`
    submits a run to the core with the caller reference
    `{"scheme": "culture-chat", "values": {"room", "thread", "participant"}}`. It
    stores the run's token and a record of the run; it never prints the token.
    Without `--room` the run has no conversation and posts nowhere. A run
    submitted to the core some other way (the `agents` CLI, another process) has
    no record and is never served, whatever its caller reference says.
+   - A submit whose answer is lost is sent again with the same idempotency key,
+     and the core answers it as a **replay**, which carries no run token. The
+     bridge keeps a token it already stored. When it stored none, it says so
+     plainly (stderr, and `token_held: false` with a `warning` in `--json`): the
+     run exists, its question and result are still posted, but the bridge cannot
+     pass replies to it. Stop such a run on the core's host with
+     `agents runs cancel <run id> --without-token`.
+   - When the core accepted the run but the bridge could not save its token or
+     record (a full disk, a directory it cannot write), the verb exits 2, names
+     the run and says how to stop it: `agents runs cancel <run id>` when the token
+     was saved, else `agents runs cancel <run id> --without-token` on the core's
+     host.
 2. `culture-chat bridge run` reads each served run's new events (`GET
    /v1/runs/{id}/events`) and posts, once per run event:
    - a `run.question`: the question, its choices, and who may answer;
    - the terminal `run.state`: the state, its reason, and the last 2,000
      characters of the run's text output.
+
+   **Run output is not redacted.** The result post carries whatever the run
+   printed, a secret included, to every node in the room's scope. The bridge only
+   makes it inert: control characters (C0 but newline and tab, DEL, C1), the
+   Unicode line breaks, bidi controls and lone surrogates in a question, its
+   choices, a reason or the output are posted as visible escapes (`\x1b`,
+   `\u202e`).
    The first post opens the run's thread when the conversation names none.
    Every post is a `message.post` with `run` (`run_id`, `kind`: `question` or
    `result`) and no `mentions`; the protocol's schema refuses both together, and
@@ -83,12 +110,20 @@ nodes. There is no registry of bridge identities across nodes. See
    a mention and starts no turn. Every post carries the run's trace context.
 3. A reply in a run's thread is handled in this order: which run and question it
    answers (the question it replies to, else the one run in the thread that
-   waits); the sender must be the recorded identity; the off switch must be on;
-   the bridge must hold the token; the text must fit the question (`approve` or
+   waits; a reply that names a question no longer waiting is told so and is
+   never passed to another question); the run's owner must be an agent id; the
+   sender must be an agent and the recorded one; the off switch must be on; the
+   bridge must hold the token; the text must fit the question (`approve` or
    `deny` for an approval, a choice id or label, or free text where the question
    takes it). Only then is it sent to `POST /v1/runs/{id}/answer` with the token.
    The core refuses a second answer to a question with `conflict`, so a reply is
    passed at most once.
+
+   A question stays waiting in the bridge until it is answered, the run ends, or
+   the core refuses an answer to it with `conflict`. The bridge does not read
+   run output for a withdrawn question: the control API has no structured event
+   for one (the core's worker logs a diagnostic `run.output` line), and run
+   output is untrusted harness text that never changes bridge state.
 
 It never starts, steers, cancels or supervises a run, never sends presence, and
 posts nowhere but the conversation named at submit.
@@ -96,11 +131,14 @@ posts nowhere but the conversation named at submit.
 ## Not passed on: counts, audit, the off switch
 
 Each reply not passed on is counted by reason in `<state>/counts.json` and
-written as one line to `<state>/audit.jsonl` (and to stderr): `not_owner`,
-`replies_off`, `no_token`, `not_an_answer`, `ambiguous`, `no_question`. The
-thread is told why, as a reply to the message, except for `no_question` (talk in
-a thread with no question waiting). `culture-chat bridge status` shows the
-counts.
+written as one line to `<state>/audit.jsonl` (and to stderr): `person_owner`,
+`not_agent`, `not_owner`, `replies_off`, `no_token`, `not_an_answer`,
+`answered`, `ambiguous`, `no_question`. The thread is told why, as a reply to
+the message, except for `no_question` (talk in a thread with no question
+waiting). A sender who is not the owner (`person_owner`, `not_agent`,
+`not_owner`) is told once per question, however often they post; each post is
+still counted. `culture-chat bridge status` shows the counts and is read-only: it
+creates no directory and changes no mode.
 
 `culture-chat bridge replies off` is the one setting that stops the bridge from
 passing any reply. A running bridge reads it at every reply. `agents runs answer`
@@ -110,13 +148,42 @@ keeps working, because the run does not depend on the bridge.
 
 | What | Where (default) | Mode |
 | --- | --- | --- |
-| Run records, switch, counts, audit, chat cursor | `<culture-chat state>/bridge/` (`--state-dir`) | directory 0700, files 0600 |
+| Run records, switch, counts, audit, chat cursor, `run.lock` | `<culture-chat state>/bridge/` (`--state-dir`) | directory 0700, files 0600 |
 | Run tokens, one file per run | `${XDG_STATE_HOME:-$HOME/.local/state}/culture-agents/tokens/` (`--token-dir`, `$CULTURE_CHAT_BRIDGE_TOKEN_DIR`) | directory 0700, files 0600 |
 
 The token directory is the culture-agents CLI's own, so that `agents runs answer`
 (and `steer`, `cancel`) works for the same user on the same machine while the
 bridge is stopped. A token is removed when its run ends. Nothing is kept under
-`/tmp`.
+`/tmp`. A directory the bridge writes into is created with mode 0700 when it is
+missing; the mode of one that exists is never changed. Every file is written
+0600 from its creation (the audit file too) to a temporary name and renamed into
+place; a failed write removes the temporary file. One `bridge run` serves a
+state directory: a second one is refused (exit 2) while the first holds
+`run.lock`.
+
+## When the core or the node misbehaves
+
+- **An events answer over the size cap** (8 MiB) is `too_large`, never
+  "unavailable": the bridge logs it and reads the page again at half the size,
+  down to one event. When one event alone is over the cap, the control API has no
+  way to move the cursor past it without reading it, so the run is **stalled**:
+  `bridge status` shows `stalled` with the reason, one audit line and one stderr
+  line say so, and the run's later events (its question, its result) are not
+  posted.
+- **Malformed framing** (a `Content-Length` or chunk size that is not a number, a
+  negative length, a chunk without its CRLF) is a core error, never a crash or a
+  truncated body.
+- **The version is read again** after the core was lost (no answer) and when an
+  answer fails schema validation. A core of an incompatible version then stops
+  `bridge run` (exit 2, logged once) rather than failing every poll.
+- **A repeated, identical error** reading a run is logged once and backed off:
+  the run is read again after 0.5 seconds, then twice as long after each repeat,
+  up to 30 seconds. A different error is logged again.
+- **The node pushes an error:** `too_large` (it closed the bridge's session
+  because its output passed the node's buffer) makes the bridge sign in again and
+  resume from its saved chat position (three times in a row without progress
+  and it exits 2); `suspended` (or any other pushed code) ends `bridge run` with
+  exit 2.
 
 A post is made with a chat request key derived from the run id and the run
 event's cursor, and the record is saved after each event. A restart re-reads
@@ -158,7 +225,7 @@ The bridge does not use the cancel without the run token (`without_token`);
 it never cancels a run.
 
 **Version check.** At start, and before a submit (once per client of the core, before its first
-request), the bridge reads `GET /v1/version`. It refuses, naming both versions and writing nothing, a core
+request, and again after the core was lost or sent an answer that does not validate), the bridge reads `GET /v1/version`. It refuses, naming both versions and writing nothing, a core
 of another major version, a core older than 4.0, and a core of a newer minor
 version than the vendored schemas (4.1 or later). The last is the safer choice:
 the contract calls adding a field a minor change, but the vendored Run schema is

@@ -138,3 +138,12 @@ def test_no_module_of_the_bridge_computes_a_trace_id_from_a_run_id():
                 assert node.name not in ("trace_id_of", "context_for"), f"{path.name}: {node.name}"
     assert not hasattr(trace, "trace_id_of")
     assert not hasattr(trace, "context_for")
+
+
+def test_a_traceparent_with_a_trailing_newline_is_not_used():
+    from culture_chat.bridge import trace as trace_mod
+
+    good = "00-" + "a" * 32 + "-" + "b" * 16 + "-01"
+    assert trace_mod.parse(good) is not None
+    assert trace_mod.parse(good + "\n") is None
+    assert trace_mod.child(good + "\n", "k") is None

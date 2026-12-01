@@ -157,3 +157,28 @@ def test_the_bridge_doc_says_what_it_is_trusted_with_and_what_works_end_to_end()
     assert "The bridge is trusted with every run on its host." in doc
     assert "Questions work end to end with the stub harness only." in doc
     assert "It serves runs on its own host only." in doc
+
+
+def test_control_and_bidi_characters_in_run_text_are_posted_as_visible_escapes():
+    from culture_chat.bridge import posts
+
+    raw = "ok\tline\n\x1b[31mred\r\x7f\x85‮evil⁦x‏"
+    shown = posts.visible(raw)
+    assert shown == "ok\tline\n\\x1b[31mred\\r\\x7f\\x85\\u202eevil\\u2066x\\u200f"
+    question = {"id": "q", "kind": "question", "text": "pick\x1b]0;x\x07", "choices": []}
+    question["choices"] = [{"id": "a\x00", "label": "A‮"}]
+    text = posts.question_text("r", question, "thor-alice")
+    assert "\x1b" not in text
+    assert "\\x1b]0;x\\x07" in text
+    assert "\\u202e" in text
+    assert "\\x00" in text
+    with rig() as r:
+        bridge = r.bridge()
+        run_id = r.submit()
+        r.core.say(run_id, "done \x1b[2J‮reversed\n")
+        r.core.state(run_id, "succeeded")
+        steps(bridge)
+        (result,) = r.run_posts(run_id, "result")
+        assert "\x1b" not in result["data"]["text"]
+        assert "‮" not in result["data"]["text"]
+        assert "done \\x1b[2J\\u202ereversed\n" in result["data"]["text"]

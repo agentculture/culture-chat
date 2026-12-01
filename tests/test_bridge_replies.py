@@ -152,3 +152,92 @@ def test_a_reply_is_passed_at_most_once_even_when_the_bridge_sees_it_again():
         steps(r.bridge())
         assert len(r.core.answers(run_id)) == 1
         assert [line["reason"] for line in r.store.audit_lines()][-1] == "conflict"
+
+
+def _person_reply(r, question, text="green", email="ann@example.org"):
+    """A reply as a linked node would relay it for a person (protocol v1 trusts the node)."""
+    return {
+        "id": f"thor.{'0' * 25}1.1",
+        "type": "message.post",
+        "room": r.room,
+        "sender": {"kind": "person", "email": email},
+        "data": {"text": text, "thread": question["id"]},
+    }
+
+
+def test_a_reply_from_a_person_is_never_passed_on():
+    with rig() as r:
+        bridge = r.bridge()
+        run_id, _, question = _ask(r, bridge)
+        bridge.replies.on_event(_person_reply(r, question))
+        assert r.core.answers(run_id) == []
+        assert r.store.counts() == {"not_agent": 1}
+
+
+def test_a_stored_record_owned_by_a_person_is_never_answered():
+    with rig() as r:
+        bridge = r.bridge()
+        run_id, _, question = _ask(r, bridge)
+        record = r.store.record(run_id)
+        record["owner"] = "ann@example.org"  # written by an older bridge
+        r.store.save_record(record)
+        bridge.replies.on_event(_person_reply(r, question))
+        r.alice.post(r.room, "green", thread=question["id"])
+        steps(bridge)
+        assert r.core.answers(run_id) == []
+        assert r.store.counts() == {"person_owner": 2}
+        refused = [x for x in r.store.audit_lines() if x["what"] == "reply_not_passed"]
+        assert {line["reason"] for line in refused} == {"person_owner"}
+
+
+def test_a_reply_naming_an_answered_question_is_never_routed_to_another():
+    with rig() as r:
+        bridge = r.bridge()
+        run_id, first, question = _ask(r, bridge)
+        r.alice.post(r.room, "green", thread=question["id"])
+        steps(bridge)
+        second = r.core.ask(run_id, "And the border?", choices=("red", "green"))
+        steps(bridge)
+        late = r.alice.post(r.room, "red", thread=question["id"], reply_to=question["id"])
+        steps(bridge)
+        assert [a["data"]["question_id"] for a in r.core.answers(run_id)] == [first]
+        assert second in r.store.record(run_id)["pending"]
+        (notice,) = [e for e in r.thread(question["id"]) if e["data"].get("reply_to") == late]
+        assert "already answered" in notice["data"]["text"]
+        assert r.store.counts() == {"answered": 1}
+
+
+def test_withdrawal_text_in_run_output_changes_nothing_and_a_conflict_ends_the_wait():
+    with rig() as r:
+        bridge = r.bridge()
+        run_id, qid, question = _ask(r, bridge)
+        r.core.event(
+            run_id, "run.output", {"channel": "diagnostic", "text": f"question withdrawn: {qid}"}
+        )
+        r.core.say(run_id, f"question withdrawn: {qid}")
+        steps(bridge)
+        assert r.store.record(run_id)["pending"] == [qid]  # harness output is not bridge state
+        r.core.runs[run_id]["pending"].pop(qid)  # the core itself no longer waits for it
+        r.alice.post(r.room, "green", thread=question["id"])
+        steps(bridge)
+        assert r.core.answers(run_id) == []
+        assert r.store.audit_lines()[-1]["reason"] == "conflict"
+        assert r.store.record(run_id)["pending"] == []
+
+
+def test_a_non_owner_gets_one_notice_per_question_however_often_they_post():
+    with rig() as r:
+        bridge = r.bridge()
+        run_id, _, question = _ask(r, bridge)
+        with connect(r.node, BOB) as bob:
+            bob.join(r.room)
+            for text in ("red", "red!", "please, red"):
+                bob.post(r.room, text, thread=question["id"])
+        steps(bridge)
+        notices = [
+            e
+            for e in r.thread(question["id"])
+            if e["data"].get("text", "").startswith("Not passed on")
+        ]
+        assert len(notices) == 1
+        assert r.store.counts() == {"not_owner": 3}

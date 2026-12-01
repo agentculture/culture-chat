@@ -5,7 +5,9 @@ schemas the bridge vendors (``culture_chat/bridge/agents_contract``); a request
 that does not validate is answered ``invalid`` and recorded in
 :attr:`FakeCore.problems`, so a test can assert the bridge never sent one. It keeps
 only the token's SHA-256, checks it on ``answer``, and records every accepted
-answer as a ``run.answer`` event, as the real core does.
+answer as a ``run.answer`` event, as the real core does. A repeated submit
+``idempotency_key`` is a replay: ``{"run", "replayed": true}`` and no token, as
+the real core answers since culture-agents ``4ba1948``.
 """
 
 from __future__ import annotations
@@ -58,6 +60,12 @@ class FakeCore:
         self.runs: dict[str, dict[str, Any]] = {}
         self.requests: list[tuple[str, str, Any]] = []
         self.problems: list[str] = []
+        #: Submit idempotency key -> run id (a repeat is a replay).
+        self.keys: dict[str, str] = {}
+        #: How many submits to take and then answer with nothing (a lost answer).
+        self.drop_submit_answers = 0
+        #: Answer shapes to send broken (a required field dropped, not validated).
+        self.corrupt: set[str] = set()
         self.lock = threading.Lock()
         self._server: socketserver.UnixStreamServer | None = None
 
@@ -88,6 +96,7 @@ class FakeCore:
             self._server.shutdown()
             self._server.server_close()
             self._server = None
+            self.path.unlink(missing_ok=True)  # a core started again binds the same path
 
     # -- driving runs (what a harness would do) ---------------------------------
 
@@ -155,9 +164,16 @@ class FakeCore:
         body = json.loads(raw) if raw else None
         self.requests.append((method, url.path, body))
         status, shape, answer = self._route(method, url, body, handler.headers)
+        if shape == "submit_response" and self.drop_submit_answers > 0:
+            self.drop_submit_answers -= 1
+            handler.close_connection = True  # taken, but the caller never hears so
+            return
         if not 200 <= status < 300:
             shape = "error"
-        self._valid(shape, answer)
+        if shape in self.corrupt:
+            answer = {k: v for k, v in answer.items() if k not in ("state", "more")}
+        else:
+            self._valid(shape, answer)
         data = json.dumps(answer).encode()
         handler.send_response(status)
         handler.send_header("Content-Type", "application/json")
@@ -204,6 +220,10 @@ class FakeCore:
             return 400, "error", _error("invalid", wrong[0])
         if body["agent_id"].split("-", 1)[0] != self.node:
             return 422, "error", _error("unsupported", "another node", capability="placement")
+        key = body.get("idempotency_key")
+        if key in self.keys:
+            first = self.runs[self.keys[key]]
+            return 201, "submit_response", {"run": self._served(first), "replayed": True}
         ident = ulid()
         run = {
             "id": f"{body['agent_id']}.run.{ident}",
@@ -230,6 +250,8 @@ class FakeCore:
         if "caller_ref" in body:
             run["caller_ref"] = body["caller_ref"]
         token = secrets.token_urlsafe(32)
+        if key is not None:
+            self.keys[key] = run["id"]
         self.runs[run["id"]] = {
             "run": run,
             "events": [],

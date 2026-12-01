@@ -11,7 +11,13 @@ Layout (every directory mode 0700, every file mode 0600, written atomically):
 - ``<state>/settings.json``: ``pass_replies``, the off switch (default on);
 - ``<state>/counts.json`` and ``<state>/audit.jsonl``: each reply not passed on,
   counted by reason and written as one audit line;
-- ``<state>/chat.json``: the last chat log position the bridge handled.
+- ``<state>/chat.json``: the last chat log position the bridge handled;
+- ``<state>/run.lock``: held (``flock``) by the one ``bridge run`` serving this state.
+
+Reads create nothing and change no mode (``bridge status`` is read-only). A write
+creates a missing directory with mode 0700 and never changes the mode of one that
+exists. A write goes to a temporary file that is renamed into place, and removed
+when the write fails.
 
 Both default directories are under the user's state directory
 (``$XDG_STATE_HOME``, else ``~/.local/state``), never under ``/tmp``.
@@ -19,6 +25,8 @@ Both default directories are under the user's state directory
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
 import re
@@ -29,8 +37,10 @@ from typing import Any
 
 from culture_chat.paths import state_dir as chat_state_dir
 
-RUN_ID = re.compile(r"^[a-z0-9]{1,32}-[a-z0-9_]+(-[a-z0-9_]+)*\.run\.[0-9A-HJKMNP-TV-Z]{26}$")
-TOKEN = re.compile(r"^[A-Za-z0-9_-]{43}$")
+RUN_ID = re.compile(
+    r"^[a-z0-9]{1,32}-[a-z0-9_]+(-[a-z0-9_]+)*\.run\.[0-9A-HJKMNP-TV-Z]{26}\Z", re.ASCII
+)
+TOKEN = re.compile(r"^[A-Za-z0-9_-]{43}\Z", re.ASCII)
 
 
 _SETTINGS = "settings.json"
@@ -38,6 +48,10 @@ _SETTINGS = "settings.json"
 
 class StoreError(ValueError):
     """A path or a value the bridge refuses to keep."""
+
+
+class StoreLocked(OSError):
+    """Another ``culture-chat bridge run`` serves this state directory."""
 
 
 def default_state_dir(env: Mapping[str, str] | None = None) -> Path:
@@ -56,19 +70,26 @@ def default_token_dir(env: Mapping[str, str] | None = None) -> Path:
 
 
 def _private_dir(path: Path) -> Path:
-    path.mkdir(parents=True, exist_ok=True, mode=0o700)
-    os.chmod(path, 0o700)
+    """``path``, created 0700 when missing; the mode of an existing directory is left alone."""
+    if not path.is_dir():
+        path.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(path, 0o700)  # mkdir's mode is narrowed by the umask, never widened
     return path
 
 
 def _write(path: Path, text: str) -> None:
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(text)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(tmp, path)
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
 
 
 def _read_json(path: Path, default: Any) -> Any:
@@ -84,19 +105,40 @@ class BridgeStore:
         self.tokens = Path(tokens) if tokens else default_token_dir()
 
     def _dir(self, *parts: str) -> Path:
+        """A directory to write into (created 0700 when missing)."""
         return _private_dir(self.root.joinpath(*parts))
+
+    def _at(self, *parts: str) -> Path:
+        """A path to read; nothing is created."""
+        return self.root.joinpath(*parts)
+
+    @contextlib.contextmanager
+    def lock(self) -> Iterator[None]:
+        """Hold ``<state>/run.lock`` while serving; :class:`StoreLocked` when another holds it."""
+        path = self._dir() / "run.lock"
+        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise StoreLocked(
+                    f"another culture-chat bridge run serves {self.root} (it holds {path})"
+                ) from None
+            yield
+        finally:
+            os.close(fd)  # closing the descriptor releases the lock
 
     # -- tokens -----------------------------------------------------------------
 
-    def _token_path(self, run_id: str) -> Path:
+    def _token_path(self, run_id: str, *, create: bool = False) -> Path:
         if not RUN_ID.fullmatch(run_id):
             raise StoreError("not a run id")
-        return _private_dir(self.tokens) / run_id
+        return (_private_dir(self.tokens) if create else self.tokens) / run_id
 
     def save_token(self, run_id: str, token: str) -> None:
         if not TOKEN.fullmatch(token):
             raise StoreError("not a run token")
-        _write(self._token_path(run_id), token)
+        _write(self._token_path(run_id, create=True), token)
 
     def token(self, run_id: str) -> str | None:
         try:
@@ -122,10 +164,10 @@ class BridgeStore:
     def record(self, run_id: str) -> dict[str, Any] | None:
         if not RUN_ID.fullmatch(run_id):
             return None
-        return _read_json(self._dir("runs") / f"{run_id}.json", None)
+        return _read_json(self._at("runs", f"{run_id}.json"), None)
 
     def records(self) -> Iterator[dict[str, Any]]:
-        for path in sorted(self._dir("runs").glob("*.json")):
+        for path in sorted(self._at("runs").glob("*.json")):
             found = _read_json(path, None)
             if isinstance(found, dict) and found.get("run_id") == path.stem:
                 yield found
@@ -134,10 +176,10 @@ class BridgeStore:
 
     def pass_replies(self) -> bool:
         """Read at every reply, so switching it off takes effect without a restart."""
-        return _read_json(self._dir() / _SETTINGS, {}).get("pass_replies", True) is not False
+        return _read_json(self._at(_SETTINGS), {}).get("pass_replies", True) is not False
 
     def set_pass_replies(self, on: bool) -> None:
-        settings = _read_json(self._dir() / _SETTINGS, {})
+        settings = _read_json(self._at(_SETTINGS), {})
         settings["pass_replies"] = bool(on)
         _write(self._dir() / _SETTINGS, json.dumps(settings, sort_keys=True))
 
@@ -154,18 +196,18 @@ class BridgeStore:
             counts = self.counts()
             counts[reason] = counts.get(reason, 0) + 1
             _write(self._dir() / "counts.json", json.dumps(counts, sort_keys=True))
-        with open(self._dir() / "audit.jsonl", "a", encoding="utf-8") as handle:
-            os.chmod(handle.name, 0o600)
+        fd = os.open(self._dir() / "audit.jsonl", os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as handle:
             handle.write(json.dumps(line, sort_keys=True, ensure_ascii=False) + "\n")
         return line
 
     def counts(self) -> dict[str, int]:
-        found = _read_json(self._dir() / "counts.json", {})
+        found = _read_json(self._at("counts.json"), {})
         return {k: v for k, v in found.items() if isinstance(v, int)}
 
     def audit_lines(self) -> list[dict[str, Any]]:
         try:
-            text = (self._dir() / "audit.jsonl").read_text(encoding="utf-8")
+            text = self._at("audit.jsonl").read_text(encoding="utf-8")
         except OSError:
             return []
         return [json.loads(line) for line in text.splitlines() if line.strip()]
@@ -173,7 +215,7 @@ class BridgeStore:
     # -- the chat cursor ----------------------------------------------------------
 
     def chat_position(self) -> int:
-        found = _read_json(self._dir() / "chat.json", {}).get("position", 0)
+        found = _read_json(self._at("chat.json"), {}).get("position", 0)
         return found if isinstance(found, int) and found >= 0 else 0
 
     def set_chat_position(self, position: int) -> None:

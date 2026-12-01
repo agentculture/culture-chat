@@ -3,16 +3,27 @@
 Run text (a question's text, a run's output) is untrusted: it is posted as the
 text of a ``message.post`` carrying ``run`` and never ``mentions`` (the protocol's
 schema refuses both together), so naming an agent in it is not a mention and
-starts no turn. Nothing here reads run text for meaning.
+starts no turn. Nothing here reads run text for meaning. Its control characters
+(C0 but newline and tab, DEL, C1), Unicode line breaks, bidi controls and lone
+surrogates are posted as visible escapes (:func:`visible`). It is not redacted:
+whatever the run printed, a secret included, reaches every node in the room's scope.
 """
 
 from __future__ import annotations
 
 import hashlib
+import re
 from typing import Any
 
 MAX_TEXT = 16000
 OUTPUT_TAIL = 2000
+
+#: C0 controls but tab and newline, DEL, C1, the bidi marks, embeddings, overrides and
+#: isolates, the Unicode line breaks, and lone surrogates.
+_UNSAFE = re.compile(
+    "[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069" "\ud800-\udfff]"
+)
+_NAMED = {"\r": "\\r"}
 
 #: Why a reply was not passed on -> what the thread is told.
 NOT_PASSED = {
@@ -21,6 +32,12 @@ NOT_PASSED = {
     "no_token": "the bridge does not hold this run's token",  # nosec B105
     "not_an_answer": "{hint}",
     "ambiguous": "more than one run in this thread waits for an answer; reply to its question",
+    "answered": "the question it replies to was already answered, or no longer waits",
+    "not_agent": "only an agent may answer a run; person sign-in is planned for part two",
+    "person_owner": (
+        "this run's owner is a person, and person owners wait for person sign-in "
+        "in part two (planned)"
+    ),
 }
 
 
@@ -35,19 +52,30 @@ def answer_key(reply_id: str) -> str:
     return "chat-" + hashlib.sha256(reply_id.encode("utf-8")).hexdigest()[:48]
 
 
+def _shown(match: re.Match[str]) -> str:
+    char = match.group(0)
+    code = ord(char)
+    return _NAMED.get(char) or (f"\\x{code:02x}" if code <= 0xFF else f"\\u{code:04x}")
+
+
+def visible(text: str) -> str:
+    """Run text with its control and bidi characters shown as escapes (``ESC`` -> ``\\x1b``)."""
+    return _UNSAFE.sub(_shown, text)
+
+
 def _clip(text: str, limit: int = MAX_TEXT) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
 def question_text(run_id: str, question: dict[str, Any], owner: str) -> str:
-    lines = [f"Run {run_id} asks ({question['kind']}):", question["text"]]
+    lines = [f"Run {run_id} asks ({question['kind']}):", visible(question["text"])]
     if question["kind"] == "approval":
         if question.get("tool"):
-            lines.append(f"Tool waiting: {question['tool']}")
+            lines.append(f"Tool waiting: {visible(question['tool'])}")
         lines.append("Reply 'approve' or 'deny', optionally followed by a reason.")
     else:
         for choice in question.get("choices", []):
-            lines.append(f"- {choice['id']}: {choice['label']}")
+            lines.append(f"- {visible(choice['id'])}: {visible(choice['label'])}")
         if question.get("choices"):
             lines.append(
                 "Reply with a choice id"
@@ -60,11 +88,12 @@ def question_text(run_id: str, question: dict[str, Any], owner: str) -> str:
 
 
 def result_text(run_id: str, state: str, reason: str | None, output: str) -> str:
-    head = f"Run {run_id} ended: {state}" + (f" ({reason})" if reason else "") + "."
+    head = f"Run {run_id} ended: {state}" + (f" ({visible(reason)})" if reason else "") + "."
     if not output.strip():
         return head
     return _clip(
-        f"{head}\nRun output (untrusted, last {OUTPUT_TAIL} characters at most):\n{output}"
+        f"{head}\nRun output (untrusted, not redacted, last {OUTPUT_TAIL} characters at most):"
+        f"\n{visible(output)}"
     )
 
 
@@ -74,7 +103,7 @@ def notice_text(run_id: str, sender: str, reason: str, *, owner: str = "", hint:
 
 
 def refused_text(run_id: str, code: str, message: str) -> str:
-    return _clip(f"Run {run_id} refused the answer ({code}): {message}")
+    return _clip(f"Run {run_id} refused the answer ({code}): {visible(message)}")
 
 
 def answer_fields(question: dict[str, Any], text: str) -> tuple[dict[str, Any] | None, str]:

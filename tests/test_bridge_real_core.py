@@ -50,14 +50,13 @@ def real() -> Iterator[dict]:
                 CoreClient(core.socket),
                 store,
                 owner=ALICE,
-                bridge_id=BRIDGE,
                 agent_id=AGENT,
                 harness="stub",
                 repo=str(core.repo),
                 task=task,
                 room=room,
             )
-            return sent["id"]
+            return sent["run"]["id"]
 
         rig.update(bridge=bridge, run=run)
         yield rig

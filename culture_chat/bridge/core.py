@@ -26,14 +26,16 @@ from typing import Any
 from urllib.parse import quote, urlencode
 
 from culture_chat.bridge import contract
-from culture_chat.bridge.unixhttp import HttpError, request
+from culture_chat.bridge.unixhttp import HttpError, TooLarge, request
 
 VERSION_HEADER = "Agents-Api-Version"
 DEFAULT_TIMEOUT = 10.0
 
 
 class CoreError(Exception):
-    """A refusal: ``code`` is a control API error code (or ``unavailable`` / ``internal``)."""
+    """A refusal: ``code`` is a control API error code, or one of the bridge's own:
+    ``unavailable`` (no answer, or a malformed one), ``internal`` (an answer that does not
+    validate) and ``too_large`` (an answer over the size cap; the core is there)."""
 
     def __init__(self, code: str, message: str, detail: dict[str, Any] | None = None):
         super().__init__(f"{code}: {message}")
@@ -101,7 +103,12 @@ class CoreClient:
             status, _, raw = request(
                 self.path, method, route, body=payload, headers=headers, timeout=self.timeout
             )
+        except TooLarge as err:
+            raise CoreError(
+                "too_large", f"the core's answer to {route} is too large: {err}"
+            ) from None
         except HttpError as err:
+            self._version = None  # lost: read the version again once the core is back
             raise CoreError("unavailable", f"cannot reach the core at {self.path}: {err}") from None
         try:
             parsed = json.loads(raw.decode("utf-8")) if raw else None
@@ -111,6 +118,7 @@ class CoreClient:
             raise _refusal(status, parsed)
         wrong = contract.problems(shape, parsed)
         if wrong:
+            self._version = None  # perhaps another core now: read its version again
             raise CoreError("internal", f"the core sent an invalid {shape}: {wrong[0]}")
         return parsed
 
@@ -124,7 +132,11 @@ class CoreClient:
     # -- version ----------------------------------------------------------------
 
     def version(self) -> dict[str, Any]:
-        """``GET /v1/version``; refuse an incompatible core. Read once per client."""
+        """``GET /v1/version``; refuse an incompatible core.
+
+        Read once per client, and again after the core was lost (no answer) or sent an
+        answer that did not validate: another core may be answering by then.
+        """
         if self._version is None:
             info = self._call("GET", "/v1/version", "version")
             problem = version_problem(info["api_version"])

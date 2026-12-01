@@ -17,8 +17,33 @@ is the opt-in.) `service status` only reads.
 
 | Unit | Runs | Notes |
 |------|------|-------|
-| `culture-chat-server-<node>.service` | `<root>/current/bin/culture-chat server run --node <node> --socket S --state-dir D` | restarts on failure |
-| `culture-chat-bridge-<node>.service` | `<root>/current/bin/culture-chat bridge run` | `After=` and `Wants=` the server; `Environment=` for the socket and state; `EnvironmentFile=-<state>/bridge.env` (optional, mode 0600, for the bridge's account secret; the account is added with `accounts add` and marked with `accounts bridge <id> --on`, or the node refuses the bridge's run posts) |
+| `culture-chat-server-<node>.service` | `<root>/current/bin/culture-chat server run --node <node> --socket S --state-dir D [--listen ADDR]` | restarts on failure; `--listen` only when `install --listen ADDR` was given |
+| `culture-chat-bridge-<node>.service` | `<root>/current/bin/culture-chat bridge run --as <bridge agent>` | `After=` and `Wants=` the server; `Environment=` for the socket and state; `EnvironmentFile=<state>/bridge.env` (required, see below); left out with `install --without-bridge` |
+
+### The bridge's account and `bridge.env`
+
+`service install` needs `--bridge-agent <node>-<name>`, the bridge's own agent
+account on this node (or `--without-bridge` to install the server unit only).
+It is written into the unit as `bridge run --as <id>`. Create and mark the
+account first, on the node's host:
+
+```bash
+culture-chat accounts add thor-bridge        # prints the secret once
+culture-chat accounts bridge thor-bridge --on
+```
+
+`<state>/bridge.env` must hold exactly one line, the secret that `accounts add`
+printed:
+
+```text
+CULTURE_CHAT_CREDENTIAL=<secret>
+```
+
+Give it mode 0600, owned by the user that runs the units
+(`chmod 600 <state>/bridge.env`). The unit names it without `-`, so systemd does
+not start the bridge while the file is missing, rather than restarting a bridge
+without a secret every five seconds. `install` warns (and still installs) when
+the file is missing or its mode is not 0600.
 
 Both units name `<root>/current/bin/culture-chat`. `current` is a symlink onto a
 release, so an upgrade changes what the units run without rewriting them. The
@@ -32,7 +57,8 @@ Build two wheels (`uv build --wheel`), then on the node:
 
 ```bash
 # install the server and the bridge, with the older build; then start at boot
-culture-chat service install --node thor --wheel dist/culture_chat-0.11.1-py3-none-any.whl --apply
+culture-chat service install --node thor --bridge-agent thor-bridge \
+  --wheel dist/culture_chat-0.11.1-py3-none-any.whl --apply
 loginctl enable-linger "$USER"
 culture-chat service start --node thor --apply
 
@@ -47,11 +73,22 @@ culture-chat service stop --node thor --apply
 culture-chat service uninstall --node thor --apply
 ```
 
-Leave out `--apply` on any line to see the steps first. Upgrade builds the new
+Leave out `--apply` on any line to see the steps first. When `install` would
+overwrite a unit file whose content differs, its step says `replace <path> (its
+content differs)`, in the dry run and with `--apply`. `start`, `stop` and
+`uninstall` act only on the unit files that exist. Upgrade builds the new
 release and runs its `--version` while the old build still serves; then it stops
 the bridge and the server, flips `current` (and `previous`), starts the server and
 the bridge. If a start fails, `current` goes back, the units start again and the
-exit is 2. Rooms and messages live in the state directory (`node.db`,
+exit is 2.
+
+With `Type=simple`, `systemctl start` returns as soon as the process is forked,
+before it has proved anything. So `start`, `upgrade` and `rollback` then wait
+`--settle` seconds (default 3) and ask `systemctl --user is-active` for each
+unit; a unit that is not active fails the step (and, for `upgrade` and
+`rollback`, puts `current` back). The limit, stated plainly: a process that
+fails after the wait is not caught by this check (its unit's `Restart=` takes
+over), and the check has never run under a real systemd (NOT VERIFIED). Rooms and messages live in the state directory (`node.db`,
 `node.key`, `accounts.json`), which no verb here touches.
 
 A node refuses a store written by a different schema version
@@ -68,7 +105,9 @@ one. Both builds above use schema 1.
 | the units are accepted by `systemd-analyze verify` and loaded by a real user manager | NOT VERIFIED | needs a real unit manager |
 | restart after a crash under real systemd | NOT VERIFIED | needs a real unit manager |
 | restart after a reboot (`enable` plus `enable-linger`) | NOT VERIFIED | needs a reboot of a real machine |
-| `culture-chat bridge run` as the unit's command | NOT VERIFIED | the bridge is built by another task; the unit names the command and passes no flags |
+| the units carry `--as <bridge agent>`, `--listen` when given, and a required `EnvironmentFile`; `install` warns about a missing or open `bridge.env` | verified against the rendered units and the CLI | `tests/test_service_units.py` |
+| `start`, `upgrade` and `rollback` check `is-active` after `--settle` seconds, and a failed check puts `current` back | verified against a recording fake `systemctl` | `tests/test_service_units.py`, `tests/test_service_upgrade.py` |
+| `culture-chat bridge run` as the unit's command, and the `is-active` check under real systemd | NOT VERIFIED | needs a real unit manager |
 | install on a node without `uv` (falls back to `python -m venv` and `pip`) | NOT VERIFIED | not exercised here |
 
 Acceptance on real machines: run the sequence above, then
