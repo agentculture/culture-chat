@@ -24,6 +24,14 @@ if TYPE_CHECKING:
 
 HELLO_TIMEOUT = 5.0
 _DRAIN_EVERY = 256
+#: The most unsent output a session may hold (protocol "The client protocol"): what waits
+#: in the transport's write buffer plus the live events held back during a replay.
+OUTPUT_LIMIT = 4 * 1024 * 1024
+#: A replay waits for the client to read once the write buffer holds this much.
+_REPLAY_DRAIN_AT = 1024 * 1024
+#: After closing a session past the limit, how long the node lets the client read what
+#: is buffered (the ``too_large`` error is last) before it drops the connection.
+_CLOSE_GRACE = 5.0
 
 
 class Closed(Exception):
@@ -34,11 +42,14 @@ class Session:
     def __init__(self, server: Server, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
         self.server, self.node, self.store = server, server.node, server.node.store
         self.reader, self.writer = reader, writer
+        self.loop = asyncio.get_running_loop()
         self.participant: dict[str, Any] | None = None
         self.agent = ""
         self.sub: delivery.Subscription | None = None
         self.live = False
-        self.pending: list[StoredEvent] = []
+        #: Live events (position, encoded frame) held back while a replay runs.
+        self.pending: list[tuple[int, bytes]] = []
+        self.pending_bytes = 0
         #: Why the node itself ends this session; ``close`` logs it, one line, to stderr.
         self.why = ""
 
@@ -49,8 +60,29 @@ class Session:
     # -- frames -------------------------------------------------------------
 
     def write(self, frame: dict[str, Any]) -> None:
+        self._write_bytes(encode(frame))
+
+    def _write_bytes(self, line: bytes) -> None:
         if not self.writer.is_closing():
-            self.writer.write(encode(frame))
+            self.writer.write(line)
+            self._check_output()
+
+    def _unsent(self) -> int:
+        return self.writer.transport.get_write_buffer_size() + self.pending_bytes
+
+    def _check_output(self) -> None:
+        """Close the session when its unsent output passes :data:`OUTPUT_LIMIT`.
+
+        The client reconnects and subscribes after the last position it processed.
+        """
+        if self._unsent() <= OUTPUT_LIMIT or self.writer.is_closing():
+            return
+        self.pending, self.pending_bytes = [], 0
+        detail = f"more than {OUTPUT_LIMIT} bytes unread; reconnect and subscribe again"
+        self.writer.write(encode({"frame": "error", "code": "too_large", "detail": detail}))
+        self.end(f"too_large: the client left more than {OUTPUT_LIMIT} bytes unread")
+        self.writer.close()
+        self.loop.call_later(_CLOSE_GRACE, self.writer.transport.abort)
 
     def error(self, code: str, detail: str = "", request: Any = None) -> None:
         frame: dict[str, Any] = {"frame": "error", "code": code}
@@ -245,18 +277,21 @@ class Session:
             self.error(*refusal)
             return
         self.sub = delivery.Subscription(self.store, self.participant, rooms)
-        self.live, self.pending = False, []
+        self.live, self.pending, self.pending_bytes = False, [], 0
         head = self.store.last_position()
         for count, stored in enumerate(self.store.iter_log(frame.get("after", 0), head), 1):
+            if self.writer.is_closing():
+                return
             if self.sub.wants(stored.event):
                 self.write(_event(stored))
-            if count % _DRAIN_EVERY == 0:
+            if count % _DRAIN_EVERY == 0 or self._unsent() > _REPLAY_DRAIN_AT:
                 await self.writer.drain()
         self.write({"frame": "caught_up", "position": head})
-        for stored in self.pending:  # stored while the replay drained; no await below
-            if stored.position > head and self.sub.wants(stored.event):
-                self.write(_event(stored))
-        self.pending, self.live = [], True
+        held, self.pending, self.pending_bytes = self.pending, [], 0
+        for position, line in held:  # stored while the replay drained; no await below
+            if position > head:
+                self._write_bytes(line)
+        self.live = True
 
     def _subscribe_refusal(self, rooms: list[str] | None) -> tuple[str, str] | None:
         """The error (code, detail) for the first room that cannot be subscribed to, if any."""
@@ -269,12 +304,15 @@ class Session:
 
     def offer(self, stored: StoredEvent) -> None:
         """Called by the node for every newly stored event."""
-        if self.sub is None:
+        if self.sub is None or self.writer.is_closing() or not self.sub.wants(stored.event):
             return
-        if not self.live:
-            self.pending.append(stored)
-        elif self.sub.wants(stored.event):
+        if self.live:
             self.write(_event(stored))
+            return
+        line = encode(_event(stored))  # membership is read now, at the event
+        self.pending.append((stored.position, line))
+        self.pending_bytes += len(line)
+        self._check_output()
 
 
 def _sent(request: str, event_id: str) -> dict[str, Any]:
