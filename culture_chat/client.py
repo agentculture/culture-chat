@@ -258,7 +258,12 @@ class Client:
         return answer["position"]
 
     def next_event(self, timeout: float | None = None) -> Frame:
-        """The next event frame (``{"position", "event"}``); raises ``TimeoutError``."""
+        """The next event frame (``{"position", "event"}``); raises ``TimeoutError``.
+
+        An error the node pushes meanwhile (for example ``suspended`` when the account
+        stops being active, or ``too_large`` when the client read too slowly) is raised
+        as :class:`ChatError`; the node closes the session after it.
+        """
         if self.inbox:
             return self.inbox.popleft()
         deadline = time.monotonic() + (self.timeout if timeout is None else timeout)
@@ -266,6 +271,10 @@ class Client:
             frame = self._read(deadline)
             if frame.get("frame") == "event":
                 return frame
+            if frame.get("frame") == "error":
+                raise ChatError(
+                    frame.get("code", "invalid"), frame.get("detail", ""), frame.get("request")
+                )
 
     def wait_for(self, match: Callable[[Frame], bool], timeout: float | None = None) -> Frame:
         """The first event frame for which ``match`` is true; earlier ones are dropped."""
