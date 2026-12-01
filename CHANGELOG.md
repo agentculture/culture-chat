@@ -13,6 +13,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The drift test against a culture-agents checkout (`CULTURE_CHAT_AGENTS_CONTRACT`) compares bytes against a 4.0 checkout and, against a newer minor of major 4, requires every file to be identical except its `description` text (a property named `description` is still compared). A request-side addition in a later minor fails this test although the bridge still works; it is a prompt to read the difference.
 - `docs/bridge.md` and `culture_chat/bridge/agents_contract/README.md` state the rule; the real-core tests ran against a 4.1 core.
 
+### Added
+
+- CI fails when SonarCloud holds an issue left Open or Confirmed for the pull request or the branch (`scripts/sonar_open_issues.py`, cited from culture-agents, run after the scan). An issue marked Accepted on SonarCloud does not fail it. The quality gate alone let such issues through.
+
 ## [0.12.1] - 2026-12-01
 
 ### Changed

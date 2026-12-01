@@ -113,7 +113,8 @@ def test_the_vendored_files_equal_the_culture_agents_source():
     source = _need_source()
     api = json.loads((source / "api.json").read_text(encoding="utf-8"))
     ours, theirs = _minor(contract.API_VERSION), _minor(api["api_version"])
-    assert theirs[0] == ours[0] and theirs >= ours, api["api_version"]
+    assert theirs[0] == ours[0], api["api_version"]
+    assert theirs >= ours, api["api_version"]
     for name in contract.FILES:
         mine = (contract.schema_dir() / name).read_bytes()
         other = (source / name).read_bytes()
