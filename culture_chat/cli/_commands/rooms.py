@@ -6,6 +6,7 @@ import argparse
 
 from culture_chat.cli._chat import client_args, noun, signed_in, verb
 from culture_chat.cli._output import emit_result
+from culture_chat.cli._text import visible
 
 COMMANDS = [
     (("rooms", "create"), "create a room homed on this node; prints its id"),
@@ -89,11 +90,12 @@ def _sender(event: dict) -> str:
 
 
 def _line(event: dict) -> str:
+    """One history line for a person to read; control characters are shown as escapes."""
     data, who = event["data"], _sender(event)
     if event["type"] == "message.post":
         thread = f" [thread {data['thread']}]" if "thread" in data else ""
-        return f"{who}: {data['text']}{thread}"
-    return f"* {who} {event['type']} {event['id']}"
+        return visible(f"{who}: {data['text']}{thread}")
+    return visible(f"* {who} {event['type']} {event['id']}")
 
 
 def cmd_create(args: argparse.Namespace) -> int:
