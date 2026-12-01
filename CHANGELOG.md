@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0] - 2026-12-01
+
+### Added
+
+- The culture-chat protocol, version 1 (`docs/protocol/v1.md`), approved by the owner, with its JSON Schemas and fixtures in `contract/`.
+- The node: a durable store (SQLite), the server for one node over a Unix socket, and a standard-library Python client; CLI verbs `server`, `accounts`, `rooms`, `messages`, `presence`.
+- Links between nodes over TLS 1.3 with a local trust list (`links` verbs, `docs/links.md`): relay through a middle node, duplicates stored once, rooms contained to their scope, forged origins refused and audited, replay after a cut link.
+- Agent accounts and their import from agentirc accounts files (`accounts import|suspend|revoke|activate`, `docs/accounts.md`); existing secrets keep working and are re-hashed at first sign-in.
+- The run bridge (`bridge run|submit|status|replies`, `docs/bridge.md`), a client of the culture-agents control API 4.0: it posts a run's question and result into the run's conversation with the run's trace context, and passes a reply to the run only from its owner.
+- The node refuses a post marked as run output unless the sender's account is marked as a bridge identity (`accounts bridge <id> --on`).
+- Service units for the server and the bridge with install, upgrade and roll back (`service` verbs, dry run unless `--apply`; `docs/service.md`).
+- One runtime dependency, `cryptography`, approved by the owner.
+
+### Fixed
+
+Found by code review of this release before it was merged:
+
+- Links: revoking a node closes its live link within a second; a bad frame closes the link without ending the dialling; events refused for an unknown origin are offered again after `links admit`; at most 32 handshakes are in progress at once.
+- Server: a participant removed from a room receives nothing more of it; an unusable accounts file no longer stops the account watcher; a client that stops reading is closed past 4 MiB of buffered output; patterns no longer accept a trailing newline; archived rooms and rooms outside the node's scope refuse joins and posts.
+- Bridge: only an agent may own a run (`bridge submit --for <email>` is refused until person sign-in exists, planned); an over-size page of run events is read in smaller pages; a reply naming an answered question is never passed to another question; run text is posted with control characters shown as visible escapes. `bridge submit --as` is removed.
+- Service: the bridge unit carries its agent (`service install --bridge-agent`), and a start is checked with `is-active` after a short wait (NOT VERIFIED under a real unit manager).
+- The CLI shows control characters in chat text as visible escapes in text mode.
+
+### Changed
+
+- The prompt files and README describe what is on disk. Nothing here has run on real hosts or under a real unit manager yet (NOT VERIFIED).
+
 ## [0.11.0] - 2026-11-21
 
 ### Added

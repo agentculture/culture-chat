@@ -1,0 +1,217 @@
+# Links between nodes
+
+Status: built in `culture_chat/federation/`, **off by default**, and tested
+only on one host, with several node processes on loopback. This is the link
+protocol of [`docs/protocol/v1.md`](protocol/v1.md) ("The link protocol",
+"Transport", "Containment belongs to the room", "The replay range after a
+dropped link"). Acceptance on real machines is a later task (NOT VERIFIED
+below).
+
+## What it does
+
+- **Off unless configured.** A node runs links when `culture-chat server run`
+  gets `--listen <ip>:<port>` (or `$CULTURE_CHAT_LINK_LISTEN`), or when
+  `peers.json` names a node to dial. A host name is refused, so nothing
+  resolves a name.
+- **Authenticated both ways by key.** TLS 1.3 only, no session tickets. Each
+  node presents a self-signed certificate made from its Ed25519 node key
+  (`node.key`). The certificate is the same at every start (every field is
+  fixed and Ed25519 signatures are deterministic), so a trust entry stays valid.
+  Each side trusts exactly the certificates in its own `trust.json`. A peer
+  whose certificate is not in the list fails the handshake, and no frame is
+  read. A `hello` that names another node than the one the trust list gives
+  the key gets `bye` with `policy`.
+- **The trust list is read again** whenever the file changes, so `links
+  admit` and `links revoke` take effect without a restart. The node checks
+  the file every **1 second** (`TRUST_CHECK_EVERY`), and also at each new
+  connection, each event received and each event about to be sent. A change
+  is a different modification time or a different size. A list that gives
+  one name to two keys, or one key to two names, is refused. An invalid list
+  stops the node at start.
+- **Revoking cuts a live link.** When a node leaves the list, or its entry
+  now holds another certificate than the one its link presented, the link is
+  closed with `bye` `policy` (detail `revoked: …`) within about a second.
+  Nothing more is sent over it: before each event is sent, the peer's
+  certificate is checked against the list as it is on disk then, and the
+  forward rule sends nothing to a node the list does not hold. Its next
+  connection fails the TLS handshake. If the list becomes invalid while the
+  node runs, every link is closed the same way and every peer is refused
+  until it is fixed.
+- **Admitting an origin brings back its refused events.** An event whose
+  origin is not in the list is refused with `unknown_origin` and the cursor
+  moves past it. The node remembers, per neighbour and origin, the
+  neighbour's cursor before the first such refusal. When the list gains that
+  origin, the node closes the link to each such neighbour with `bye`
+  `policy`, and the next link's `resume` names that earlier cursor (or none,
+  for the whole log), so the neighbour replays from there; duplicates are
+  dropped. This uses only `resume`: the protocol's `resync` frame is sent by
+  the replaying side, so the receiver cannot ask for it. Limit: the rewind
+  points are kept in memory, so events refused before the node's last
+  restart are not replayed when their origin is admitted later.
+- **Every event is checked at every node**, in the protocol's order:
+  `invalid`, `too_large`, `unknown_origin`, `bad_signature`,
+  `sender_not_of_origin`, duplicate or `conflict`, `unknown_room`,
+  `out_of_scope`, `not_home`, `not_permitted`. The signature is checked
+  against the origin's key from this node's own trust list, whichever
+  neighbour sent the event. An event that passes enters the node through
+  `Node.commit(event, cursor=)`, which stores it and the neighbour's cursor in
+  one transaction and only then delivers it.
+- **A duplicate** (same id, same content) is stored and delivered once,
+  acknowledged, and not refused. A second, different event under a held id is
+  refused with `conflict`; the first is kept, and the store writes its own
+  audit row.
+- **Every refusal is counted and audited.** One JSON line per refusal in
+  `refusals.jsonl` (time, peer, code, event id, origin, detail), fsynced
+  before the `refuse` frame goes out. The counts by code are in
+  `links-status.json`; `culture-chat links refusals` reads both.
+- **Containment.** An event of a room is sent only to a neighbour inside the
+  room's current scope. A node outside a room's scope, an event whose origin
+  is outside it, or an event relayed by a neighbour outside it, is refused
+  with `out_of_scope`.
+- **Frames outside the contract end the link, not the node.** An `event`
+  frame is checked against `contract/link.json` (so a `position` over
+  2^53 − 1 is a protocol error), as is an `ack`. A bad event inside a valid
+  frame is refused with `invalid` and the link stays up. Any exception while
+  a frame is handled is logged and the link is closed with `bye`
+  `protocol_error`; the listener and every dial loop carry on, and a dial
+  loop dials again after its backoff.
+- **One path for replay and live events.** On `resume`, a node replays its
+  log from the event after the neighbour's cursor up to its last position at
+  that moment, sends `caught_up`, then follows its log live. A cursor whose
+  position it does not have, or whose id differs, gets `resync` and the whole
+  log. Every event is read from the durable log, so nothing is sent before it
+  is stored. An event is not sent back over the connection it arrived on; a
+  new connection starts afresh, so a restored neighbour receives its own lost
+  events back.
+- **Flow and liveness.** At most 1,024 unacknowledged events per link; `ping`
+  every 15 seconds; a link silent for 45 seconds is closed; dialling backs off
+  from 1 to 60 seconds. When two nodes dial each other at once, the link
+  dialled by the node whose name sorts first is kept; a newer link from the
+  same dialler replaces an older one.
+- **Bounds on what a peer can make a node hold.** At most **32** accepted
+  connections may be in the TLS handshake or the `hello` exchange at once
+  (`MAX_PENDING`); one more is closed at once, before any byte is read. The
+  sender waits for the transport after each event. Acks, refuses and pongs
+  are written without waiting, so a link whose write buffer passes **4 MiB**
+  (`MAX_WRITE_BUFFER`, a neighbour that has stopped reading) is closed
+  without a `bye`.
+- **The peers file is read again** every second too. A node added (`links
+  dial`) is dialled; a node removed (`links forget`) is no longer dialled,
+  and a link this node dialled to it is closed with `bye` `policy` (a link
+  the other node dialled stays up while the trust list holds it). A changed
+  address replaces the dialling. A node started with neither `--listen` nor
+  a peer to dial runs no links, and needs a restart to start them. An invalid
+  peers file stops the node at start; while it runs, the peers read before
+  are kept and the error is logged.
+
+## Files in the state directory
+
+| File | Kept by | Holds |
+| --- | --- | --- |
+| `trust.json` | the operator (`links admit`, `links revoke`) | `[{"node", "cert"}]`, every node whose links and events are accepted |
+| `peers.json` | the operator (`links dial`, `links forget`) | `[{"node", "address"}]`, the nodes this node dials |
+| `link.crt` | the node, at start | its certificate (PEM), public |
+| `refusals.jsonl` | the node | one audit line per refused event |
+| `links-status.json` | the node | live links, refusal counts, clock skew count |
+
+`culture-chat links cert` prints the entry another node's trust list needs,
+with the SHA-256 fingerprint to compare by eye.
+
+## Tests
+
+All run real node processes on loopback (`tests/federation_support.py`); a
+rogue peer (`tests/federation_rogue.py`) speaks the link protocol by hand
+with a key both nodes trust.
+
+| Acceptance criterion | Test |
+| --- | --- |
+| In a line A-B-C a message from A is stored on C once with the same id | `test_federation_relay.py::test_in_a_line_a_message_from_a_is_stored_on_c_once_with_the_same_id` |
+| In a triangle an event from two neighbours is stored and delivered once | `test_federation_relay.py::test_in_a_triangle_an_event_from_two_neighbours_is_stored_and_delivered_once` |
+| A restricted to A and B: B accepts, C never stores (line and triangle) | `test_federation_containment.py::test_a_room_scoped_to_a_and_b_never_reaches_c[line]`, `[triangle]`; and `test_c_refuses_a_scoped_room_and_its_message_when_offered_anyway` |
+| A forged origin is refused by B and by C, counted and audited | `test_federation_forgery.py::test_an_event_claiming_origin_a_that_a_did_not_send_is_refused_by_b_and_c` |
+| A cut link, 50 messages, one node killed and restarted: all 50 once, one order | `test_federation_recovery.py::test_a_cut_link_with_50_messages_and_a_killed_node_loses_nothing_and_orders_alike` |
+| A node restored from an earlier copy sends; both peers store and deliver | `test_federation_recovery.py::test_a_node_restored_from_an_earlier_copy_sends_and_both_peers_store_and_deliver` |
+| The trace context that leaves A arrives at C | `test_federation_relay.py::test_the_trace_context_that_leaves_a_is_the_one_that_arrives_at_c` |
+| A revoked neighbour is cut within the stated time and gets no new event | `test_federation_revoke.py::test_a_revoked_neighbour_is_cut_within_the_stated_time_and_gets_no_new_event` |
+| An invalid trust list closes every link | `test_federation_revoke.py::test_an_invalid_trust_list_closes_every_link` |
+| Admitting an origin brings back its events refused before | `test_federation_revoke.py::test_admitting_an_origin_brings_back_its_events_refused_before` |
+| A position over the maximum is a protocol error; the dialling side dials again | `test_federation_bad_frames.py` |
+| An event relayed by a neighbour outside the room's scope is refused | `test_federation_bad_frames.py::test_an_event_relayed_by_a_neighbour_outside_the_rooms_scope_is_refused` |
+| Connections over the handshake cap are closed at once | `test_federation_bad_frames.py::test_connections_beyond_the_cap_on_pending_handshakes_are_closed_at_once` |
+| `links dial` and `links forget` take effect without a restart | `test_federation_files.py` |
+
+The signatures in these tests are real: each node and the rogue make an
+Ed25519 key at test time. The fixtures in `contract/` still carry placeholder
+signatures and are not used here.
+
+## Choices made where the protocol is silent
+
+These are the smallest behaviours that met the acceptance criteria. The owner
+should confirm or change each one. Neither `docs/protocol/v1.md` nor
+`contract/` was changed.
+
+1. **The trust list holds certificates** (`{"node", "cert"}`, as in the
+   culture-agents fleet), and the public key that checks event signatures is
+   read out of the certificate. Certificates are deterministic so an entry
+   survives restarts.
+2. **`cryptography` is imported by `federation/certs.py`** as well as
+   `server/keys.py`, to make and read X.509 certificates. It is the same
+   approved dependency; `keys.py`'s docstring still says it is the only
+   importer.
+3. **The scope a received event is checked against is the room's current
+   scope at this node**, not the scope at the event's place in display order.
+   The display rule for events whose origin left a scope ("A node shows an
+   event only if its origin was in scope at the event's place") is not built.
+4. **`room.create` is checked against its own scope**: a node outside it
+   refuses it with `out_of_scope`, and so does a node that receives a listed
+   scope without the home node.
+5. **Widening a scope (`resync` with `scope_added`) is not built**, because
+   the protocol's own receive checks would refuse it. A node added to a
+   room's scope has refused (or never held) the room's `room.create`, so the
+   replayed history is refused with `out_of_scope` or `unknown_room`. The
+   protocol needs a rule for this before it can work (owner decision).
+6. **Local narrowing of a link** (refuse a neighbour, refuse an origin, allow
+   only some rooms over a link: `refused_by_policy`) is not built. Removing a
+   node from the trust list is the only operator control today.
+7. **An event is not sent back over the connection it arrived on.** This is
+   tracked per connection rather than per neighbour, so a neighbour that
+   restarts receives its own events back on replay (protocol: "A restored
+   node's own lost events come back to it this way too").
+8. **A `refuse` is followed by an `ack`** for the same position, since the
+   refused event is processed. The cursor moves past a refused event (an
+   `unknown_origin` refusal is replayed once its origin is admitted, see
+   above).
+9. **Refusal counts are cumulative across restarts.** They are counted from
+   `refusals.jsonl`, which is never truncated by the node. It is read one
+   line at a time at start, so it is never held in memory whole, but it
+   grows without bound and the count at start takes longer as it grows
+   (stated limit; rotate it by hand while the node is stopped).
+10. **Port 0 is refused** in an address, including `--listen`.
+11. **Link status goes to a file** (`links-status.json`), because the client
+    protocol is closed and has no frame for it. `links status` reads it and
+    reports `running: false` when the node that wrote it is gone.
+
+12. **Run output from another node is trusted as the origin vouches for it.** A
+    post marked as run output is refused at the node where it is created unless
+    its sender is a bridge identity of that node ([the bridge](bridge.md)). A
+    receiving node does not repeat the check: it cannot see the origin's
+    accounts file, and under version 1 the origin is trusted for its own
+    participants. It stores a run-marked message that passes the link checks
+    (signature, sender of the origin, scope), and this is a stated limit. There
+    is no cross-node registry of bridge identities.
+
+## Not done and NOT VERIFIED
+
+- **NOT VERIFIED on real hosts:** every test runs on one machine over
+  loopback, with a test proxy to cut a link. A real network (latency, loss,
+  NAT, firewalls), another OpenSSL build, aarch64, and a reboot are not
+  covered. That is a later task.
+- **The 45-second silence and the 1,024-event window** are built, but no test
+  waits 45 seconds or fills the window. The 4 MiB write-buffer bound is tested
+  only against a stand-in transport, not a real neighbour that stops reading.
+- **The 60-second backoff ceiling** is built, but no test waits for it.
+- **Scope widening, local link policy, and the display rule for events from a
+  removed origin** are not built (choices 3, 5 and 6).
+- The prompt files (`CLAUDE.md`, `AGENTS.md`, `QWEN.md`) still say links
+  between nodes are not built; they were left alone to keep this change clear
+  of the tasks running beside it, and need one line each at merge.

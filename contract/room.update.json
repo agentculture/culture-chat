@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://culture.dev/contract/chat/room.update.json",
+  "title": "Event `room.update`",
+  "description": "Changes a room's title, topic or archived flag. Only the room's owner sends it, from the room's home node.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "type",
+    "hlc",
+    "sender",
+    "room",
+    "data",
+    "sig"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "common.json#/$defs/event_id"
+    },
+    "type": {
+      "const": "room.update"
+    },
+    "hlc": {
+      "$ref": "common.json#/$defs/hlc"
+    },
+    "sender": {
+      "$ref": "common.json#/$defs/participant"
+    },
+    "room": {
+      "$ref": "common.json#/$defs/room_id"
+    },
+    "trace": {
+      "$ref": "common.json#/$defs/trace"
+    },
+    "data": {
+      "$ref": "#/$defs/data"
+    },
+    "sig": {
+      "$ref": "common.json#/$defs/sig"
+    }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "$ref": "common.json#/$defs/title"
+        },
+        "topic": {
+          "$ref": "common.json#/$defs/topic"
+        },
+        "archived": {
+          "type": "boolean"
+        }
+      },
+      "minProperties": 1
+    }
+  }
+}

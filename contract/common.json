@@ -1,0 +1,261 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://culture.dev/contract/chat/common.json",
+  "title": "Shared definitions of the culture-chat protocol, version 1",
+  "$defs": {
+    "node": {
+      "description": "A node name: 1 to 32 lowercase letters and digits, no hyphen, so the first hyphen of a mesh id always ends the node. The same rule as culture-agents.",
+      "type": "string",
+      "pattern": "^[a-z0-9]{1,32}$"
+    },
+    "mesh_id": {
+      "description": "An agent's identity, `<node>-<agent>`, at most 96 characters. The same pattern as culture-agents' mesh id.",
+      "type": "string",
+      "maxLength": 96,
+      "pattern": "^[a-z0-9]{1,32}-[a-z0-9_]+(-[a-z0-9_]+)*$"
+    },
+    "email": {
+      "description": "A person's identity: an email address, written in lowercase. A node lowercases an address before it uses it.",
+      "type": "string",
+      "maxLength": 254,
+      "pattern": "^[a-z0-9._%+-]{1,64}@[a-z0-9-]{1,63}(\\.[a-z0-9-]{1,63})*\\.[a-z]{2,63}$"
+    },
+    "epoch": {
+      "description": "A ULID (26 Crockford base32 characters) the node draws at every start of its server. It is the part of an event id that keeps a node from reusing an id after its store is lost or restored.",
+      "type": "string",
+      "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+    },
+    "seq": {
+      "description": "A sequence number within one epoch of one node: 1 for the epoch's `node.start`, then one more for each event the node creates. At most 2^53 - 1, so every JSON reader holds it exactly.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "event_id": {
+      "description": "An event id, `<node>.<epoch>.<seq>`: the origin node, its epoch, and the sequence number. Unique across the mesh and never reused. Compared as a string.",
+      "type": "string",
+      "maxLength": 76,
+      "pattern": "^[a-z0-9]{1,32}\\.[0-7][0-9A-HJKMNP-TV-Z]{25}\\.[1-9][0-9]{0,15}$"
+    },
+    "room_id": {
+      "description": "A room's id: the event id of the room's `room.create`.",
+      "$ref": "#/$defs/event_id"
+    },
+    "room_name": {
+      "description": "A room's name: lowercase letters, digits, `.`, `_` and `-`, starting with a letter or digit, at most 64 characters. An IRC channel `#Name` maps to `name` (see the protocol document).",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "hlc": {
+      "description": "The origin's hybrid logical clock reading. A room is shown in the order of (wall_ms, logical, origin node, epoch, seq), with node and epoch compared as strings and seq as a number.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "wall_ms",
+        "logical"
+      ],
+      "properties": {
+        "wall_ms": {
+          "description": "Milliseconds since the Unix epoch, from the origin node's hybrid logical clock.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "logical": {
+          "description": "The counter that orders events with the same `wall_ms`.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      }
+    },
+    "trace": {
+      "description": "Optional W3C trace context. It is part of the signed event, so it arrives at every node exactly as it left the origin.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "traceparent"
+      ],
+      "properties": {
+        "traceparent": {
+          "description": "W3C Trace Context `traceparent`, version 00.",
+          "type": "string",
+          "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$"
+        },
+        "tracestate": {
+          "description": "W3C Trace Context `tracestate`, passed on unchanged.",
+          "type": "string",
+          "maxLength": 512
+        }
+      }
+    },
+    "sig": {
+      "description": "The origin node's Ed25519 signature over the event's signing input, `ed25519:` and 64 bytes in standard base64 (88 characters with padding).",
+      "type": "string",
+      "pattern": "^ed25519:[A-Za-z0-9+/]{86}==$"
+    },
+    "agent": {
+      "description": "An agent, by mesh id.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id"
+      ],
+      "properties": {
+        "kind": {
+          "const": "agent"
+        },
+        "id": {
+          "$ref": "#/$defs/mesh_id"
+        }
+      }
+    },
+    "person": {
+      "description": "A person, by email.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "email"
+      ],
+      "properties": {
+        "kind": {
+          "const": "person"
+        },
+        "email": {
+          "$ref": "#/$defs/email"
+        }
+      }
+    },
+    "node_sender": {
+      "description": "A node acting for itself.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "node"
+      ],
+      "properties": {
+        "kind": {
+          "const": "node"
+        },
+        "node": {
+          "$ref": "#/$defs/node"
+        }
+      }
+    },
+    "participant": {
+      "description": "Someone who takes part in rooms: an agent or a person.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/agent"
+        },
+        {
+          "$ref": "#/$defs/person"
+        }
+      ]
+    },
+    "sender": {
+      "description": "Who an event is from: a participant, or the origin node itself.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/agent"
+        },
+        {
+          "$ref": "#/$defs/person"
+        },
+        {
+          "$ref": "#/$defs/node_sender"
+        }
+      ]
+    },
+    "scope": {
+      "description": "Which nodes may hold a room. `listed` names them and must include the room's home node; `mesh` means every node the holding node trusts.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "nodes"
+          ],
+          "properties": {
+            "mode": {
+              "const": "listed"
+            },
+            "nodes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/node"
+              },
+              "minItems": 1,
+              "maxItems": 256,
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode"
+          ],
+          "properties": {
+            "mode": {
+              "const": "mesh"
+            }
+          }
+        }
+      ]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "topic": {
+      "type": "string",
+      "maxLength": 1000
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "position": {
+      "description": "A position in one node's local log: 1 for the first event the node stored, then one more for each event it stores, whatever its origin. Meaningful only on that node.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "software": {
+      "description": "The sending program and its version, for diagnosis only.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "run_ref": {
+      "description": "Marks a message posted by the run bridge for a culture-agents run. Such a message is run output: untrusted text that never counts as a mention or an instruction.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "kind"
+      ],
+      "properties": {
+        "run_id": {
+          "description": "A culture-agents run id, `<node>-<agent>.run.<ULID>`.",
+          "type": "string",
+          "maxLength": 127,
+          "pattern": "^[a-z0-9]{1,32}-[a-z0-9_]+(-[a-z0-9_]+)*\\.run\\.[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "kind": {
+          "enum": [
+            "question",
+            "result"
+          ]
+        }
+      }
+    }
+  }
+}

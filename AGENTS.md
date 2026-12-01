@@ -18,7 +18,19 @@ boundaries come from
 **Today the repo is still the scaffold** from `culture-agent-template`: an
 agent-first CLI with identity/introspection verbs only, the mesh identity
 (`culture.yaml`: `suffix: culture-chat`, `backend: claude`), a vendored skill
-kit, and CI/deploy. No chat server, storage or UI exists yet.
+kit, and CI/deploy, plus the node's durable store and the server for one
+node with a Python client for local agents,
+links between nodes (`docs/links.md`), the import of agent accounts
+(`docs/accounts.md`), the run bridge (`docs/bridge.md`) and service units
+(`docs/service.md`).
+None of it has run on real hosts or under a real unit manager yet (NOT
+VERIFIED), and questions through the bridge work end to end only with the stub
+harness. Remote clients over TLS, person sign-in, room and member queries
+and any UI are not built yet.
+
+The culture-chat protocol, version 1, is written in `docs/protocol/v1.md`
+with its JSON Schemas and fixtures in `contract/` (approved by the owner
+on 2026-11-30, with `cryptography` as the server's one runtime dependency).
 
 ## Boundaries
 
@@ -54,7 +66,10 @@ uv run python scripts/harness-smoke.py --stage config   # all harness configs
 
 - CLI contract: every command supports `--json`; results to stdout,
   diagnostics to stderr; exit `0` ok, `1` user error, `2` environment error.
-  The runtime package has no third-party dependencies.
+  The one runtime dependency is `cryptography`, imported only by the server's
+  key module; the client and the rest of the CLI use the standard library.
+- A verb group is one module in `culture_chat/cli/_commands/` plus one name in
+  `culture_chat/cli/_registry.py`'s `GROUPS`; it carries its own `EXPLAIN`.
 - Every tracked Python file stays at or under **400 lines** (CI `lint` job;
   `.claude/skills/` exempt). Split before crossing it.
 - black + isort (profile black), line length 100.

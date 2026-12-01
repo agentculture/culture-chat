@@ -1,0 +1,410 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://culture.dev/contract/agents/error.json",
+  "title": "Error response",
+  "description": "Body of every non-2xx response. HTTP status, CLI exit code and retryability per code are fixed in api.json `errors` and README.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "error"
+  ],
+  "properties": {
+    "error": {
+      "$ref": "#/$defs/error"
+    }
+  },
+  "$defs": {
+    "code": {
+      "enum": [
+        "invalid",
+        "denied",
+        "not_found",
+        "conflict",
+        "limit_reached",
+        "admission_held",
+        "unsupported",
+        "incompatible_version",
+        "unavailable",
+        "internal"
+      ]
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/code"
+        },
+        "message": {
+          "description": "One human-readable sentence; for environment errors it includes a remediation hint.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "capability": {
+          "description": "unsupported only: the capability that was refused.",
+          "$ref": "capabilities.json#/$defs/capability_name"
+        },
+        "field": {
+          "description": "invalid only (optional): JSON Pointer to the offending request field, or a query/path parameter name.",
+          "type": "string",
+          "maxLength": 200
+        },
+        "run_id": {
+          "description": "The run the error concerns, when there is one. Required for conflict.",
+          "$ref": "common.json#/$defs/run_id"
+        },
+        "client_api_version": {
+          "$ref": "common.json#/$defs/api_version"
+        },
+        "server_api_version": {
+          "$ref": "common.json#/$defs/api_version"
+        },
+        "idempotency_key": {
+          "description": "conflict only: present when the conflict is an idempotency key that was already used with a different request. `run_id` is then the run the key belongs to.",
+          "$ref": "common.json#/$defs/idempotency_key"
+        },
+        "question_id": {
+          "description": "The question the error concerns, when there is one (for example a second answer to one question).",
+          "$ref": "common.json#/$defs/question_id"
+        },
+        "limit": {
+          "description": "limit_reached only: the configured limit that refused the submit.",
+          "$ref": "#/$defs/limit"
+        },
+        "signal": {
+          "description": "admission_held only: the admission signal that held the submit, as the core read it.",
+          "$ref": "#/$defs/held_signal"
+        },
+        "retry_after_ms": {
+          "description": "unavailable only (optional): the core expects the same request to work after about this many milliseconds, for example while it reattaches to the run's worker after a restart.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600000
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "const": "unsupported"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "capability"
+            ],
+            "properties": {
+              "retryable": {
+                "const": false
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "capability"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "const": "incompatible_version"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "client_api_version",
+              "server_api_version"
+            ],
+            "properties": {
+              "retryable": {
+                "const": false
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "client_api_version"
+                  ]
+                },
+                {
+                  "required": [
+                    "server_api_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "const": "invalid"
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "field"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "const": "conflict"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "run_id"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "const": "unavailable"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "retryable": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "enum": [
+                  "invalid",
+                  "denied",
+                  "not_found",
+                  "internal"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "retryable": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "const": "limit_reached"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "limit"
+            ],
+            "properties": {
+              "retryable": {
+                "const": true
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "limit"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "const": "admission_held"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "signal"
+            ],
+            "properties": {
+              "retryable": {
+                "const": true
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "signal"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "const": "conflict"
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "idempotency_key"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "idempotency_key"
+            ]
+          },
+          "then": {
+            "properties": {
+              "retryable": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "const": "unavailable"
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "retry_after_ms"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "limit": {
+      "description": "A limit the operator configured on this core, as it stood when it refused a submit. Nothing is queued: the caller retries later or submits elsewhere.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "value",
+        "active"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "capabilities.json#/$defs/limit_name"
+        },
+        "value": {
+          "description": "The configured maximum number of active runs.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "active": {
+          "description": "How many runs counted against the limit when the submit was refused.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "repo": {
+          "description": "runs_per_repository only: the canonical repository path the limit was reached for.",
+          "$ref": "common.json#/$defs/repo_path"
+        }
+      }
+    },
+    "held_signal": {
+      "description": "An admission signal that held a submit on this core's host, as it stood when the core refused it (planned, part two). Nothing is queued: the caller retries later or submits to another host.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "state",
+        "observed_at"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "capabilities.json#/$defs/signal_name"
+        },
+        "state": {
+          "description": "hold: the signal says not to start new work. unknown: the signal is missing or stale, which refuses a submit from another host (a local submit is admitted with a warning instead).",
+          "enum": [
+            "hold",
+            "unknown"
+          ]
+        },
+        "observed_at": {
+          "description": "The time the signal's publisher stamped on the reading, or null when there is no reading.",
+          "$ref": "common.json#/$defs/nullable_timestamp"
+        }
+      }
+    }
+  }
+}

@@ -15,9 +15,16 @@ read it before designing anything non-trivial here.
 
 **Today the repo is still the scaffold** cloned from
 [`culture-agent-template`](https://github.com/agentculture/culture-agent-template)
-(0.10.0): an agent-first CLI with identity/introspection verbs only, the mesh
-identity, the vendored skill kit, and the CI/deploy baseline. No chat server,
-storage, or UI exists yet. Keep that distinction honest — see
+(0.10.0), plus the first D3 pieces: the protocol (`docs/protocol/v1.md`), the
+node's durable store, and the server for **one node** with a Python client for
+local agents (rooms, threads, mentions, presence, history over a Unix socket),
+links between nodes (`docs/links.md`), the import of agent accounts
+(`docs/accounts.md`), the run bridge (`docs/bridge.md`) and service units
+(`docs/service.md`).
+None of it has run on real hosts or under a real unit manager yet (NOT
+VERIFIED), and questions through the bridge work end to end only with the stub
+harness. Remote clients over TLS, person sign-in, room and member queries
+and any UI are not built yet. Keep that distinction honest — see
 [Roadmap](#roadmap-planned).
 
 ## Product boundaries (from culture-agents#2)
@@ -73,24 +80,44 @@ for tooling (e.g. a PR fixer) — keep it in sync if those commands change.
 ## Architecture (as it exists today)
 
 - **`culture_chat/cli/`** — the agent-first CLI, cited (cite-don't-import) from
-  teken's `python-cli` reference; the runtime package has **no third-party
-  dependencies** (`teken` is dev-only). `cli/__init__.py` builds the argparse
-  tree, calling each verb module's `register(sub)` from `cli/_commands/`
-  explicitly (a new verb or noun group must be wired in there);
+  teken's `python-cli` reference (`teken` is dev-only). `cli/__init__.py`
+  builds the argparse tree from `cli/_registry.py`'s `GROUPS`: each verb group
+  is one module in `cli/_commands/` with `register(sub)`, and a chat group also
+  carries its own `EXPLAIN` and `COMMANDS`, so adding a group is one module
+  plus one name in `GROUPS`; `cli/_chat.py` holds the shared sign-in and noun
+  helpers;
   `_output.py` / `_errors.py` hold the output contract. Contract:
   every command supports `--json`; results to stdout, errors/diagnostics to
   stderr (never mixed); exit `0` success, `1` user error, `2` environment
   error, `3+` reserved. New chat-facing verbs must follow the same contract —
   `teken cli doctor . --strict` enforces it in CI.
-- **`culture_chat/explain/catalog.py`** — markdown bodies for `explain <path>`;
-  every new noun/verb needs an entry so `explain` (and the agent-first rubric)
-  can describe it.
+- **`culture_chat/explain/catalog.py`** — markdown bodies for `explain <path>`
+  of the agent-first verbs; chat groups keep theirs in their module's
+  `EXPLAIN`. Every noun/verb needs an entry (`tests/test_cli_chat.py` checks).
+- **Server and client** — `culture_chat/server/` runs one node
+  (`culture-chat server run`): `keys.py` (the Ed25519 node key, the only
+  importer of `cryptography`, the one runtime dependency), `accounts.py`
+  (agent accounts, scrypt hashes), `rules.py` (the origin's checks),
+  `node.py` (originate and sign, then `commit`: store, then deliver),
+  `session.py` / `delivery.py` (the client protocol), `main.py` (socket,
+  lock, start and stop). `culture_chat/client.py` is the standard-library
+  client the CLI and the bridge use; `culture_chat/paths.py` resolves the
+  socket, the state directory and the node name from `server.yaml`.
+  `culture_chat/store/` is the durable store. No module calls a model or
+  opens an IRC connection (`tests/test_boundaries.py`).
 - **Identity** — `culture.yaml` declares `suffix: culture-chat`,
   `backend: claude`, which makes this file the **mesh-resident prompt**.
   `whoami`/`doctor` read it at runtime; `doctor` mirrors `steward doctor`'s
   invariants. Its `_PROMPT_FILE` map must agree with the vendored
   `.claude/skills/agent-config/data/backend-fingerprints.yaml` and
   `docs/harness-invocations.yaml` (`tests/test_harness_registries.py`).
+- **Protocol (approved 2026-11-30)** — `docs/protocol/v1.md` defines the
+  culture-chat protocol, version 1, and `contract/` holds its JSON Schemas and
+  fixtures (rules in `contract/README.md`). `tests/test_contract.py` loads
+  every fixture against its schema with `culture_chat/protocol/schema_subset.py`
+  (re-exported at `tests/schema_subset.py`), a standard-library validator the
+  server also uses. The owner approved it on 2026-11-30, with `cryptography`
+  as the server's one runtime dependency.
 - **Harness smoke** — `scripts/harness-smoke.py` is the entry point; its stages
   live in `scripts/_harness_smoke/` and run the invocations in
   `docs/harness-invocations.yaml` (the single source of truth — edit there,
@@ -180,9 +207,12 @@ the repo or git history already records.
 Not built yet — tracked in culture-agents#2 (gate **D3 — communication split**,
 then **D6 — migration and deprecation**):
 
-- Communication server: rooms/threads/presence, stored messages, replay,
-  federation and bot/event APIs; agents attach optionally.
-- Inventory of agentirc protocol/federation/transport behaviors to preserve vs
-  sunset (decision 4 in the issue), plus history/identity/bot-client migration.
+- Remote clients over TLS, person sign-in, room and member queries, widening
+  a room's scope after creation, and bot/event APIs; agents attach optionally.
+- Acceptance of links, units and the bridge on real machines.
+- History, identity and bot-client migration (the list of agentirc behaviours
+  kept, changed or left to the IRC stack is decided: culture-agents
+  `docs/d3/agentirc-behaviours.md`).
 - irc-lens consolidation: console, web UI, CLI/MCP inspection, permissions.
-- Test: disconnecting culture-chat mid-run leaves culture-agents runs intact.
+- Acceptance: stopping culture-chat mid-run leaves culture-agents runs intact,
+  on real machines.

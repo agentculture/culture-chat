@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://culture.dev/contract/chat/thread.close.json",
+  "title": "Event `thread.close`",
+  "description": "Closes a thread: no further reply is accepted for it. Sent by the root message's sender or the room's owner.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "type",
+    "hlc",
+    "sender",
+    "room",
+    "data",
+    "sig"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "common.json#/$defs/event_id"
+    },
+    "type": {
+      "const": "thread.close"
+    },
+    "hlc": {
+      "$ref": "common.json#/$defs/hlc"
+    },
+    "sender": {
+      "$ref": "common.json#/$defs/participant"
+    },
+    "room": {
+      "$ref": "common.json#/$defs/room_id"
+    },
+    "trace": {
+      "$ref": "common.json#/$defs/trace"
+    },
+    "data": {
+      "$ref": "#/$defs/data"
+    },
+    "sig": {
+      "$ref": "common.json#/$defs/sig"
+    }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "thread"
+      ],
+      "properties": {
+        "thread": {
+          "$ref": "common.json#/$defs/event_id"
+        },
+        "reason": {
+          "$ref": "common.json#/$defs/reason"
+        }
+      }
+    }
+  }
+}

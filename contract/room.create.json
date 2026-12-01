@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://culture.dev/contract/chat/room.create.json",
+  "title": "Event `room.create`",
+  "description": "Creates a room. The room's id is this event's id; the origin node becomes the room's home node, and the sender its owner.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "type",
+    "hlc",
+    "sender",
+    "data",
+    "sig"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "common.json#/$defs/event_id"
+    },
+    "type": {
+      "const": "room.create"
+    },
+    "hlc": {
+      "$ref": "common.json#/$defs/hlc"
+    },
+    "sender": {
+      "$ref": "common.json#/$defs/participant"
+    },
+    "trace": {
+      "$ref": "common.json#/$defs/trace"
+    },
+    "data": {
+      "$ref": "#/$defs/data"
+    },
+    "sig": {
+      "$ref": "common.json#/$defs/sig"
+    }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "scope"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "common.json#/$defs/room_name"
+        },
+        "title": {
+          "$ref": "common.json#/$defs/title"
+        },
+        "topic": {
+          "$ref": "common.json#/$defs/topic"
+        },
+        "scope": {
+          "$ref": "common.json#/$defs/scope"
+        },
+        "irc_channel": {
+          "description": "The IRC channel this room's name was mapped from, when it was, for provenance only.",
+          "type": "string",
+          "pattern": "^#[^\\s,\\x07]{1,199}$"
+        }
+      }
+    }
+  }
+}

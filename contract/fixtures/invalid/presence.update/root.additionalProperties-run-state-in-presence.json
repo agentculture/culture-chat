@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "id": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.12",
+  "type": "presence.update",
+  "hlc": {
+    "wall_ms": 1764504000000,
+    "logical": 0
+  },
+  "sender": {
+    "kind": "agent",
+    "id": "thor-culture-chat"
+  },
+  "data": {
+    "participant": {
+      "kind": "agent",
+      "id": "thor-culture-chat"
+    },
+    "state": "online",
+    "status": "reviewing",
+    "active_run": "thor-culture-agents.run.01JDQ8A0B1C2D3E4F5G6H7J8K9"
+  },
+  "sig": "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+}

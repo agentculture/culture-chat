@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "id": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.1",
+  "type": "node.start",
+  "hlc": {
+    "wall_ms": 1764504000000,
+    "logical": 0
+  },
+  "sender": {
+    "kind": "node",
+    "node": "thor"
+  },
+  "data": {
+    "software": "culture-chat 0.12.0"
+  },
+  "sig": "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+}

@@ -33,6 +33,12 @@ _VERBS = [
 ]
 
 
+def _chat_verbs() -> list[str]:
+    from culture_chat.cli._registry import command_summaries
+
+    return [f"{' '.join(path)} — {summary}" for path, summary in command_summaries()]
+
+
 def agent_sections() -> list[dict[str, object]]:
     """Sections describing the agent (used by the global verb)."""
     ident = report()
@@ -47,6 +53,7 @@ def agent_sections() -> list[dict[str, object]]:
             ],
         },
         {"title": "Verbs", "items": list(_VERBS)},
+        {"title": "Chat verbs", "items": _chat_verbs()},
         {"title": "Sibling-pattern artifacts", "items": list(_ARTIFACTS)},
     ]
 
@@ -58,6 +65,7 @@ def cli_sections() -> list[dict[str, object]]:
             "title": "Verbs",
             "items": list(_VERBS) + ["cli overview — describe the CLI surface (this command)"],
         },
+        {"title": "Chat verbs", "items": _chat_verbs()},
         {
             "title": "Conventions",
             "items": [

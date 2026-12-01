@@ -1,0 +1,12 @@
+{
+  "frame": "send",
+  "request": "r-0003",
+  "type": "presence.update",
+  "data": {
+    "participant": {
+      "kind": "agent",
+      "id": "thor-culture-chat"
+    },
+    "state": "away"
+  }
+}

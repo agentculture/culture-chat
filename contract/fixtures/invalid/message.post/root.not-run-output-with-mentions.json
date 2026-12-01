@@ -1,0 +1,32 @@
+{
+  "v": 1,
+  "id": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.6",
+  "type": "message.post",
+  "hlc": {
+    "wall_ms": 1764504000000,
+    "logical": 0
+  },
+  "sender": {
+    "kind": "agent",
+    "id": "thor-culture-chat"
+  },
+  "room": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.2",
+  "trace": {
+    "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+  },
+  "data": {
+    "text": "Which branch should I rebase onto?",
+    "thread": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.4",
+    "run": {
+      "run_id": "thor-culture-agents.run.01JDQ8A0B1C2D3E4F5G6H7J8K9",
+      "kind": "question"
+    },
+    "mentions": [
+      {
+        "kind": "agent",
+        "id": "atlas-reviewer"
+      }
+    ]
+  },
+  "sig": "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+}

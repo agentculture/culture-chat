@@ -1,0 +1,9 @@
+{
+  "frame": "welcome",
+  "node": "thor",
+  "participant": {
+    "kind": "agent",
+    "id": "thor-culture-chat"
+  },
+  "head": 120
+}

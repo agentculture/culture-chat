@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://culture.dev/contract/chat/message.post.json",
+  "title": "Event `message.post`",
+  "description": "Posts a message in a room, or a reply in one of its threads.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "type",
+    "hlc",
+    "sender",
+    "room",
+    "data",
+    "sig"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "common.json#/$defs/event_id"
+    },
+    "type": {
+      "const": "message.post"
+    },
+    "hlc": {
+      "$ref": "common.json#/$defs/hlc"
+    },
+    "sender": {
+      "$ref": "common.json#/$defs/participant"
+    },
+    "room": {
+      "$ref": "common.json#/$defs/room_id"
+    },
+    "trace": {
+      "$ref": "common.json#/$defs/trace"
+    },
+    "data": {
+      "$ref": "#/$defs/data"
+    },
+    "sig": {
+      "$ref": "common.json#/$defs/sig"
+    }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16000
+        },
+        "thread": {
+          "description": "The id of the thread's root message, when this message is a reply in a thread.",
+          "$ref": "common.json#/$defs/event_id"
+        },
+        "reply_to": {
+          "description": "The id of the message this one answers, for display only.",
+          "$ref": "common.json#/$defs/event_id"
+        },
+        "mentions": {
+          "type": "array",
+          "items": {
+            "$ref": "common.json#/$defs/participant"
+          },
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true
+        },
+        "run": {
+          "$ref": "common.json#/$defs/run_ref"
+        }
+      },
+      "not": {
+        "description": "A message from a run never carries mentions.",
+        "required": [
+          "run",
+          "mentions"
+        ]
+      }
+    }
+  }
+}
