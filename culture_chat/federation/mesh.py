@@ -3,8 +3,17 @@
 :func:`start` returns ``None`` (links off) unless a listen address is given or
 the peers file names a node to dial. Then it writes the link certificate, reads
 the trust list (an invalid one stops the node), listens, and dials each peer
-with backoff from 1 to 60 seconds. Each connection gets a TLS context made from
-the trust list as it is on disk at that moment.
+with backoff from 1 to 60 seconds (:mod:`.dial`). Each connection gets a TLS
+context made from the trust list as it is on disk at that moment.
+
+Every :data:`TRUST_CHECK_EVERY` seconds the mesh reads the trust list and the
+peers file again if they changed (:mod:`.watch`). A link whose peer left the
+trust list, or whose key no longer matches the entry, is closed with ``bye``
+``policy``; an invalid list closes every link. When the list gains a node, a
+neighbour that sent events of that origin which were refused as
+``unknown_origin`` has its link closed the same way, and the next link asks it
+(``resume``) to replay from before the first of them. A peer removed from the
+peers file is no longer dialled, and a link this node dialled to it is closed.
 """
 
 from __future__ import annotations
@@ -19,16 +28,22 @@ from typing import Any
 
 from culture_chat.federation import tlsctx
 from culture_chat.federation.audit import Audit, write_status
+from culture_chat.federation.dial import Dialler
 from culture_chat.federation.link import Link
 from culture_chat.federation.trust import TrustList, parse_address, read_peers
+from culture_chat.federation.watch import PeersWatch, Rewinds, TrustWatch
 from culture_chat.protocol.contract import problems
 from culture_chat.protocol.framing import MAX_LINE, decode, encode
 from culture_chat.server.node import SOFTWARE, Node
-from culture_chat.store import StoredEvent
+from culture_chat.store import Cursor, StoredEvent
 
 log = logging.getLogger(__name__)
 
-BACKOFF_MIN, BACKOFF_MAX = 1.0, 60.0
+TRUST_CHECK_EVERY = 1.0
+#: Connections accepted but not yet a link (TLS handshake and ``hello``); one more is
+#: closed at once.
+MAX_PENDING = 32
+_FROM_STORE = object()
 
 
 class Mesh:
@@ -37,12 +52,16 @@ class Mesh:
         self.listen = parse_address(listen) if listen else None
         self.trust_path, self.peers_path = state / "trust.json", state / "peers.json"
         self.cert = state / "link.crt"
-        self._trust: TrustList = TrustList([])
-        self._trust_mtime: int | None = None
+        self._trust_watch = TrustWatch(self.trust_path)
+        self._peers_watch = PeersWatch(self.peers_path)
+        self.rewinds = Rewinds()
+        self._resume_from: dict[str, Any] = {}
         self.links: dict[str, Link] = {}
+        self.diallers: dict[str, Dialler] = {}
         self.audit = Audit(state)
         self._server: asyncio.base_events.Server | None = None
         self._tasks: list[asyncio.Task] = []
+        self._pending = 0
         self.port: int | None = None
         self.stopping = False
 
@@ -50,35 +69,61 @@ class Mesh:
 
     @property
     def trust(self) -> TrustList:
-        try:
-            mtime = self.trust_path.stat().st_mtime_ns
-        except FileNotFoundError:
-            mtime = None
-        if mtime != self._trust_mtime:
-            try:
-                self._trust = TrustList.load(self.trust_path)
-            except ValueError:  # refuse every peer until the file is fixed
-                log.exception("the trust list is invalid, every peer is refused")
-                self._trust = TrustList([])
-            self._trust_mtime = mtime
-        return self._trust
+        return self.refresh_trust()
 
-    def _context(self, server: bool) -> ssl.SSLContext:
-        return tlsctx.context(server=server, cert=self.cert, key=self.key_path, trust=self.trust)
+    def refresh_trust(self) -> TrustList:
+        """The trust list as on disk now; closes the links a change no longer allows."""
+        before = self._trust_watch.refresh()
+        if before is not None:
+            self._trust_changed(before)
+        return self._trust_watch.trust
+
+    def _trust_changed(self, before: TrustList) -> None:
+        now, valid = self._trust_watch.trust, self._trust_watch.valid
+        for link in tuple(self.links.values()):
+            if not valid:
+                link.close("policy", "this node's trust list is invalid")
+            elif now.node_of(link.peer_der) != link.peer:
+                link.close("policy", "revoked: no longer in this node's trust list")
+        gained = set(now.names()) - set(before.names())
+        if valid and gained:
+            self._replay_refused(gained)
+
+    def _replay_refused(self, gained: set[str]) -> None:
+        for peer, point in self.rewinds.take(gained).items():
+            held = self._resume_from.get(peer, _FROM_STORE)
+            if held is _FROM_STORE or (held is not None and _before(point, held)):
+                self._resume_from[peer] = point
+            link = self.links.get(peer)
+            if link is not None:
+                link.close("policy", "the trust list gained an origin; resuming from earlier")
+
+    def note_unknown_origin(self, peer: str, origin: str, before: Cursor | None) -> None:
+        self.rewinds.note(peer, origin, before)
+
+    def resume_point(self, peer: str) -> Cursor | None:
+        """Where the next link to ``peer`` asks it to replay from (a rewind is taken once)."""
+        held = self._resume_from.pop(peer, _FROM_STORE)
+        return self.node.store.cursor(peer) if held is _FROM_STORE else held
+
+    def context(self, server: bool) -> ssl.SSLContext:
+        return tlsctx.context(
+            server=server, cert=self.cert, key=self.key_path, trust=self.refresh_trust()
+        )
 
     # -- start and stop ------------------------------------------------------------
 
     async def start(self) -> None:
         tlsctx.write_cert(self.key_path, self.node.name, self.cert)
         TrustList.load(self.trust_path)  # raises: an invalid trust list stops the node
-        peers = read_peers(self.peers_path)
+        read_peers(self.peers_path)  # raises: an invalid peers file stops the node
         self.node.listeners.append(self._on_stored)
         if self.listen:
             host, port = self.listen
             self._server = await asyncio.start_server(self._accept, host, port, limit=MAX_LINE)
             self.port = self._server.sockets[0].getsockname()[1]
-        for name, address in peers:
-            self._tasks.append(asyncio.create_task(self._dial_loop(name, address)))
+        self._check_files()
+        self._tasks.append(asyncio.create_task(self._watch()))
         self.changed()
 
     async def stop(self) -> None:
@@ -87,6 +132,8 @@ class Mesh:
             self._server.close()
         for task in self._tasks:
             task.cancel()
+        for dialler in self.diallers.values():
+            dialler.stop()
         for link in tuple(self.links.values()):  # a snapshot: closing a link drops it from the dict
             link.close("shutdown")
             with contextlib.suppress(Exception):
@@ -95,6 +142,33 @@ class Mesh:
 
     def info(self) -> dict[str, Any]:
         return {"listen": f"{self.listen[0]}:{self.port}" if self.listen else None}
+
+    # -- the files, checked every TRUST_CHECK_EVERY seconds ----------------------------
+
+    async def _watch(self) -> None:
+        while not self.stopping:
+            await asyncio.sleep(TRUST_CHECK_EVERY)
+            try:
+                self._check_files()
+            except Exception:  # a failed check must not end the watch
+                log.exception("cannot check the trust list and peers file")
+
+    def _check_files(self) -> None:
+        self.refresh_trust()
+        if self._peers_watch.refresh():
+            self._dial(self._peers_watch.peers)
+
+    def _dial(self, peers: dict[str, tuple[str, int]]) -> None:
+        for name, dialler in tuple(self.diallers.items()):
+            if peers.get(name) != dialler.address:
+                del self.diallers[name]
+                dialler.stop()
+                link = self.links.get(name)
+                if link is not None and link.dialled_by == self.node.name:
+                    link.close("policy", "this node no longer dials it")
+        for name, address in peers.items():
+            if name not in self.diallers:
+                self.diallers[name] = Dialler(self, name, address)
 
     # -- what links report ---------------------------------------------------------
 
@@ -138,90 +212,69 @@ class Mesh:
     # -- connections ---------------------------------------------------------------
 
     async def _accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        if self._pending >= MAX_PENDING:
+            log.warning("closed a connection: %d handshakes are in progress", MAX_PENDING)
+            writer.transport.abort()
+            return
+        self._pending += 1
+        try:
+            link = await self._accepted(reader, writer)
+        except Exception:  # whatever the peer sent, the listener carries on
+            log.exception("a connection failed before it became a link")
+            writer.close()
+            link = None
+        finally:
+            self._pending -= 1
+        if link is not None:
+            await link.run()
+
+    async def _accepted(self, reader, writer) -> Link | None:
         try:
             await writer.start_tls(
-                self._context(server=True), ssl_handshake_timeout=tlsctx.HANDSHAKE_TIMEOUT
+                self.context(server=True), ssl_handshake_timeout=tlsctx.HANDSHAKE_TIMEOUT
             )
         except OSError as err:  # includes ssl.SSLError and TimeoutError
             log.info("refused a link before any frame: %s", err)
             writer.close()
-            return
-        await self._handshake(reader, writer, dialled_by=None, expect=None)
+            return None
+        return await self.handshake(reader, writer, dialled_by=None, expect=None)
 
-    async def _dial_loop(self, name: str, address: tuple[str, int]) -> None:
-        backoff = BACKOFF_MIN
-        while not self.stopping:
-            held = self.links.get(name)
-            if held is not None:
-                await held.done.wait()
-                backoff = BACKOFF_MIN
-            else:
-                try:
-                    reader, writer = await asyncio.wait_for(
-                        asyncio.open_connection(
-                            address[0],
-                            address[1],
-                            ssl=self._context(server=False),
-                            server_hostname="",
-                            ssl_handshake_timeout=tlsctx.HANDSHAKE_TIMEOUT,
-                            limit=MAX_LINE,
-                        ),
-                        tlsctx.HANDSHAKE_TIMEOUT * 2,
-                    )
-                except OSError as err:  # includes ssl.SSLError and TimeoutError
-                    log.info("cannot reach %s: %s", name, err)
-                else:
-                    if await self._handshake(
-                        reader, writer, dialled_by=self.node.name, expect=name
-                    ):
-                        backoff = BACKOFF_MIN
-            await asyncio.sleep(backoff)
-            backoff = min(backoff * 2, BACKOFF_MAX)
+    async def handshake(self, reader, writer, *, dialled_by: str | None, expect: str | None):
+        """Name the peer by its certificate, exchange ``hello``; the registered link or ``None``.
 
-    async def _handshake(self, reader, writer, *, dialled_by: str | None, expect: str | None):
-        """Name the peer by its certificate, exchange ``hello``, then run the link.
-
-        Returns whether a link ran. A certificate the trust list does not hold
-        exactly is closed before any frame is read.
+        A certificate the trust list does not hold exactly is closed before any frame is read.
         """
-        peer = self.trust.node_of(tlsctx.peer_der(writer.get_extra_info("ssl_object")))
+        der = tlsctx.peer_der(writer.get_extra_info("ssl_object"))
+        peer = self.refresh_trust().node_of(der)
         if peer is None or peer == self.node.name or (expect and peer != expect):
             log.info("refused a link: the peer's certificate is not %s", expect or "trusted")
             writer.close()
-            return False
-        writer.write(
-            encode(
-                {
-                    "frame": "hello",
-                    "protocol": 1,
-                    "node": self.node.name,
-                    "epoch": self.node.epoch,
-                    "software": SOFTWARE,
-                }
-            )
-        )
+            return None
+        writer.write(encode(self._hello()))
         try:
             hello = decode(await asyncio.wait_for(reader.readline(), tlsctx.HANDSHAKE_TIMEOUT))
         except (ValueError, OSError):  # includes FrameError, TimeoutError, ConnectionError
             writer.close()
-            return False
-        bye = None
-        if hello.get("frame") == "hello" and hello.get("protocol") != 1:
-            bye = ("unsupported_version", "this node speaks protocol 1")
-        elif problems("link.json#/$defs/hello", hello):
-            bye = ("protocol_error", "the first frame must be a valid hello")
-        elif hello["node"] != peer:
-            bye = ("policy", f"the trust list names this key {peer}, not {hello['node']}")
+            return None
+        bye = _hello_problem(hello, peer)
         if bye is not None:
             writer.write(encode({"frame": "bye", "reason": bye[0], "detail": bye[1]}))
             writer.close()
-            return False
-        link = Link(self, peer, reader, writer, dialled_by or peer, hello["epoch"])
+            return None
+        link = Link(self, peer, reader, writer, dialled_by or peer, hello["epoch"], der)
         if not self._register(link):
             link.close("policy", "a link to this node is already up")
-            return False
-        await link.run()
-        return True
+            return None
+        return link
+
+    def _hello(self) -> dict[str, Any]:
+        return {
+            "frame": "hello",
+            "protocol": 1,
+            "node": self.node.name,
+            "epoch": self.node.epoch,
+            "software": SOFTWARE,
+        }
 
     def _register(self, link: Link) -> bool:
         """One link per neighbour; when both dial at once, keep the one dialled by the
@@ -235,6 +288,21 @@ class Mesh:
         self.links[link.peer] = link
         self.changed()
         return True
+
+
+def _hello_problem(hello: dict[str, Any], peer: str) -> tuple[str, str] | None:
+    """The ``bye`` (reason, detail) a bad ``hello`` gets, or ``None``."""
+    if hello.get("frame") == "hello" and hello.get("protocol") != 1:
+        return "unsupported_version", "this node speaks protocol 1"
+    if problems("link.json#/$defs/hello", hello):
+        return "protocol_error", "the first frame must be a valid hello"
+    if hello["node"] != peer:
+        return "policy", f"the trust list names this key {peer}, not {hello['node']}"
+    return None
+
+
+def _before(point: Cursor | None, held: Cursor) -> bool:
+    return point is None or point.position < held.position
 
 
 async def start(node: Node, state: Path, key_path: Path, listen: str | None) -> Mesh | None:
