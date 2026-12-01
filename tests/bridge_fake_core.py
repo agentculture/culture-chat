@@ -66,6 +66,9 @@ class FakeCore:
         self.drop_submit_answers = 0
         #: Answer shapes to send broken (a required field dropped, not validated).
         self.corrupt: set[str] = set()
+        #: Answer shape -> fields to add to its answer, sent without validating (a core of a
+        #: newer minor that breaks its promise to answer a 4.0 caller in 4.0 shapes).
+        self.extra: dict[str, dict[str, Any]] = {}
         self.lock = threading.Lock()
         self._server: socketserver.UnixStreamServer | None = None
 
@@ -172,6 +175,8 @@ class FakeCore:
             shape = "error"
         if shape in self.corrupt:
             answer = {k: v for k, v in answer.items() if k not in ("state", "more")}
+        elif shape in self.extra:
+            answer = {**answer, **self.extra[shape]}
         else:
             self._valid(shape, answer)
         data = json.dumps(answer).encode()

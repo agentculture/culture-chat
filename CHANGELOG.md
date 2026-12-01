@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.2] - 2026-12-01
+
+### Changed
+
+- The run bridge now serves a culture-agents core of control API major 4 whose minor is equal to or newer than its own (4.0, 4.1, 4.7 ...) and still refuses another major and an older minor. Reason: the control API's contract makes a new response field a major change, so within one major the answers the bridge reads keep their 4.0 shapes; the core does not enforce that promise, so the bridge still validates every answer strictly against its vendored 4.0 schemas, unchanged (an answer that does not match is refused as internal), and the vendored files were compared with the 4.1 contract (one description text differs); the schemas stay the 4.0 ones and `API_VERSION` stays 4.0. Before, a core upgraded to 4.1 stopped every installed bridge.
+- The drift test against a culture-agents checkout (`CULTURE_CHAT_AGENTS_CONTRACT`) compares bytes against a 4.0 checkout and, against a newer minor of major 4, requires every file to be identical except its `description` text (a property named `description` is still compared). A request-side addition in a later minor fails this test although the bridge still works; it is a prompt to read the difference.
+- `docs/bridge.md` and `culture_chat/bridge/agents_contract/README.md` state the rule; the real-core tests ran against a 4.1 core.
+
+### Added
+
+- CI fails when SonarCloud holds an issue left Open or Confirmed for the pull request or the branch (`scripts/sonar_open_issues.py`, cited from culture-agents, run after the scan). An issue marked Accepted on SonarCloud does not fail it. The quality gate alone let such issues through.
+
 ## [0.12.1] - 2026-12-01
 
 ### Changed

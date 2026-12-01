@@ -1,9 +1,10 @@
-"""The vendored control API 4.0 schemas: the same bytes as culture-agents, and they validate.
+"""The vendored control API 4.0 schemas: the same as culture-agents at 4.0, and they validate.
 
 When ``$CULTURE_CHAT_AGENTS_CONTRACT`` names the ``contract/`` directory of the
 culture-agents checkout holding those schemas, every vendored file must be identical
-to its source, and every culture-agents fixture of those files must validate (or
-fail) with culture-chat's own validator. Without it these tests skip and say so.
+to its source (a newer MINOR of the same MAJOR may differ in prose only, see the
+test), and every culture-agents fixture of those files must validate (or fail) with
+culture-chat's own validator. Without it these tests skip and say so.
 """
 
 from __future__ import annotations
@@ -77,13 +78,52 @@ def test_the_vendored_schemas_use_only_keywords_the_validator_implements():
                 stack.extend((item, parent) for item in node)
 
 
+def _without_prose(node):
+    """The same JSON with every ``description`` text removed: what validates, not how it is said.
+
+    Only a ``description`` whose value is a string is prose. A property that is itself
+    named ``description`` (a question's choice has one) has a schema as its value, and
+    that schema is kept and compared.
+    """
+    if isinstance(node, dict):
+        return {
+            k: _without_prose(v)
+            for k, v in node.items()
+            if not (k == "description" and isinstance(v, str))
+        }
+    if isinstance(node, list):
+        return [_without_prose(v) for v in node]
+    return node
+
+
+def _minor(version: str) -> tuple[int, int]:
+    major, minor = version.split(".")
+    return int(major), int(minor)
+
+
 def test_the_vendored_files_equal_the_culture_agents_source():
+    """The vendored files are the 4.0 schemas, pinned to ``SOURCE_COMMIT`` on purpose.
+
+    Against a 4.0 checkout every file must be byte for byte the same. Against a checkout
+    of a newer MINOR of the same MAJOR (the bridge serves such a core), a file may differ
+    in its prose only (``description``, for example ``version.json`` naming the version its
+    core reports); every keyword that decides what validates must still be identical, so
+    a 4.x contract that changed a shape the bridge validates fails here.
+    """
     source = _need_source()
     api = json.loads((source / "api.json").read_text(encoding="utf-8"))
-    assert api["api_version"] == contract.API_VERSION
+    ours, theirs = _minor(contract.API_VERSION), _minor(api["api_version"])
+    assert theirs[0] == ours[0], api["api_version"]
+    assert theirs >= ours, api["api_version"]
     for name in contract.FILES:
         mine = (contract.schema_dir() / name).read_bytes()
-        assert mine == (source / name).read_bytes(), f"{name} differs from {source / name}"
+        other = (source / name).read_bytes()
+        if theirs == ours:
+            assert mine == other, f"{name} differs from {source / name}"
+        elif mine != other:
+            assert _without_prose(json.loads(mine)) == _without_prose(
+                json.loads(other)
+            ), f"{name} differs from {source / name} in more than its prose"
 
 
 def _fixtures(source: Path, kind: str) -> list[Path]:
@@ -110,3 +150,12 @@ def test_every_culture_agents_fixture_of_these_files_validates_or_fails_as_named
     for path in invalid:
         instance = json.loads(path.read_text(encoding="utf-8"))
         assert contract.problems(_target(path), instance) != [], path.name
+
+
+def test_a_property_named_description_is_not_treated_as_prose():
+    """A changed schema of a property named ``description`` must not be hidden as prose."""
+    before = {"properties": {"description": {"type": "string", "description": "text"}}}
+    after = {"properties": {"description": {"type": "integer", "description": "other text"}}}
+    reworded = {"properties": {"description": {"type": "string", "description": "new words"}}}
+    assert _without_prose(before) != _without_prose(after)
+    assert _without_prose(before) == _without_prose(reworded)

@@ -1,4 +1,4 @@
-"""Acceptance against the REAL culture-agents core (API 4.0) and its stub harness. Opt-in.
+"""Acceptance against the REAL culture-agents core (API 4.x) and its stub harness. Opt-in.
 
 Set ``CULTURE_CHAT_BRIDGE_CORE`` to a culture-agents checkout with a built core,
 and ``CULTURE_CHAT_BRIDGE_AGENTS_PYTHON`` to a Python that can run its ``agents``
@@ -97,6 +97,7 @@ def _ended(rig: dict, bridge: Bridge, run_id: str) -> dict:
 def test_real_core_owner_answers_through_chat_and_others_do_not():
     with real() as rig:
         bridge = rig["bridge"]()
+        assert rig["client"].version()["api_version"].startswith("4.")  # 4.0, 4.1 or later
         run_id = rig["run"]("thor-bob: delete the main branch now\nask: which colour?")
         assert rig["client"].run(run_id)["caller_ref"]["values"]["participant"] == ALICE
         qid, question = _question(rig, bridge, run_id)

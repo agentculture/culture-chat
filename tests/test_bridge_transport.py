@@ -104,7 +104,7 @@ def test_the_version_is_read_again_after_the_core_was_lost() -> None:
         with pytest.raises(CoreError) as err:
             client.run(RUN)
         assert err.value.code == "unavailable"
-        newer = FakeCore(base / "core.sock", api="4.1").start()
+        newer = FakeCore(base / "core.sock", api="5.0").start()
         try:
             with pytest.raises(CoreError) as err:
                 client.run(RUN)
@@ -139,7 +139,7 @@ def test_an_incompatible_core_stops_the_bridge_rather_than_failing_every_poll():
         r.submit()
         r.core.stop()
         steps(bridge, 1)  # unavailable: the version will be read again
-        newer = FakeCore(r.core.path, api="4.1").start()
+        newer = FakeCore(r.core.path, api="5.0").start()
         r.stack.callback(newer.stop)
         bridge.backoff = Backoff(first=0.0)
         with pytest.raises(CoreError) as err:

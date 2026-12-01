@@ -230,13 +230,20 @@ it never cancels a run.
 
 **Version check.** At start, and before a submit (once per client of the core, before its first
 request, and again after the core was lost or sent an answer that does not validate), the bridge reads `GET /v1/version`. It refuses, naming both versions and writing nothing, a core
-of another major version, a core older than 4.0, and a core of a newer minor
-version than the vendored schemas (4.1 or later). The last is the safer choice:
-the contract calls adding a field a minor change, but the vendored Run schema is
-a closed object, so the bridge would refuse the newer core's answers as
-`internal` anyway, and validating leniently would let it act on values it was
-never checked against. A newer minor therefore needs the schemas copied again
-(`culture_chat/bridge/agents_contract/README.md`)
+of another major version and a core older than 4.0. It serves a core of major
+version 4 whose minor version is 4.0 or newer. The reason: the control API's
+contract says a client and a core of one major version are compatible when the
+core's minor version is not older, and it makes a new field in a response a
+major change, so within major version 4 the answers the bridge reads keep
+their 4.0 shapes. That is the contract's promise; the core does not enforce it,
+and on the routes the bridge calls the core reads the bridge's
+`Agents-Api-Version: 4.0` header only to refuse an incompatible client, never
+to shape an answer. Two things hold the promise up here. The bridge keeps
+validating every answer strictly against its vendored 4.0 schemas, which are
+unchanged; if a core ever breaks the promise, the bridge refuses that answer as
+`internal`, exactly as before. And for 4.1 the vendored files were compared
+with the 4.1 contract: they differ in one description text only. A core can
+therefore be upgraded within major version 4 before or after the bridge.
 
 ## Acceptance (task t10 of the D3 plan)
 
@@ -249,7 +256,7 @@ never checked against. A newer minor therefore needs the schemas copied again
 | A run without a conversation posts nowhere; a run on another member is not served | `tests/test_bridge_posts.py::test_a_run_without_a_conversation_posts_nowhere`, `::test_a_run_on_another_member_is_not_served` | fake core only |
 | With the switch off, the owner's reply is not passed on, the thread says so, and `agents runs answer` still works | `tests/test_bridge_replies.py::test_with_the_switch_off_the_owner_is_not_passed_on_and_the_token_still_answers`; `tests/test_bridge_real_core.py::test_real_core_with_the_switch_off_the_owner_is_not_passed_on_and_agents_answers` | fake core and real core with the real `agents` CLI |
 | A message posted by the bridge is a child of the run's root span and can be found from the run's trace | `tests/test_bridge_trace.py` (the post, the sampled flag, a notice, no trace, no derivation); `tests/test_bridge_real_core.py::test_real_core_owner_answers_through_chat_and_others_do_not` | fake core; the real core's `trace.traceparent` |
-| A core of another major, an older minor or a newer minor is refused naming both versions | `tests/test_bridge_core.py` | fake core |
+| A core of another major or an older minor is refused naming both versions; a core of a newer minor (4.1, 4.7) is served, and an answer that does not match the vendored 4.0 schemas is still refused | `tests/test_bridge_core.py` | fake core; the real-core tests also ran against a 4.1 core |
 | With the bridge stopped, no participant's presence shows run state | `tests/test_bridge_posts.py::test_with_the_bridge_stopped_no_presence_shows_run_state`, `::test_the_bridge_package_never_sends_presence_or_opens_a_network_socket` | real chat node (core not involved) |
 
 The real-core tests are opt-in: `CULTURE_CHAT_BRIDGE_CORE=<culture-agents
