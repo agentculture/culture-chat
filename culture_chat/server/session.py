@@ -8,6 +8,7 @@ the node's :meth:`~culture_chat.server.node.Node.commit` stores and delivers it.
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 import sys
 from typing import TYPE_CHECKING, Any
 
@@ -135,11 +136,7 @@ class Session:
     async def close(self) -> None:
         if self.why:
             who = self.agent or "a client that did not sign in"
-            print(
-                f"culture-chat: session of {who} closed by the node: {self.why}",
-                file=sys.stderr,
-                flush=True,
-            )
+            _log(f"session of {who} closed by the node: {self.why}")
         self.server.left(self)
         if not self.writer.is_closing():
             try:
@@ -255,6 +252,11 @@ class Session:
         except Refusal as refusal:
             self.error(refusal.code, refusal.detail, request)
             return
+        except (RuntimeError, sqlite3.Error) as err:  # the node failed, not the request
+            _log(f"could not store an event for {self.agent}: {type(err).__name__}: {err}")
+            detail = "the node could not store the event; send it again with the same request"
+            self.error("invalid", detail, request)
+            return
         self.write(_sent(request, stored.event["id"]))
 
     def _is_bridge(self) -> bool:
@@ -313,6 +315,10 @@ class Session:
         self.pending.append((stored.position, line))
         self.pending_bytes += len(line)
         self._check_output()
+
+
+def _log(line: str) -> None:
+    print(f"culture-chat: {line}", file=sys.stderr, flush=True)
 
 
 def _sent(request: str, event_id: str) -> dict[str, Any]:

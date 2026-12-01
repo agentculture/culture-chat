@@ -5,6 +5,7 @@ Protocol v1, "member.join", "message.post" and "Containment belongs to the room"
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -86,3 +87,29 @@ def test_an_event_of_a_room_whose_scope_still_holds_this_node_passes(tmp_path) -
         check(store, "thor", ME, "message.post", rid, {"text": "hi"})
     finally:
         store.close()
+
+
+# -- a failure to store answers the client and keeps the session ---------------
+
+
+def test_a_store_failure_on_send_is_answered_and_the_session_goes_on() -> None:
+    with running_node() as node:
+        with connect(node, "thor-alice") as alice:
+            room = alice.create_room("fragile")
+            alice.join(room)
+            db = sqlite3.connect(node.state / "node.db")
+            try:
+                db.execute(
+                    "CREATE TRIGGER boom BEFORE INSERT ON log "
+                    "WHEN json_extract(NEW.raw, '$.data.text') = 'boom' "
+                    "BEGIN SELECT RAISE(ABORT, 'boom'); END"
+                )
+                db.commit()
+            finally:
+                db.close()
+            with pytest.raises(ChatError) as caught:
+                alice.send("message.post", {"text": "boom"}, room=room, request="r-boom")
+            assert caught.value.code == "invalid"
+            assert caught.value.request == "r-boom"
+            assert alice.post(room, "the session is still open")
+        assert "could not store" in node.stderr_text()
