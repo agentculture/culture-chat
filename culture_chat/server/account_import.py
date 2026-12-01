@@ -20,8 +20,8 @@ from typing import Any
 
 from culture_chat.server.accounts import MESH_ID, STATES, Accounts, direct_entry, hash_matches
 
-NODE = re.compile(r"^[a-z0-9]{1,32}$")
-_HEX64 = re.compile(r"^[0-9a-f]{64}$")
+NODE = re.compile(r"^[a-z0-9]{1,32}\Z")
+_HEX64 = re.compile(r"^[0-9a-f]{64}\Z")
 
 
 class SourceError(ValueError):

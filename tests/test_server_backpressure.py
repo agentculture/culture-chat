@@ -81,4 +81,3 @@ def test_the_limit_is_stated_in_the_protocol() -> None:
 
     text = (Path(__file__).parent.parent / "docs" / "protocol" / "v1.md").read_text()
     assert f"{OUTPUT_LIMIT // (1024 * 1024)} MiB of unsent output" in text
-

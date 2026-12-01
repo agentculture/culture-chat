@@ -9,8 +9,9 @@ import secrets
 import time
 from typing import Any, NamedTuple
 
-NODE_RE = re.compile(r"^[a-z0-9]{1,32}$")
-ID_RE = re.compile(r"^([a-z0-9]{1,32})\.([0-7][0-9A-HJKMNP-TV-Z]{25})\.([1-9]\d{0,15})$", re.ASCII)
+# ``\Z``, not ``$``: Python's ``$`` also matches before a final newline (ECMA-262's does not).
+NODE_RE = re.compile(r"^[a-z0-9]{1,32}\Z")
+ID_RE = re.compile(r"^([a-z0-9]{1,32})\.([0-7][0-9A-HJKMNP-TV-Z]{25})\.([1-9]\d{0,15})\Z", re.ASCII)
 MAX_SEQ = 2**53 - 1
 SIGNING_PREFIX = b"culture-chat-event-v1\n"
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"

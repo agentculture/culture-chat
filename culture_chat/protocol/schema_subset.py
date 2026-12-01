@@ -14,6 +14,7 @@ vendors (``culture_chat/bridge/agents_contract/``). Annotation keywords
 
 from __future__ import annotations
 
+import functools
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -181,6 +182,31 @@ def _check_combinators(value: Any, schema: dict, base: str, reg: Registry, path:
     return errors
 
 
+@functools.lru_cache(maxsize=512)
+def ecma_pattern(pattern: str) -> re.Pattern[str]:
+    """A schema ``pattern`` compiled so that ``search`` behaves as ECMA-262 does.
+
+    JSON Schema patterns are ECMA-262 regular expressions, unanchored unless they
+    say ``^`` or ``$``. Python's ``$`` also matches just before a final newline; ECMA's
+    (without the multiline flag) only at the end of the string. So each ``$`` outside
+    a character class and not escaped becomes ``\\Z``; everything else is kept.
+    """
+    out, in_class, i = [], False, 0
+    while i < len(pattern):
+        char = pattern[i]
+        if char == "\\":
+            out.append(pattern[i : i + 2])
+            i += 2
+            continue
+        if char == "[":
+            in_class = True
+        elif char == "]":
+            in_class = False
+        out.append("\\Z" if char == "$" and not in_class else char)
+        i += 1
+    return re.compile("".join(out))
+
+
 def _type_ok(value: Any, wanted: str | list[str]) -> bool:
     names = [wanted] if isinstance(wanted, str) else wanted
     return any(_TYPES[name](value) for name in names)
@@ -199,7 +225,7 @@ def _check_string(value: str, schema: dict, path: tuple) -> list[Error]:
         errors.append(Error("minLength", path, f"{value!r} is shorter than {schema['minLength']}"))
     if "maxLength" in schema and len(value) > schema["maxLength"]:
         errors.append(Error("maxLength", path, f"string longer than {schema['maxLength']}"))
-    if "pattern" in schema and not re.search(schema["pattern"], value):
+    if "pattern" in schema and not ecma_pattern(schema["pattern"]).search(value):
         errors.append(Error("pattern", path, f"{value!r} does not match {schema['pattern']!r}"))
     return errors
 
@@ -221,7 +247,7 @@ def _check_object(value: dict, schema: dict, base: str, reg: Registry, path: tup
     props = schema.get("properties", {})
     patterns = schema.get("patternProperties", {})
     for name, item in value.items():
-        matched = [sub for pattern, sub in patterns.items() if re.search(pattern, name)]
+        matched = [sub for pattern, sub in patterns.items() if ecma_pattern(pattern).search(name)]
         for sub in matched:
             errors += _check(item, sub, base, reg, path + (name,))
         if name in props:
