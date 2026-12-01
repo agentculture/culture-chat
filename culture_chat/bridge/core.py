@@ -7,8 +7,8 @@ It follows the transport, version and error rules of culture-agents'
 - the socket is ``$CULTURE_AGENTS_SOCKET``, else
   ``$XDG_RUNTIME_DIR/culture-agents/core.sock``, else
   ``${XDG_STATE_HOME:-$HOME/.local/state}/culture-agents/core.sock``;
-- ``GET /v1/version`` first, refusing a core of another MAJOR, a lower MINOR or a higher
-  MINOR (see :func:`version_problem`: the vendored Run schema is a closed object);
+- ``GET /v1/version`` first, refusing a core of another MAJOR or a lower MINOR and serving
+  one of the same MAJOR with an equal or newer MINOR (see :func:`version_problem`);
 - ``Agents-Api-Version: 4.0`` on every request;
 - every request is checked against its schema before it is sent, and every answer
   after it is read; an answer that does not validate is ``internal`` and is never
@@ -57,13 +57,16 @@ def socket_path(env: Mapping[str, str] | None = None) -> Path:
 def version_problem(server: str, client: str = contract.API_VERSION) -> str | None:
     """Why the bridge refuses a core that reports ``server``, or ``None`` when it serves it.
 
-    The bridge serves one control API version: its own MAJOR and MINOR. A newer MINOR
-    is refused too, though the contract calls adding a field a minor change: the
-    vendored schemas are closed objects, so strict validation would refuse the newer
-    core's answers anyway (``internal`` on the first run read). Refusing at connect
-    names both versions and writes nothing; validating leniently would let a post
-    carry values the bridge was never checked against. A newer minor needs the
-    schemas copied again (``agents_contract/README.md``).
+    The bridge serves a core of its own MAJOR whose MINOR is equal to or newer than its
+    own; it refuses another MAJOR and an older MINOR. This is the contract's rule
+    (a client at ``C.x`` and a core at ``S.y`` are compatible when ``C == S`` and
+    ``y >= x``). In plain words: the bridge sends its own version on every request
+    (``Agents-Api-Version: 4.0``), and the contract makes a new field in a closed
+    response object a MAJOR change, so within one MAJOR a core answers a 4.0 client with
+    shapes the 4.0 schemas accept (a 4.1 core gives ``pending_questions`` only to a
+    caller that sent 4.1 or later). The bridge still validates every answer strictly
+    against its vendored 4.0 schemas, unchanged; a core that breaks that promise is
+    refused on that answer (``internal``), exactly as before.
     """
     found = re.fullmatch(r"(\d+)\.(\d+)", server or "")
     if not found:
@@ -75,11 +78,6 @@ def version_problem(server: str, client: str = contract.API_VERSION) -> str | No
         return f"{ours}, the core speaks {server} (another major version)"
     if s_minor < c_minor:
         return f"{ours}, the core speaks {server}, which is older than {client}"
-    if s_minor > c_minor:
-        return (
-            f"{ours}, the core speaks {server}, a newer minor version than the bridge's "
-            "schemas; copy the newer schemas into the bridge first"
-        )
     return None
 
 

@@ -235,7 +235,7 @@ def test_an_incompatible_core_after_a_restart_ends_bridge_run_with_exit_2():
         proc = _start(env, r)
         r.core.stop()  # the core goes away ...
         seen = _stderr_until(proc, "retrying with backoff")  # the bridge saw it go
-        newer = FakeCore(r.core.path, api="4.1").start()  # ... and a newer one answers
+        newer = FakeCore(r.core.path, api="5.0").start()  # ... and a newer one answers
         try:
             code = proc.wait(timeout=30)
             err = seen + proc.stderr.read().decode()
@@ -244,4 +244,4 @@ def test_an_incompatible_core_after_a_restart_ends_bridge_run_with_exit_2():
             proc.stdout.close()
             proc.stderr.close()
         assert code == 2
-        assert err.count("4.1") == 1
+        assert err.count("5.0") == 1

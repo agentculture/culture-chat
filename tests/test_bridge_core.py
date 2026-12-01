@@ -32,7 +32,16 @@ def test_the_socket_path_follows_the_culture_agents_rule():
 
 @pytest.mark.parametrize(
     "server, ok",
-    [("4.0", True), ("4.1", False), ("3.3", False), ("5.0", False), ("x", False)],
+    [
+        ("4.0", True),
+        ("4.1", True),
+        ("4.7", True),
+        ("4.10", True),
+        ("3.9", False),
+        ("3.3", False),
+        ("5.0", False),
+        ("x", False),
+    ],
 )
 def test_version_compatibility(server, ok):
     assert compatible(server) is ok
@@ -43,7 +52,7 @@ def test_version_compatibility(server, ok):
     [
         ("3.3", ("4.0", "3.3", "another major")),
         ("5.0", ("4.0", "5.0", "another major")),
-        ("4.1", ("4.0", "4.1", "newer minor")),
+        ("3.9", ("4.0", "3.9", "another major")),
     ],
 )
 def test_a_refused_core_is_named_with_both_versions(server, words):
@@ -52,17 +61,44 @@ def test_a_refused_core_is_named_with_both_versions(server, words):
     assert all(w in problem for w in words)
 
 
-def test_a_core_of_a_newer_minor_is_refused_clearly_not_as_an_invalid_answer():
+def test_a_core_of_an_older_minor_than_the_bridge_is_refused_naming_both_versions():
+    problem = version_problem("4.1", client="4.2")
+    assert problem
+    assert all(w in problem for w in ("4.2", "4.1", "older"))
+    assert version_problem("4.2", client="4.2") is None
+
+
+@pytest.mark.parametrize("api", ["4.1", "4.7"])
+def test_a_core_of_a_newer_minor_is_served(api):
+    with short_dir() as base:
+        core = FakeCore(base / "core.sock", api=api).start()
+        try:
+            client = CoreClient(core.path)
+            assert client.version()["api_version"] == api
+            assert client.node == "thor"
+            assert [q[1] for q in core.requests] == ["/v1/version"]
+        finally:
+            core.stop()
+
+
+@pytest.mark.parametrize("how", ["missing field", "extra field"])
+def test_a_newer_minor_core_answer_that_breaks_the_vendored_schema_is_still_refused(how):
+    """A 4.x core that answers a 4.0 caller in a shape the 4.0 schemas reject fails closed."""
     with short_dir() as base:
         core = FakeCore(base / "core.sock", api="4.1").start()
         try:
+            body = {"agent_id": "thor-worker", "harness": "stub", "repo": "/srv/repo", "task": "t"}
+            body["caller"] = {"kind": "agent", "id": "thor-alice"}
             client = CoreClient(core.path)
+            run_id = client.submit(body)["run"]["id"]
+            client.run(run_id)  # a valid 4.0 answer is served
+            if how == "missing field":
+                core.corrupt.add("run")
+            else:
+                core.extra["run"] = {"surprise": 1}
             with pytest.raises(CoreError) as err:
-                client.run(RUN)
-            assert err.value.code == "incompatible_version"
-            assert "4.1" in err.value.message
-            assert "4.0" in err.value.message
-            assert core.requests == [("GET", "/v1/version", None)]
+                client.run(run_id)
+            assert err.value.code == "internal"
         finally:
             core.stop()
 

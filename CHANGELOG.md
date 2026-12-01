@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.2] - 2026-12-01
+
+### Changed
+
+- The run bridge now serves a culture-agents core of control API major 4 whose minor is equal to or newer than its own (4.0, 4.1, 4.7 ...) and still refuses another major and an older minor. Reason: the bridge sends 4.0 on every request and the contract makes a new response field a major change, so within one major a core answers a 4.0 client with shapes the 4.0 schemas accept. The bridge still validates every answer strictly against its vendored 4.0 schemas, unchanged (an answer that does not match is refused as internal); the schemas stay the 4.0 ones and `API_VERSION` stays 4.0. Before, a core upgraded to 4.1 stopped every installed bridge.
+- The drift test against a culture-agents checkout (`CULTURE_CHAT_AGENTS_CONTRACT`) compares bytes against a 4.0 checkout and, against a newer minor of major 4, requires every file to be identical except its `description` text.
+- `docs/bridge.md` and `culture_chat/bridge/agents_contract/README.md` state the rule; the real-core tests ran against a 4.1 core.
+
 ## [0.12.1] - 2026-12-01
 
 ### Changed
