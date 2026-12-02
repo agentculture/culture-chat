@@ -197,6 +197,21 @@ the same moment: one embedding and one chat request. Both read the gateway's
 status before each request, so neither sends while it says hold. No lock between
 the two processes exists, and the design record asks for none.
 
+## Two compact programs
+
+Two accounts with the `compactor` mark naming the same room, each with its own
+compact program on the room's home node, read the same messages and may both
+send a compaction of the same stretch. The home node takes the first and refuses
+the second (`invalid`: "the stretch overlaps the compaction ..."), as it refuses
+any compaction whose stretch shares a place in display order with one it holds
+([`protocol/v1.md`](protocol/v1.md), `room.compaction`); the node checks and
+stores one event at a time, so the two cannot both pass. The second program
+logs the refusal, does not ask again for that stretch, and at its next pass
+reads the first one's compaction, so its next stretch starts after it. The cost
+is one wasted chat request at the gateway. No lock between the programs exists;
+one program per node is what `service install --with-compact` sets up.
+`tests/test_compaction_bounds.py::test_two_compact_programs_never_write_two_compactions_over_one_message`.
+
 ## Running it
 
 ```bash
@@ -226,9 +241,10 @@ unit (`service install --with-compact`) is in [`service.md`](service.md).
 
 ## The page
 
-A room's page shows the load and, where a compaction stands, a marker that opens
-to the compressed text and the originals ([`web.md`](web.md), "The load and
-compaction").
+A room's page shows the load and, where a compaction stands, a marker with the
+number of messages it stands for that opens to the compressed text and a link to
+the compaction's own page, which lists the originals 100 at a time
+([`web.md`](web.md), "The load and compaction").
 
 ## Tests
 
@@ -244,6 +260,7 @@ compaction").
 | a message post from the embed or compact account is refused, and neither is sent an event of a room not named for it | `tests/test_program_accounts_node.py` |
 | the page: the load falls, the marker opens to both texts, a person who is not the operator is refused | `tests/test_web_compaction.py`, `tests/test_web_browser_compaction.py` |
 | the process: readiness, SIGTERM, exit codes | `tests/test_compact_cli.py` |
+| the stretch's bounds at the home node (a thread reply, out of order, an overlap, two compact programs) and on a receiving node (a bound not held is taken, one held is checked) | `tests/test_compaction_bounds.py`, `tests/test_federation_new_types.py` |
 | a failing room (503, or an exception not expected): requests bounded across passes, the room after it compacted; the operator's ask after it was set aside; an answer with no text; a permanent refusal followed by new messages; "nothing to compact" said once; a crash written as one; a lone surrogate in the answer | `tests/test_compact_failures.py` |
 | the stretch: no character makes a line of its own, a literal backslash-n, bidirectional controls; the answer cleaned; a budget below `keep` refused | `tests/test_compact_units.py` |
 

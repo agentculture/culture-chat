@@ -21,6 +21,7 @@ from typing import Any
 from culture_chat.federation.trust import TrustList
 from culture_chat.protocol.contract import EVENT_TYPES, canonical_problem, problems
 from culture_chat.protocol.framing import MAX_SIGNING_INPUT
+from culture_chat.server.compaction_checks import bounds_problem
 from culture_chat.server.keys import NodeKey
 from culture_chat.server.rules import EVENT_RULES
 from culture_chat.store import Store, order_key, parse_id, signing_input
@@ -183,12 +184,19 @@ def _marked_rules(
     the compactor mark) on the origin's word, as for run output, and checks nothing of it.
     It refuses what no origin could have created: a sender that is not an agent, a sender
     that was not a member of the room at the event's place in display order (its latest
-    ``member.join`` or ``member.leave`` this node holds before the event is a join), or a
-    compaction away from the home node.
+    ``member.join`` or ``member.leave`` this node holds before the event is a join), a
+    compaction away from the home node, or one whose bounds, of those this node holds, are not
+    messages of the room (or are thread replies for a room's compaction) or are out of order.
+    A bound this node does not hold is not judged: the message may come later
+    (``server/compaction_checks.py``).
     """
     sender = event["sender"]
-    if etype == "room.compaction" and origin != room["home"]:
-        raise Refused("not_home", f"only the home node {room['home']} compacts the room")
+    if etype == "room.compaction":
+        if origin != room["home"]:
+            raise Refused("not_home", f"only the home node {room['home']} compacts the room")
+        wrong = bounds_problem(store, room["id"], event["data"], held=False)
+        if wrong:
+            raise Refused("invalid", wrong)
     if sender.get("kind") != "agent":
         raise Refused("not_permitted", f"only an agent account sends {etype}")
     if not store.member_at(room["id"], sender, order_key(event)):

@@ -19,6 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
+from culture_chat.server.compaction_checks import bounds_problem, overlap
 from culture_chat.store import Store
 
 
@@ -227,12 +228,20 @@ def _check_notice(ask: _Ask) -> None:
 
 
 def _check_compaction(ask: _Ask) -> None:
+    """The home node, membership, the thread, the stretch's bounds (messages of the room, not
+    thread replies for a room's compaction, ``first`` no later than ``last``) and no overlap
+    with a compaction it holds (``compaction_checks``)."""
     if ask.room["home"] != ask.node:
         raise Refusal("not_permitted", f"only the room's home node {ask.room['home']} compacts it")
     _member_of_open_room(ask)
-    for field in ("first", "last", "thread"):
-        if field in ask.data:
-            _message_in(ask.store, ask.data[field], ask.room["id"], field)
+    if "thread" in ask.data:
+        _message_in(ask.store, ask.data["thread"], ask.room["id"], "thread")
+    wrong = bounds_problem(ask.store, ask.room["id"], ask.data, held=True)
+    if wrong:
+        raise Refusal("invalid", wrong)
+    other = overlap(ask.store, ask.room["id"], ask.data)
+    if other:
+        raise Refusal("invalid", f"the stretch overlaps the compaction {other}")
 
 
 def _check_post(ask: _Ask) -> None:
