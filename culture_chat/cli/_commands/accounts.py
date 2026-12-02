@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from culture_chat.cli import _accounts_rooms
 from culture_chat.cli._chat import noun, verb
 from culture_chat.cli._errors import EXIT_USER_ERROR, CliError
 from culture_chat.cli._output import emit_result
@@ -19,14 +20,15 @@ COMMANDS = [
     (("accounts", "import"), "import agent accounts from each node's agentirc accounts.json"),
     (("accounts", "bridge"), "mark or unmark an account as this node's run bridge identity"),
     (("accounts", "web"), "mark or unmark an account as this node's web program (persons)"),
-    (("accounts", "compactor"), "mark or unmark an account as this node's compact program"),
     (("accounts", "owner"), "make an account a person's personal agent, or not"),
+    *_accounts_rooms.COMMANDS,
     (("accounts", "suspend"), "suspend an account added here (its open sessions end)"),
     (("accounts", "revoke"), "revoke an account added here (its open sessions end)"),
     (("accounts", "activate"), "make a suspended account active again"),
 ]
 
 EXPLAIN = {
+    **_accounts_rooms.EXPLAIN,
     ("accounts",): """\
 # culture-chat accounts
 
@@ -42,8 +44,9 @@ imported with `accounts import`; see `docs/accounts.md`.
 - `culture-chat accounts import <node>=<file>...` — import the IRC stack's accounts.
 - `culture-chat accounts bridge <mesh-id> --on|--off` — mark the run bridge's account.
 - `culture-chat accounts web <mesh-id> --on|--off` — mark the web program's account.
-- `culture-chat accounts compactor <mesh-id> --on|--off` — mark the compact program's account.
+- `culture-chat accounts compactor <mesh-id> --rooms <ids>|--off` — the compact program's account.
 - `culture-chat accounts owner <mesh-id> --person <email>|--off` — a person's personal agent.
+- `culture-chat accounts embed <mesh-id> --rooms <ids>|--off` — the embed program's account.
 - `culture-chat accounts suspend|revoke|activate <mesh-id>` — change the state of an
   account added here.
 - `culture-chat accounts overview` — list these verbs.
@@ -112,19 +115,6 @@ so clearing it closes the person sessions that account opened. An imported
 account cannot be marked (exit 1). Exit 1 for an unknown account.
 
     culture-chat accounts web thor-web --on [--state-dir DIR] [--json]
-""",
-    ("accounts", "compactor"): """\
-# culture-chat accounts compactor
-
-Marks an account added with `accounts add` as this node's compact program (`--on`),
-or clears the mark (`--off`). Only such an account may send a `room.compaction`, in
-a room homed on this node that it is a member of, and it sends nothing else but the
-`member.join` and `member.leave` that make it a member (`docs/protocol/v1.md`). The
-compact program itself is later work (planned). The mark is off by default, local to
-this node and read at each send. An imported account cannot be marked (exit 1).
-Exit 1 for an unknown account.
-
-    culture-chat accounts compactor thor-compact --on [--state-dir DIR] [--json]
 """,
     ("accounts", "owner"): """\
 # culture-chat accounts owner
@@ -206,8 +196,13 @@ def cmd_list(args: argparse.Namespace) -> int:
     else:
         lines = [
             f"{a['agent']} {a['state']}"
-            + "".join(f" {mark}" for mark in ("bridge", "web", "compactor") if a.get(mark))
+            + "".join(f" {mark}" for mark in ("bridge", "web") if a.get(mark))
             + (f" owner={a['owner']}" if a.get("owner") else "")
+            + "".join(
+                f" {mark}={','.join(a[mark]) or '(none)'}"
+                for mark in ("embed", "compactor")
+                if mark in a
+            )
             for a in listed
         ] or ["(no accounts)"]
         emit_result("\n".join(lines), json_mode=False)
@@ -231,7 +226,6 @@ def _mark(args: argparse.Namespace, mark: str) -> int:
     setter = {
         "bridge": accounts.set_bridge,
         "web": accounts.set_web,
-        "compactor": accounts.set_compactor,
     }[mark]
     try:
         setter(args.agent, args.on)
@@ -254,7 +248,7 @@ def cmd_web(args: argparse.Namespace) -> int:
 
 
 def cmd_compactor(args: argparse.Namespace) -> int:
-    return _mark(args, "compactor")
+    return _accounts_rooms.cmd_rooms(args, "compactor", _accounts, _SEE_LIST)
 
 
 def cmd_owner(args: argparse.Namespace) -> int:
@@ -266,6 +260,10 @@ def cmd_owner(args: argparse.Namespace) -> int:
     text = f"{args.agent} owner {owner or 'off'}"
     emit_result({"agent": args.agent, "owner": owner} if args.json else text, json_mode=args.json)
     return 0
+
+
+def cmd_embed(args: argparse.Namespace) -> int:
+    return _accounts_rooms.cmd_rooms(args, "embed", _accounts, _SEE_LIST)
 
 
 def cmd_suspend(args: argparse.Namespace) -> int:
@@ -334,16 +332,16 @@ def register(sub: argparse._SubParsersAction) -> None:
         changers.append(changer)
     bridge = verb(verbs, "bridge", "Mark an account as the run bridge's.", cmd_bridge)
     web = verb(verbs, "web", "Mark an account as the web program's.", cmd_web)
-    compactor = verb(verbs, "compactor", "Mark an account as the compact program's.", cmd_compactor)
     owner = verb(verbs, "owner", "Make an account a person's personal agent.", cmd_owner)
     owner.add_argument("agent", help=AGENT_HELP)
     whose = owner.add_mutually_exclusive_group(required=True)
     whose.add_argument("--person", help="The person's email.")
     whose.add_argument("--off", dest="person", action="store_const", const=None, help="No owner.")
-    for marked in (bridge, web, compactor):
+    for marked in (bridge, web):
         marked.add_argument("agent", help=AGENT_HELP)
         mark = marked.add_mutually_exclusive_group(required=True)
         mark.add_argument("--on", dest="on", action="store_true", help="Mark the account.")
         mark.add_argument("--off", dest="on", action="store_false", help="Clear the mark.")
-    for p in (add, lst, imp, bridge, web, compactor, owner, *changers):
+    _accounts_rooms.add_verbs(verbs, verb, {"embed": cmd_embed, "compactor": cmd_compactor})
+    for p in (add, lst, imp, bridge, web, owner, *changers):
         p.add_argument("--state-dir", help="State directory (default: XDG state dir).")

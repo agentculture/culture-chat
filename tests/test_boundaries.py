@@ -149,10 +149,22 @@ def test_the_dependency_check_finds_a_planted_model_client() -> None:
 IRC_MODULES = re.compile(r"(^|\.)(irc|pydle|bottom|miniirc|ircrobots|irc3)(\.|$)|twisted\.words")
 IRC_LINE = re.compile(r"^(NICK|USER|PASS|PRIVMSG|NOTICE|JOIN|CAP|SASL|AUTHENTICATE)\s")
 IRC_PORTS = {6667, 6697, 7000, 6660, 6668, 6669}
-HTTP_CLIENTS = re.compile(r"^(urllib\.request|http\.client|requests|httpx|aiohttp|urllib3)(\.|$)")
+#: Network clients no module but the two gateways imports: HTTP (and XML-RPC over it), WebSocket
+#: and gRPC.
+HTTP_CLIENTS = re.compile(
+    r"^(urllib\.request|http\.client|requests|httpx|aiohttp|urllib3|xmlrpc\.client|websockets"
+    r"|grpc)(\.|$)"
+)
 
 
-def irc_and_model_faults(source: str) -> list[str]:
+#: The two modules allowed an HTTP client: the embed and compact programs' gateway clients, which
+#: call the model gateway (the owner's answer to q1 of the D3 part two spec lifts the ban for the
+#: embed and compact modules by name). The ban stays for every other module, the node and the web
+#: program included; the IRC checks apply to these modules too.
+HTTP_ALLOWED = frozenset({"culture_chat/embed/gateway.py", "culture_chat/compact/gateway.py"})
+
+
+def irc_and_model_faults(source: str, http_allowed: bool = False) -> list[str]:
     """IRC client imports, IRC command lines and ports, and HTTP clients (how models are called)."""
     faults = []
     for node in ast.walk(ast.parse(source)):
@@ -160,11 +172,10 @@ def irc_and_model_faults(source: str) -> list[str]:
         if isinstance(node, ast.Import):
             names = [a.name for a in node.names]
         elif isinstance(node, ast.ImportFrom) and node.module:
-            names = [node.module]
+            # ``from http import client`` names the module through the imported name
+            names = [node.module] + [f"{node.module}.{a.name}" for a in node.names]
         for name in names:
-            if IRC_MODULES.search(name):
-                faults.append(f"imports {name}")
-            if HTTP_CLIENTS.search(name):
+            if IRC_MODULES.search(name) or (HTTP_CLIENTS.search(name) and not http_allowed):
                 faults.append(f"imports {name}")
         if isinstance(node, ast.Constant):
             if isinstance(node.value, str) and IRC_LINE.match(node.value):
@@ -177,13 +188,26 @@ def irc_and_model_faults(source: str) -> list[str]:
 def test_no_culture_chat_module_opens_an_irc_connection_or_calls_a_model() -> None:
     found = {}
     for path in sorted(PACKAGE.rglob("*.py")):
-        faults = irc_and_model_faults(path.read_text(encoding="utf-8"))
+        name = path.relative_to(REPO).as_posix()
+        faults = irc_and_model_faults(path.read_text(encoding="utf-8"), name in HTTP_ALLOWED)
         if faults:
-            found[str(path.relative_to(REPO))] = faults
+            found[name] = faults
     assert found == {}
 
 
+def test_the_http_client_ban_is_lifted_for_the_gateway_modules_only() -> None:
+    importers = sorted(
+        path.relative_to(REPO).as_posix()
+        for path in PACKAGE.rglob("*.py")
+        if any(f.startswith("imports") for f in irc_and_model_faults(path.read_text("utf-8")))
+    )
+    assert importers == sorted(HTTP_ALLOWED)  # it is used, and nowhere else
+    planted = "import http.client\nimport irc.client\n"
+    assert irc_and_model_faults(planted, http_allowed=True) == ["imports irc.client"]
+
+
 def test_the_irc_check_finds_a_planted_connection() -> None:
+    assert irc_and_model_faults("from http import client\n") == ["imports http.client"]
     planted = (
         "import socket\nimport irc.client\nfrom urllib.request import urlopen\n"
         "s = socket.create_connection(('127.0.0.1', 6667))\n"

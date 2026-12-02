@@ -19,6 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
+from culture_chat.server.compaction_checks import bounds_problem, overlap
 from culture_chat.store import Store
 
 
@@ -99,6 +100,9 @@ class Asker:
     #: Whether a person, personal agent or guest may send into a room now: its grant is at level
     #: ``write`` (``access.Reach.send_ok``, the one rule); ``None`` for an agent.
     may_send: Callable[[str | None], bool] | None = None
+    #: The embed mark, read now: such an account sends no event (``EMBED_FRAMES``), also when the
+    #: mark was set after its session opened.
+    is_embed: Callable[[], bool] = _no
 
 
 def check(
@@ -120,6 +124,8 @@ def check(
         raise Refusal("not_permitted", f"no rule of this node allows {etype}")
     if asker.role not in rule.roles:
         raise Refusal("not_permitted", f"a {_NAMES[asker.role]} may not send {etype}")
+    if asker.role == AGENT and asker.is_embed():
+        raise Refusal("not_permitted", "an embed account sends no event")
     if asker.role == AGENT and etype not in COMPACTOR_TYPES and asker.is_compactor():
         raise Refusal("not_permitted", "a compactor account sends only room.compaction")
     if rule.mark == "bridge" and not asker.is_bridge():
@@ -227,12 +233,20 @@ def _check_notice(ask: _Ask) -> None:
 
 
 def _check_compaction(ask: _Ask) -> None:
+    """The home node, membership, the thread, the stretch's bounds (messages of the room, not
+    thread replies for a room's compaction, ``first`` no later than ``last``) and no overlap
+    with a compaction it holds (``compaction_checks``)."""
     if ask.room["home"] != ask.node:
         raise Refusal("not_permitted", f"only the room's home node {ask.room['home']} compacts it")
     _member_of_open_room(ask)
-    for field in ("first", "last", "thread"):
-        if field in ask.data:
-            _message_in(ask.store, ask.data[field], ask.room["id"], field)
+    if "thread" in ask.data:
+        _message_in(ask.store, ask.data["thread"], ask.room["id"], "thread")
+    wrong = bounds_problem(ask.store, ask.room["id"], ask.data, held=True)
+    if wrong:
+        raise Refusal("invalid", wrong)
+    other = overlap(ask.store, ask.room["id"], ask.data)
+    if other:
+        raise Refusal("invalid", f"the stretch overlaps the compaction {other}")
 
 
 def _check_post(ask: _Ask) -> None:
@@ -323,6 +337,11 @@ CLIENT_FRAMES: dict[str, FrameRule] = {
 
 #: The query frames a client may send at protocol 2 (``Session.HANDLERS`` answers each).
 QUERY_FRAMES = ("rooms", "members", "threads", "presence", "peers")
+
+#: The row of the ``embed`` mark (the embed program's account): the only frames it may send
+#: after its hello. It reads the rooms its mark names and sends no event at all (no ``send``),
+#: and asks no query but ``rooms`` (``Session.handle`` refuses the rest, ``not_permitted``).
+EMBED_FRAMES = frozenset({"subscribe", "ping", "rooms"})
 
 #: The frames a guest may send after its hello.
 GUEST_FRAMES = frozenset(f for f, rule in CLIENT_FRAMES.items() if rule.after_hello and rule.guest)

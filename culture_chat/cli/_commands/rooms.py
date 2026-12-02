@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 
+from culture_chat.cli import _rooms_compact
 from culture_chat.cli._chat import client_args, noun, signed_in, verb
 from culture_chat.cli._output import emit_result
 from culture_chat.cli._text import run_label, visible
@@ -16,6 +17,7 @@ COMMANDS = [
     (("rooms", "list"), "the rooms you may see, and whether you joined them"),
     (("rooms", "members"), "a room's members and their state"),
     (("rooms", "threads"), "a room's threads, including a root nobody answered"),
+    _rooms_compact.COMMAND,
 ]
 
 _ROOM_ID = "Room id."
@@ -28,6 +30,7 @@ code), 2 when no node answers.
 """
 
 EXPLAIN = {
+    **_rooms_compact.EXPLAIN,
     ("rooms",): """\
 # culture-chat rooms
 
@@ -41,6 +44,8 @@ every verb takes that id (names resolve only inside the node in version 1).
 - `culture-chat rooms history <room>` — events in display order.
 - `culture-chat rooms list` / `members <room>` / `threads <room>` — what the node
   answers to the query frames (client protocol 2).
+- `culture-chat rooms compact <room>` — the operator asks the compact program to
+  compact a room now (`docs/compact.md`).
 - `culture-chat rooms overview` — list these verbs.
 """,
     ("rooms", "overview"): """\
@@ -235,3 +240,4 @@ def register(sub: argparse._SubParsersAction) -> None:
     threads = client_args(verb(verbs, "threads", "A room's threads.", cmd_threads))
     threads.add_argument("room", help=_ROOM_ID)
     threads.add_argument("--started", action="store_true", help="Only roots with a reply or close.")
+    _rooms_compact.add_verb(verbs, verb)

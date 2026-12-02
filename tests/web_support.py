@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from tests.db_roles_support import WEB_ROLE, login_as
 from tests.person_support import WEB
 from tests.server_support import Node, _read_line, short_dir
 
@@ -79,6 +80,8 @@ def web_env(node: Node | None, dsn: str | None, account: str = WEB) -> dict[str,
     env = {k: v for k, v in os.environ.items() if k != "CULTURE_CHAT_PG_DSN"}
     env["CULTURE_CHAT_AGENT"] = account
     env["CULTURE_CHAT_CREDENTIAL"] = node.secrets.get(account, "") if node else "none"
+    if node is not None:  # the state the web program shares with the compact program
+        env["CULTURE_CHAT_STATE_DIR"] = str(node.state)
     if dsn is not None:
         env["CULTURE_CHAT_PG_DSN"] = dsn
     return env
@@ -122,19 +125,33 @@ def running_web(
 
 @contextmanager
 def web_on_node(
-    dsn: str, config: dict | None = None, *, tap: bool = False, node_env: dict | None = None
+    dsn: str,
+    config: dict | None = None,
+    *,
+    tap: bool = False,
+    node_env: dict | None = None,
+    agents: tuple[str, ...] = (),
+    owners: dict[str, str] | None = None,
 ) -> Iterator[tuple[Node, Web, NodeTap | None]]:
-    """A node with a database, and a web program signed in to it as ``thor-web``.
+    """A node with a database, and a web program signed in to it as ``thor-web``, connected to
+    the database as a login role of the web role (``dsn`` is the admin's address).
 
-    With ``tap`` the web program reaches the node through a :class:`NodeTap`.
+    With ``tap`` the web program reaches the node through a :class:`NodeTap`; ``agents`` are
+    more accounts on the node, beside alice, bob and the web program's; ``owners`` makes an
+    account the personal agent of a person.
     """
     from tests.person_support import person_node
 
-    with person_node(dsn, env=node_env) as node:
+    with person_node(
+        dsn, ("thor-alice", "thor-bob", WEB, *agents), env=node_env, owners=owners
+    ) as node:
         tapped = NodeTap(node.socket, node.socket.parent / "tap.sock") if tap else None
         target = tapped.path if tapped else node.socket
         try:
-            with running_web(target, web_env(node, dsn), config) as web:
+            with (
+                login_as(dsn, dsn, WEB_ROLE) as web_dsn,
+                running_web(target, web_env(node, web_dsn), config) as web,
+            ):
                 yield node, web, tapped
         finally:
             if tapped:

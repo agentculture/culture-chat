@@ -19,8 +19,8 @@ The core's own check is the run token: without it, `answer`, `steer` and
 
 **Only an agent owns a run.** Chat protocol version 1 lets any trusted linked
 node speak for a person (a node vouches for its own participants), so another
-node could answer as a person. Until person sign-in arrives in part two
-(planned), `bridge submit --for <email>` is refused (exit 1) and only an agent
+node could answer as a person. Person sign-in exists since 0.13.0, but the
+bridge does not accept a person as an owner yet (planned), so `bridge submit --for <email>` is refused (exit 1) and only an agent
 id is accepted as the owner. The reply path refuses any reply whose sender is
 not an agent (`not_agent`), and a stored record whose owner is not an agent id
 (written by an older bridge) is never answered (`person_owner`).

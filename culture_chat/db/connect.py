@@ -25,6 +25,8 @@ POOL_TIMEOUT = 10.0  # seconds to wait for a free pooled connection
 #: A read or a write that would hang fails instead, and the next attempt starts afresh.
 STATEMENT_TIMEOUT_MS = 10_000
 LOCK_TIMEOUT_MS = 5_000
+#: The driver's base error, for a module that may not import psycopg itself.
+DriverError = psycopg.Error
 
 
 def dsn_from_env(environ: Mapping[str, str] | None = None) -> str:
@@ -61,10 +63,59 @@ def limit_waits(conn: psycopg.Connection) -> None:
     )
 
 
+#: What a program's login role holds, read as that role: its attributes, the program role
+#: migration 0005 made for it, every role it is a member of (directly or not), and whether it can
+#: read any column of the registry.
+_ROLE_SQL = (
+    "SELECT r.rolsuper, r.rolbypassrls, r.rolcreaterole, r.rolcreatedb, r.rolreplication, "
+    "(SELECT role_name::text FROM program_roles WHERE program = %s), "
+    "ARRAY(SELECT g.rolname::text FROM pg_catalog.pg_roles g WHERE g.oid <> r.oid "
+    "AND pg_has_role(r.oid, g.oid, 'MEMBER') ORDER BY 1), "
+    "has_any_column_privilege('people', 'SELECT') OR has_any_column_privilege('grants', 'SELECT') "
+    "OR has_any_column_privilege('consents', 'SELECT') "
+    "FROM pg_catalog.pg_roles r WHERE r.rolname = current_user"
+)
+_ATTRIBUTES = ("SUPERUSER", "BYPASSRLS", "CREATEROLE", "CREATEDB", "REPLICATION")
+
+
+def check_program_role(conn: psycopg.Connection, program: str) -> None:
+    """Refuse (:class:`DatabaseError`) a connection whose role is more than a login role of
+    ``program``'s role (``web`` or ``embed``; migration 0005): a superuser, a role with
+    BYPASSRLS, CREATEROLE, CREATEDB or REPLICATION, a member of any role but that one (directly
+    or not), or one that can read people, grants or consents. Run at each start, so a right
+    added after the migration is caught. The text names the roles, never an address."""
+    row = conn.execute(_ROLE_SQL, (program,)).fetchone()
+    if row is None or row[5] is None:
+        raise DatabaseError(f"the database names no {program} role (migration 0005)")
+    who, group, members = conn.info.user, row[5], list(row[6])
+    held = [name for name, on in zip(_ATTRIBUTES, row[:5]) if on]
+    if held:
+        raise DatabaseError(
+            f"the role {who} holds {', '.join(held)}: the {program} program connects only as a "
+            f"login role of {group} with no other right (docs/database.md)"
+        )
+    if members != [group]:
+        raise DatabaseError(
+            f"the role {who} must be a member of {group} and of no other role, and is a member "
+            f"of: {', '.join(members) or 'none'} (docs/database.md)"
+        )
+    if row[7]:
+        raise DatabaseError(
+            f"the role {who} can read people, grants or consents: the {program} program refuses "
+            "to start (docs/database.md)"
+        )
+
+
 def is_permanent(exc: BaseException) -> bool:
     """Whether a failed statement would fail the same way again: an integrity error (a foreign
     key whose row is gone, a check, a unique key). A lost connection or a timeout is not."""
     return isinstance(exc, psycopg.errors.IntegrityError)
+
+
+def refuses_data(exc: BaseException) -> bool:
+    """Whether a failed statement was refused for the data it carried (a value out of range, a
+    check, a key): the same data would be refused again. A lost connection or a timeout is not."""
+    return isinstance(exc, (psycopg.errors.DataError, psycopg.errors.IntegrityError))
 
 
 def split_dsn(dsn: str) -> tuple[str, dict[str, str]]:

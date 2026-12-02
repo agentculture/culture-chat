@@ -12,6 +12,8 @@ from typing import Any
 from culture_chat.web.history import History, is_run
 from culture_chat.web.html import esc
 from culture_chat.web.pages import layout
+from culture_chat.web.pages.compaction import LoadView, compaction_main, load_part, marker
+from culture_chat.web.pages.drawing import drawing_link
 from culture_chat.web.pages.layout import Frame, document, head, room_url, thread_url
 from culture_chat.web.pages.parts import composer, hidden, message, run_card
 
@@ -125,6 +127,13 @@ def _run_aside(history: History) -> str:
     )
 
 
+def _log_item(event: dict, me: str, history: History) -> str:
+    if event.get("type") == "room.compaction":
+        found = history.marker(event["id"])
+        return marker(event, found.count, found.resolved)
+    return message(event, me, replies=history.replies[event["id"]], room_view=True)
+
+
 def room_page(
     me: str,
     rooms: list[Room],
@@ -132,19 +141,30 @@ def room_page(
     history: History | None,
     presence: list[dict],
     members: int | None,
+    load: LoadView | None = None,
 ) -> bytes:
     frame = _room_frame(me, room, rooms, presence, "room")
     top = head(room.get("name", ""), _subtitle(room, members), _back())
     if history is None:
         return document(frame, f'<main id="main" class="room">{top}{_join_form(room)}</main>')
-    items = [
-        message(e, me, replies=history.replies[e["id"]], room_view=True) for e in history.shown()
-    ]
+    top = head(room.get("name", ""), _subtitle(room, members), _back(), drawing_link(room["id"]))
+    items = [_log_item(e, me, history) for e in history.shown()]
     frame.aside = _run_aside(history)
+    shown_load = load_part(room["id"], load) if load is not None else ""
     main = (
-        f'<main id="main" class="room">{top}{_log(items, "No messages yet.")}'
+        f'<main id="main" class="room">{top}{shown_load}{_log(items, "No messages yet.")}'
         f'{composer(room["id"], room.get("name", ""))}</main>'
     )
+    return document(frame, main)
+
+
+def compaction_page(
+    me: str, rooms: list[Room], room: Room, stretch: Any, presence: list[dict]
+) -> bytes:
+    frame = _room_frame(me, room, rooms, presence, "compaction")
+    frame.title = f"Compaction in {room.get('name', '')}"
+    top = head("Compaction", room.get("name", ""), _back(room))
+    main = f'<main id="main" class="page">{top}{compaction_main(room, me, stretch)}</main>'
     return document(frame, main)
 
 

@@ -56,8 +56,12 @@ class Reach:
         room_ok: Callable[[str | None], bool],
         mention_from: dict[str, Any] | None = None,
         send_ok: Callable[[str | None], bool] | None = None,
+        reader: bool = False,
     ):
         self.room_ok = room_ok
+        #: A reader (the embed account) follows the rooms it names that ``room_ok`` allows,
+        #: without joining them, and sends nothing (``delivery.Subscription``).
+        self.reader = reader
         #: Whether the session may send into a room: its grant is at level ``write``. Without a
         #: level (a guest's sandbox), the room's own test.
         self.send_ok = send_ok if send_ok is not None else room_ok
@@ -81,7 +85,39 @@ def role(session: Session) -> str:
 
 
 def reach(session: Session) -> Reach | None:
-    """The session's reach, or ``None`` for an agent with no owner (every room's rules)."""
+    """The session's reach, or ``None`` for an agent with no owner (every room's rules).
+
+    An account with the embed mark reaches only the rooms the mark names now (and, should it
+    also have an owner, only those its person may see), and may send into none. An account with
+    the compactor mark likewise reaches only the rooms its mark names now, as a member: it may
+    join those and send into them (what it may send is the rule table's ``COMPACTOR_TYPES``)."""
+    limit = _granted_reach(session)
+    if session.embed:
+        named = _named(session, "embed", limit)
+        return Reach(named, None, _nowhere, reader=True)
+    if session.compactor:
+        named = _named(session, "compactor", limit)
+        return Reach(named, None, named)
+    return limit
+
+
+def _named(session: Session, mark: str, limit: Reach | None) -> Callable[[str | None], bool]:
+    """Whether a room is one the account's ``mark`` names now (read at each call; while the
+    file cannot be read, the last known rooms), within ``limit`` if the account has one."""
+    accounts = session.server.accounts
+    read = accounts.embed_rooms if mark == "embed" else accounts.compactor_rooms
+
+    def named(room: str | None) -> bool:
+        try:
+            session.mark_rooms = read(session.agent) or frozenset()
+        except AccountsFileError as err:
+            session.server.accounts_unusable(err)
+        return room in session.mark_rooms and (limit is None or limit.room_ok(room))
+
+    return named
+
+
+def _granted_reach(session: Session) -> Reach | None:
     server = session.server
     if session.guest:
         sandbox = server.guests.sandbox
@@ -132,18 +168,56 @@ def may_send(session: Session, room: str | None) -> bool:
 
 
 def asker(session: Session) -> Asker:
-    """The session as the send rules read it."""
+    """The session as the send rules read it.
+
+    An agent signed in with no mark has no reach, yet a mark may be set on its account while the
+    session is open (the node then closes the session, ``Server.why_stop``, within the watch
+    interval). Until it does, the rules read the marks live: the compactor mark's rooms are the
+    only rooms it may use, and with the embed mark it sends nothing (``rules.check``)."""
     limit = session.reach
     agent = role(session) == AGENT
+    if limit is not None:
+        may_use: Callable[[str | None], bool] | None = limit.room_ok
+    else:
+        may_use = (lambda room: _marked_room(session, room)) if agent else None
     return Asker(
         session.participant,
         role(session),
-        limit.room_ok if limit is not None else None,
+        may_use,
         session.is_bridge if agent else _no,
         (lambda: _compactor(session)) if agent else _no,
         (lambda: creator(session) is not None) if not agent else _no,
         limit.send_ok if limit is not None else None,
+        (lambda: _embed_now(session)) if agent else _no,
     )
+
+
+def marks_changed(session: Session) -> bool:
+    """Whether the embed or the compactor mark appeared on, or disappeared from, the account of
+    an open agent session since it signed in (a session's reach is decided once, at sign-in).
+    While the accounts file cannot be read, ``False``: no session is closed over it."""
+    accounts = session.server.accounts
+    try:
+        embed = accounts.embed_rooms(session.agent) is not None
+        compactor = accounts.is_compactor(session.agent)
+    except AccountsFileError as err:
+        session.server.accounts_unusable(err)
+        return False
+    return embed != session.embed or compactor != session.compactor
+
+
+def _marked_room(session: Session, room: str | None) -> bool:
+    """For an agent session with no reach: whether a room is one it may use as its account's
+    marks say now (any room without a mark; while the file cannot be read, as at sign-in)."""
+    accounts = session.server.accounts
+    try:
+        if accounts.embed_rooms(session.agent) is not None:
+            return False
+        rooms = accounts.compactor_rooms(session.agent)
+    except AccountsFileError as err:
+        session.server.accounts_unusable(err)
+        return True
+    return rooms is None or room in rooms
 
 
 def creator(session: Session) -> str | None:
@@ -166,12 +240,22 @@ def _nowhere(_room: str | None) -> bool:
 
 
 def _compactor(session: Session) -> bool:
-    """The compactor mark as the file says now; while it cannot be read, the last known."""
+    """The compactor mark as the file says now; while it cannot be read, as at sign-in (the
+    session keeps its sign-in value, which ``marks_changed`` compares with the file)."""
     try:
-        session.compactor = session.server.accounts.is_compactor(session.agent)
+        return session.server.accounts.is_compactor(session.agent)
     except AccountsFileError as err:
         session.server.accounts_unusable(err)
-    return session.compactor
+        return session.compactor
+
+
+def _embed_now(session: Session) -> bool:
+    """The embed mark as the file says now; while it cannot be read, as at sign-in."""
+    try:
+        return session.server.accounts.embed_rooms(session.agent) is not None
+    except AccountsFileError as err:
+        session.server.accounts_unusable(err)
+        return session.embed
 
 
 def owner(session: Session, agent: str) -> str | None:

@@ -47,8 +47,14 @@ harness, any real harness on aarch64, a run on the two aarch64 machines with
 chat (no bridge is installed there), and more than 100 messages in a batch or
 any throughput figure.
 The node's side of a person's session is built (client protocol 2 through an account with the web mark, decided from a copy of people and grants read from Postgres off the event loop, with the four access rules applied on every delivery path and every send, a rule entry for every event type and frame, and the `run.notice` and `room.compaction` types in the contract (guests off; the personal-agent rule for mentions only); `docs/protocol/client-v2.md`); the run bridge tells a run's thread about replies with `run.notice`, each link's rewind points are kept on disk, and a node added to a room's scope later is given the room's history by a neighbour (design record Decisions 7 to 9; `docs/links.md`); the web
-program, remote clients over TLS and the UI are planned under delivery gate
-**D3 — communication split** in culture-agents#2.
+program and its pages are built (`docs/web.md`), and the embed program, the drawing, compaction and the part
+two state in `service status` and `doctor` are built in 0.14.0 (on this branch, not merged or released;
+`docs/embed.md`, `docs/compact.md`, `docs/service.md`). Nothing of part two has run on a real machine (NOT
+VERIFIED); remote clients over TLS, an agent asking for a compaction and password sign-in are planned
+under delivery gate **D3 — communication split** in culture-agents#2. What a caller or operator may
+rely on in part two, the boundaries (the IRC stack and irc-lens unchanged beside culture-chat, no
+public address, guests off, no direct messages, agents in chat a later delivery) and the list of
+what people use in irc-lens today are in culture-agents `docs/d3/part-two.md`.
 
 ## Quickstart
 

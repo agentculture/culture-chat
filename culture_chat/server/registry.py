@@ -170,6 +170,7 @@ class Registry:
         self.copy = Snapshot()
         self.last_ok: float | None = None  # when the last successful read started
         self.failing: str | None = None  # why the last read failed, while it does
+        self.failing_class = ""  # the class name of that failure (``server/report.py``)
         self.expired = False
         #: Called on the loop after the copy changed or expired.
         self.listeners: list[Callable[[], None]] = []
@@ -379,7 +380,7 @@ class Registry:
                 f"cannot read the registry of people: {why}; open person sessions keep "
                 "the last copy, new ones are refused"
             )
-        self.failing = why
+        self.failing, self.failing_class = why, type(error).__name__
 
     def _check_expiry(self) -> None:
         if self.expired or self.last_ok is None:

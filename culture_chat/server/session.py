@@ -60,6 +60,11 @@ class Session:
         self.owner: str | None = None  # for a personal agent: its person's email
         self.guest = False  # never true in this delivery (``access.Guests``)
         self.compactor = False  # the account's compactor mark, as last read
+        #: Whether the account carries the embed mark (read at sign-in): such a session sends
+        #: nothing and reads only the rooms its mark names (``access``).
+        self.embed = False
+        #: The rooms the embed or compactor mark named, as last read (``access.reach``).
+        self.mark_rooms: frozenset[str] = frozenset()
         #: The rooms a person, personal agent or guest may reach; ``None`` for an agent.
         self.reach: access.Reach | None = None
         self.sub: delivery.Subscription | None = None
@@ -189,6 +194,8 @@ class Session:
             self.error("invalid", f"a client does not send {kind!r} frames")
         elif self.guest and not rule.guest:
             self.error("not_permitted", f"a guest does not send {kind!r} frames")
+        elif self.embed and kind not in rules.EMBED_FRAMES:
+            self.error("not_permitted", f"an embed account does not send {kind!r} frames")
         elif access.role(self) not in rule.roles:
             self.error("not_permitted", f"a {access.role(self)} does not send {kind!r} frames")
         else:
@@ -307,13 +314,18 @@ class Session:
         self.live = True
 
     def _subscribe_refusal(self, rooms: list[str] | None) -> tuple[str, str] | None:
-        """The error (code, detail) for the first room that cannot be subscribed to, if any."""
+        """The error (code, detail) for the first room that cannot be subscribed to, if any.
+
+        A reader (the embed account) names its rooms and follows them without joining."""
+        reader = self.reach is not None and self.reach.reader
+        if reader and not rooms:
+            return "invalid", "an embed account names the rooms it reads"
         for room in rooms or ():
             if self.reach is not None and not self.reach.room_ok(room):  # before it is looked up
                 return "not_permitted", f"this session may not reach {room}"
             if self.store.room(room) is None:
                 return "unknown_room", f"this node holds no room {room}"
-            if not self.store.is_member(room, self.participant):
+            if not reader and not self.store.is_member(room, self.participant):
                 return "not_member", f"join {room} before subscribing to it"
         return None
 

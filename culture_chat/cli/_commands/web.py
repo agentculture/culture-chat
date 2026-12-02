@@ -35,7 +35,10 @@ one node session per signed-in person (`docs/web.md`).
 - with the proof on: the web-marked account `CULTURE_CHAT_AGENT` and its secret
   `CULTURE_CHAT_CREDENTIAL` (in a service, from `<state>/web.env`, mode 0600),
   the node socket (`--socket`, else `$CULTURE_CHAT_SOCKET` or the XDG path),
-  and `CULTURE_CHAT_PG_DSN` (from `db.env`) for its sessions only.
+  and `CULTURE_CHAT_PG_DSN` (also from `web.env`: a login role of
+  `<database>_web`, named after the chat's database, which keeps its sessions
+  and reads vectors, and may not read people or grants; a role with more
+  rights is refused at start, exit 2; `docs/database.md`).
 
 Sign-in: the proxy's `Tailscale-User-Login` header names the person, believed
 only because it arrived on this socket; the node decides at `hello.person`
@@ -46,11 +49,14 @@ and Host. Only the private network proof is built (the password proof is
 planned).
 
 Pages: `/` (the rooms the person holds a grant for), `/room`, `/thread`,
-`/threads`, `/runs`, rendered on the server with every chat text escaped, plain
-forms (`/sign-in`, `/post`, `/join`) that work without script, and the page's
-script and stylesheet from the package under `/static/<version>/`. One event
-stream per page (`POST /api/events`). A run is a card whose one control is a
-reply in the run's thread.
+`/threads`, `/runs`, `/drawing` (a room's messages drawn from their vectors by
+the cited embeddings-tumbler script; `GET /api/vectors` gives ids and numbers
+only, for the messages the node returned to the person), rendered on the
+server with every chat text escaped, plain forms (`/sign-in`, `/post`,
+`/join`) that work without script, and the page's script and stylesheet
+from the package under `/static/<version>/`. One event stream per page
+(`POST /api/events`). A run is a card whose one control is a reply in the
+run's thread.
 
 When the socket listens, one readiness line goes to stdout (with `--json`:
 `listen`, `public_name`, `proof`). Exit 1 for an invalid configuration, 2 when
@@ -78,6 +84,7 @@ def cmd_web(args: argparse.Namespace) -> int:
         account=os.environ.get("CULTURE_CHAT_AGENT", ""),
         credential=os.environ.get("CULTURE_CHAT_CREDENTIAL", ""),
         dsn=os.environ.get(DSN_ENV, "").strip() or None,
+        state=state,
     )
 
     def ready(info: dict) -> None:

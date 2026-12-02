@@ -152,3 +152,27 @@ def test_a_node_creates_a_compaction_only_for_a_room_homed_on_it(world) -> None:
         check(store, "thor", compactor, "room.compaction", room, data)
     assert caught.value.code == "not_permitted"
     assert "home" in caught.value.detail
+
+
+def _compaction(first: str, last: str) -> dict:
+    return {"first": first, "last": last, "model": "gateway-chat", "text": "gist"}
+
+
+def test_a_receiver_takes_a_compaction_whose_bounds_it_does_not_hold(world) -> None:
+    first = _messages(world)[0]
+    later = f"odin.{first.split('.')[1]}.999"  # a message thor does not hold (yet)
+    ev = world["odin"].event("room.compaction", agent("odin-compact"), _compaction(first, later),
+                             _room(world))  # fmt: skip
+    assert _judge(world, ev) is None
+
+
+def test_a_receiver_refuses_bounds_it_holds_that_cannot_be_a_stretch(world) -> None:
+    first = _messages(world)[0]
+    odin, room = world["odin"], _room(world)
+    reply = odin.event("message.post", agent("odin-owner"), {"text": "r", "thread": first}, room)
+    world["store"].append(reply)
+    second = odin.event("message.post", agent("odin-owner"), {"text": "two"}, room)
+    world["store"].append(second)
+    for lo, hi in ((first, reply["id"]), (second["id"], first)):
+        ev = odin.event("room.compaction", agent("odin-compact"), _compaction(lo, hi), room)
+        assert _judge(world, ev) == "invalid", (lo, hi)

@@ -1,4 +1,5 @@
-"""The pages a browser opens: ``/`` (the rooms), ``/room``, ``/thread``, ``/threads``, ``/runs``.
+"""The pages a browser opens: ``/`` (the rooms), ``/room``, ``/thread``, ``/threads``, ``/runs``,
+``/drawing``, ``/compaction``.
 
 Each asks the person's own node session what the person may see (the node applies the grants)
 and renders it on the server (``culture_chat/web/pages``). A room the person may not see is
@@ -14,6 +15,8 @@ from culture_chat.aio_client import AsyncSession, NodeError
 from culture_chat.web import history
 from culture_chat.web.app import Context, Refused, Route
 from culture_chat.web.pages import views
+from culture_chat.web.pages.compaction import LoadView
+from culture_chat.web.pages.drawing import drawing_page
 from culture_chat.web.pages.layout import room_url
 from culture_chat.web.pages.requests import (
     as_page,
@@ -78,11 +81,31 @@ async def room_page(ctx: Context) -> Response:
         return not_found()
     members = await ask(ctx, shown.session.query("members", room=room["id"]))
     count = sum(1 for m in members if m.get("state") == "joined")
-    found = None
+    found = load = None
     if room.get("joined") is True:
-        found = await shown.read(room["id"], history.is_root)
-    body = views.room_page(ctx.login, shown.rooms, room, found, shown.presence, count)
+        found = await shown.read(room["id"], history.in_room)
+        load = await _load(ctx, shown.session, room, found)
+    body = views.room_page(ctx.login, shown.rooms, room, found, shown.presence, count, load)
     return page(body)
+
+
+async def _load(
+    ctx: Context, session: AsyncSession, room: dict, found: history.History
+) -> LoadView | None:
+    """The room's load against its budget, and whether this person may ask to compact it."""
+    compaction = ctx.app.compaction
+    if compaction is None:
+        return None
+    home = room.get("home", "")
+    may_ask = ctx.login in ctx.config.operators
+    return LoadView(
+        found.context.load,
+        await compaction.budget(room["id"]),
+        may_ask=may_ask,
+        home_here=home == session.welcome.get("node"),
+        asked=may_ask and await compaction.waiting(room["id"]),
+        home=home,
+    )
 
 
 async def thread_page(ctx: Context) -> Response:
@@ -118,10 +141,40 @@ async def runs_page(ctx: Context) -> Response:
     return page(views.runs_page(ctx.login, shown.rooms, room, runs, shown.presence))
 
 
+async def compaction_page(ctx: Context) -> Response:
+    """A compaction of a joined room: the compressed text and every original of its stretch."""
+    shown = await _shown(ctx)
+    if shown is None:
+        return sign_in(ctx)
+    room = _joined_room(ctx, shown, "room")
+    wanted, after = query(ctx, "id"), query(ctx, "after")
+    place = history.parse_cursor(after) if after else None
+    if after and place is None:
+        return not_found()
+    try:
+        found = await history.read_stretch(ctx.app.people, ctx.login, room["id"], wanted, place)
+    except NodeError as err:
+        return as_page(await ctx.app.node_refusal(ctx, err))
+    if found.compaction is None:
+        return not_found()
+    return page(views.compaction_page(ctx.login, shown.rooms, room, found, shown.presence))
+
+
+async def drawing(ctx: Context) -> Response:
+    """The drawing of a joined room; its vectors are fetched by its script (``/api/vectors``)."""
+    shown = await _shown(ctx)
+    if shown is None:
+        return sign_in(ctx)
+    room = _joined_room(ctx, shown, "room")
+    return page(drawing_page(ctx.login, shown.rooms, room, shown.presence))
+
+
 ROUTES = [
     Route(("GET",), "/", rooms_page, signs_in=True),
     Route(("GET",), "/room", room_page, signs_in=True),
     Route(("GET",), "/thread", thread_page, signs_in=True),
     Route(("GET",), "/threads", threads_page, signs_in=True),
     Route(("GET",), "/runs", runs_page, signs_in=True),
+    Route(("GET",), "/drawing", drawing, signs_in=True),
+    Route(("GET",), "/compaction", compaction_page, signs_in=True),
 ]

@@ -22,6 +22,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from culture_chat.server import marks
+
 MESH_ID = re.compile(r"^[a-z0-9]{1,32}-[a-z0-9_]+(-[a-z0-9_]+)*\Z")
 STATES = ("active", "suspended", "revoked")
 #: What :meth:`Accounts.owner_entry` says of an ``owner`` that is present but not a lowercase
@@ -229,13 +231,12 @@ class Accounts:
         """
         self._set_mark(agent, "web", on, "the web program's account")
 
-    def set_compactor(self, agent: str, on: bool) -> None:
-        """Mark an account added here as this node's compact program, or clear the mark.
-
-        Only such an account may send a ``room.compaction``, and it sends nothing else but
-        the join and leave that make it a member (``docs/protocol/v1.md``). Local state.
-        """
-        self._set_mark(agent, "compactor", on, "the compact program's account")
+    def set_compactor(self, agent: str, rooms: list[str] | None) -> None:
+        """Mark an account added here as this node's compact program, naming the room ids it may
+        read, join and compact, or clear the mark (``None``). Only such an account may send a
+        ``room.compaction``, and it sends nothing else but the join and leave that make it a
+        member (``docs/protocol/v1.md``). Local state."""
+        self._set_rooms(agent, "compactor", rooms)
 
     def set_owner(self, agent: str, email: str | None) -> None:
         """Make an account added here the personal agent of a person (an email), or not.
@@ -248,6 +249,16 @@ class Accounts:
             if not _is_email(email):
                 raise ValueError(f"not an email address: {email!r}")
         self._set_mark(agent, "owner", email or False, "a personal agent", value=email)
+
+    def set_embed(self, agent: str, rooms: list[str] | None) -> None:
+        """Mark an account added here as this node's embed program, naming the room ids it may
+        read, or clear the mark (``None``). Such an account sends nothing and is sent only the
+        events of those rooms, without joining them (``docs/protocol/client-v2.md``)."""
+        self._set_rooms(agent, "embed", rooms)
+
+    def _set_rooms(self, agent: str, mark: str, rooms: list[str] | None) -> None:
+        value = marks.rooms_value(mark, rooms)
+        self._set_mark(agent, mark, value is not None, marks.ROOM_MARKS[mark], value=value)
 
     def _set_mark(self, agent: str, mark: str, on: Any, what: str, value: Any = True) -> None:
         with self.edit() as data:
@@ -280,8 +291,17 @@ class Accounts:
 
     def is_compactor(self, agent: str) -> bool:
         """Whether the account carries the compactor mark (as the file says now)."""
+        return self.compactor_rooms(agent) is not None
+
+    def compactor_rooms(self, agent: str) -> frozenset[str] | None:
+        """The rooms the compactor mark names (as the file says now); ``None`` without it."""
         entry = self.agents().get(agent)
-        return entry is not None and self.is_compactor_entry(entry)
+        return None if entry is None else marks.rooms_of(entry, "compactor")
+
+    def embed_rooms(self, agent: str) -> frozenset[str] | None:
+        """The rooms the embed mark names (as the file says now); ``None`` without the mark."""
+        entry = self.agents().get(agent)
+        return None if entry is None else marks.rooms_of(entry, "embed")
 
     def owner_of(self, agent: str) -> str | None:
         """The person (email) whose personal agent the account is, ``None``, or
@@ -327,7 +347,7 @@ class Accounts:
                 {"agent": name, "state": agents[name]["state"]},
                 **({"bridge": True} if self.is_bridge_entry(agents[name]) else {}),
                 **({"web": True} if self.is_web_entry(agents[name]) else {}),
-                **({"compactor": True} if self.is_compactor_entry(agents[name]) else {}),
+                **marks.listed(agents[name]),
                 **(
                     {"owner": self.owner_entry(agents[name])}
                     if self.owner_entry(agents[name])
@@ -344,10 +364,6 @@ class Accounts:
     @staticmethod
     def is_web_entry(entry: dict[str, Any]) -> bool:
         return entry.get("web") is True and "imported" not in entry
-
-    @staticmethod
-    def is_compactor_entry(entry: dict[str, Any]) -> bool:
-        return entry.get("compactor") is True and "imported" not in entry
 
     @staticmethod
     def owner_entry(entry: dict[str, Any]) -> str | None:

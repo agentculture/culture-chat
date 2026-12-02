@@ -158,8 +158,9 @@ def running_node(
             accounts.set_bridge(agent, True)
         for agent in webs:
             accounts.set_web(agent, True)
-        for agent in compactors:
-            accounts.set_compactor(agent, True)
+        with accounts.edit() as data:  # marked, naming no room yet: ``compact_rooms`` names them
+            for agent in compactors:
+                data["agents"][agent]["compactor"] = []
         for agent, email in (owners or {}).items():
             accounts.set_owner(agent, email)
         err = base / "node.err"
@@ -180,6 +181,11 @@ def running_node(
         finally:
             stop_node(proc)
             proc.stdout.close()
+
+
+def compact_rooms(node: Node, agent: str, rooms: list[str]) -> None:
+    """Name the rooms an account with the compactor mark may read, join and compact."""
+    Accounts(node.state / "accounts.json").set_compactor(agent, rooms)
 
 
 def connect(node: Node, agent: str):

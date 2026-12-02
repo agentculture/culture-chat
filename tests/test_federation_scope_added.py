@@ -27,7 +27,6 @@ def bridged_mesh(names, links):
         m.bridge_secret = accounts.add("a-bridge")
         accounts.set_bridge("a-bridge", True)
         m.compact_secret = accounts.add("a-compact")
-        accounts.set_compactor("a-compact", True)
         for node in m.nodes.values():
             node.start()
         m.wait_linked(links)
@@ -51,6 +50,7 @@ def _history_with_a_notice(m, room: str) -> dict[str, str]:
         data = {"text": "Not passed on to run", "thread": root, "reply_to": root}
         notice = bridge.send("run.notice", dict(data, run_id=RUN_ID), room=room)
         left = bridge.leave(room)  # after the notice: a judge by final membership would refuse it
+    Accounts(m["a"].state / "accounts.json").set_compactor("a-compact", [room])
     with _bridge(m, "a-compact") as compactor:  # the other type that needs membership
         compactor.join(room)
         gist = {"first": root, "last": root, "model": "m", "text": "the gist"}

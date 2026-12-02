@@ -1,6 +1,7 @@
 // What an event from the stream changes on the page, and fetching the page again.
 // The one stream carries every room the person may reach: an event of the room shown is added
-// to it, a mention of the person in another room raises that room's count in the list.
+// to it, a mention of the person in another room raises that room's count in the list. A
+// compaction of the room shown fetches the page again: the server draws its marker and the load.
 
 import { message } from "./render.js";
 import { localTimes } from "./times.js";
@@ -9,7 +10,7 @@ const body = document.body;
 const SHOWN = new Set(["message.post", "run.notice"]);
 const ROOMS_CHANGED = new Set(["room.create", "room.update", "member.join", "member.leave"]);
 // The parts of a page fetched again after a reconnect: everything that shows the room.
-const REFRESHED = ["#messages", "nav.rooms", ".room-head", "aside.details"];
+const REFRESHED = ["#messages", "#load", "nav.rooms", ".room-head", "aside.details"];
 // Mentions counted since the page was opened, by room; kept when the list is fetched again.
 const counts = new Map();
 // Events added while a fetch of the page is under way: added again to the fresh page.
@@ -82,7 +83,11 @@ export function applyEvent(frame) {
     return;
   }
   if (ROOMS_CHANGED.has(event.type)) {
-    refresh();
+    void refresh();
+    return;
+  }
+  if (event.type === "room.compaction" && event.room === body.dataset.room) {
+    void refresh();
     return;
   }
   if (!SHOWN.has(event.type)) {

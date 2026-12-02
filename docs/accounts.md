@@ -44,13 +44,22 @@ has no entry in this file: people and their grants are in the chat's Postgres
 
 ### The compactor mark
 
-`culture-chat accounts compactor <mesh-id> --on` (`--off` clears it) marks an
-account as this node's **compact program**: a boolean `compactor` in the entry,
-held to the same rules as the bridge mark. Only such an account may send a
-`room.compaction`, in a room homed on this node that it is a member of, and it
-sends nothing else but the `member.join` and `member.leave` that make it a
-member ([`protocol/v1.md`](protocol/v1.md)). The node reads the mark at each
-send. The compact program itself is later work (planned).
+`culture-chat accounts compactor <mesh-id> --rooms <room-id>[,<room-id>...]`
+(`--off` clears it) marks an account as this node's **compact program**
+([`compact.md`](compact.md)) and names the rooms it may read, join and compact: a
+list of room ids as `compactor` in the entry, held to the same rules as the
+bridge mark (only on an account added here). Only such an account may send a
+`room.compaction`, in a named room homed on this node that it is a member of,
+and it sends nothing else but the `member.join` and `member.leave` that make it
+a member ([`protocol/v1.md`](protocol/v1.md)). It is sent nothing of a room the
+mark does not name, a mention of it included, and may not join one
+([`protocol/client-v2.md`](protocol/client-v2.md), "The compact account"). The
+node reads the mark at each frame and when the file changes. A session's rooms are
+decided when it signs in, so the compactor or the embed mark set on, or cleared
+from, an account with a session open closes that session (sign in again); naming
+other rooms in a mark that stays does not. A mark that is there but is not a list of
+room ids (a hand edit, or the `true` an earlier build wrote) still marks the
+account and names no room: it fails closed.
 
 ### A personal agent's owner
 

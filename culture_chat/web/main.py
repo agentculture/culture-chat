@@ -6,10 +6,11 @@ The program needs:
 - its configuration (``config.py``); with no proof on it serves only ``/health`` and refuses
   every personal route, and needs neither the database nor the account;
 - with the proof on: the web-marked account and its secret (``CULTURE_CHAT_AGENT``,
-  ``CULTURE_CHAT_CREDENTIAL``), the node's socket, and the database (``CULTURE_CHAT_PG_DSN``)
-  for its sessions only. The database is checked at start (a schema this release does not know
-  is refused); the node is not, since it may start later: each person's session is opened on
-  first use.
+  ``CULTURE_CHAT_CREDENTIAL``), the node's socket, and the database (``CULTURE_CHAT_PG_DSN``, a
+  login role of ``<database>_web``) for its sessions and the vectors a drawing reads. The
+  database is checked at start (a schema this release does not know is refused, and so is a
+  role that is more than a login of ``<database>_web``: ``connect.check_program_role``); the node is
+  not, since it may start later: each person's session is opened on first use.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from culture_chat.web.app import App
+from culture_chat.web.compaction import Compaction
 from culture_chat.web.config import WebConfig
 from culture_chat.web.listen import open_listener
 from culture_chat.web.people import People
@@ -44,11 +46,13 @@ class Settings:
     account: str = ""
     credential: str = ""
     dsn: str | None = None
+    #: The node's state directory: the compact program's budgets and asks (``compaction.py``).
+    state: Path | None = None
 
 
 def _open_sessions(settings: Settings) -> Any:
     if not settings.dsn:
-        raise StartError("sign-in is on and CULTURE_CHAT_PG_DSN is not set (db.env)")
+        raise StartError("sign-in is on and CULTURE_CHAT_PG_DSN is not set (web.env)")
     from culture_chat.db import DatabaseError
     from culture_chat.web.sessions import Sessions
 
@@ -79,7 +83,8 @@ async def serve(settings: Settings, on_ready: Callable[[dict[str, Any]], None]) 
         people = People(settings.node_socket, settings.account, settings.credential)
     tasks: list[asyncio.Task] = []
     try:
-        server = Server(App(settings.config, people, sessions))
+        compaction = Compaction(settings.state) if settings.state is not None else None
+        server = Server(App(settings.config, people, sessions, compaction))
         try:
             listener = await open_listener(settings.listen, server.handle)
         except Exception as err:

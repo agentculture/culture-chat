@@ -1,0 +1,22 @@
+embeddings-tumbler.js, cited (copied unchanged) into culture-chat at a pinned version
+(design record Decision 6, culture-agents docs/d3/part-two-design.md). It is not installed
+as a dependency, and it is never edited here: to move to another version, copy that
+version's file whole and change every line below.
+
+name:     embeddings-tumbler
+version:  0.13.0 (the file's first line and its ET.version say so)
+source:   https://github.com/agentculture/embeddings-tumbler
+commit:   cfb250977245426438e55090f00cc9bee1a3f2cc ("Relative search: a setting inside
+          Tumble (0.13.0)", 2026-11-17)
+path:     embeddings_tumbler/static/embeddings-tumbler.js
+sha256:   928626df96454546092ec67642c985c85ceadbcf4a3dc7c5be2a0c605e2b7368
+licence:  Apache License 2.0, the text beside it in embeddings-tumbler.LICENSE (copied from
+          the same commit). Its NOTICE reads: "embeddings-tumbler / Copyright AgentCulture.
+          Licensed under the Apache License, Version 2.0 (see LICENSE)." The rest of that
+          NOTICE covers the project's demo data set (Wikipedia text, CC BY-SA 4.0), which is
+          not cited here.
+copied:   2026-12-02, from a local checkout of the repository at that commit (nothing was
+          downloaded); the file there and the file here have the sha256 above.
+
+tests/test_web_tumbler.py fails when the file's sha256 or its version line differs from
+this record.

@@ -3,13 +3,62 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
+import sys
+import tempfile
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 import pytest
 
+from culture_chat import paths
 from tests import pg_support
 from tests.smoke_support import build_fixture
+
+# -- the developer's real state directory is never used ------------------------------------
+#
+# ``doctor`` and ``service status`` read the state directory (and open its ``node.db``) when a
+# test runs them. Every test process gets a temporary one instead: this process and every process
+# it starts inherit ``CULTURE_CHAT_STATE_DIR`` (set here, before any test runs, and per test by
+# ``_private_state_dir``), and no ``server.yaml`` names a node, so no real unit is read. In this
+# process ``paths.state_dir`` fails a test that resolves the real directory
+# (``tests/test_state_isolation.py`` checks this process and a child).
+
+_ORIGINAL_STATE_DIR = paths.state_dir
+_UNSET = {k: v for k, v in os.environ.items() if k != "CULTURE_CHAT_STATE_DIR"}
+#: The real state directories: as this environment names it, and the default without the variable.
+REAL_STATE_DIRS = frozenset(
+    p.absolute() for p in (_ORIGINAL_STATE_DIR(), _ORIGINAL_STATE_DIR(_UNSET))
+)
+os.environ["CULTURE_CHAT_STATE_DIR"] = tempfile.mkdtemp(prefix="cc-test-state-")
+os.environ["CULTURE_SERVER_YAML"] = os.path.join(os.environ["CULTURE_CHAT_STATE_DIR"], "none.yaml")
+
+
+def _guarded_state_dir(env: Mapping[str, str] | None = None) -> Path:
+    found = _ORIGINAL_STATE_DIR(env)
+    if env is None and found.absolute() in REAL_STATE_DIRS:
+        raise AssertionError(f"a test resolved the real state directory {found}")
+    return found
+
+
+def pytest_collection_finish(session) -> None:
+    """Bind every imported name of ``paths.state_dir`` to the guard (modules imported later
+    bind it from ``paths``, which holds the guard by then)."""
+    paths.state_dir = _guarded_state_dir
+    for name, module in list(sys.modules.items()):
+        if not name.startswith("culture_chat") or module is None:
+            continue
+        for attr, value in list(vars(module).items()):
+            if value is _ORIGINAL_STATE_DIR:
+                setattr(module, attr, _guarded_state_dir)
+
+
+@pytest.fixture(autouse=True)
+def _private_state_dir(tmp_path_factory, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Each test's own state directory (not created: a program makes it when it needs it)."""
+    state = tmp_path_factory.mktemp("state") / "culture-chat"
+    monkeypatch.setenv("CULTURE_CHAT_STATE_DIR", str(state))
+    monkeypatch.setenv("CULTURE_SERVER_YAML", str(state.parent / "no-server.yaml"))
+    return state
 
 
 @pytest.fixture

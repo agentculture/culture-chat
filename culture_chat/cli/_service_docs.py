@@ -4,10 +4,10 @@ from __future__ import annotations
 
 COMMANDS = [
     (("service", "install"), "write the server and bridge units; web, embed, compact on request"),
-    (("service", "uninstall"), "remove both units; state and releases stay"),
+    (("service", "uninstall"), "remove the units and their state files; the rest stays"),
     (("service", "start"), "start the server, then the bridge"),
     (("service", "stop"), "stop the bridge, then the server"),
-    (("service", "upgrade"), "install a newer build and switch to it"),
+    (("service", "upgrade"), "install a newer build, rewrite changed units, switch to it"),
     (("service", "rollback"), "return to the previous build"),
     (("service", "status"), "show the builds and the units' states (read-only)"),
 ]
@@ -70,9 +70,12 @@ missing or not 0600. `--without-bridge` installs the server unit only.
 Off unless asked: `--with-web`, `--with-embed`, `--with-compact` also write that
 program's unit (`culture-chat-<name>-<node>.service`). `--database` makes the
 server unit name `<state>/db.env` too. Secrets come only from `EnvironmentFile=`
-files of mode 0600 under the state directory: `db.env` (database address and
-password; web, embed, the server with `--database`), `gateway.env` (the
-gateway key; embed, compact) and `web.env` (the web account and its secret).
+files of mode 0600 under the state directory: `db.env` (the node's database
+address and password; the server with `--database`), `gateway.env` (the
+gateway key; embed, compact), `web.env` (the web account, its secret and its
+database address as a `<database>_web` login role), `embed.env` (the same
+for the embed program, a `<database>_embed` login role) and `compact.env` (the
+compact program's account and its secret; no database).
 `install` exits 1 on one wider than 0600, warns about a missing one, and never
 reads or prints a file's content. The web unit listens on a Unix socket
 (`--web-socket`, default `<state>/web.sock`), never a port.
@@ -85,9 +88,11 @@ reads or prints a file's content. The web unit listens on a Unix socket
     ("service", "uninstall"): f"""\
 # culture-chat service uninstall
 
-Stops (bridge, then server), disables and removes the units whose files exist. The state
-directory and the releases are kept. With no units installed it does nothing
-and exits 0.
+Stops (bridge, then server), disables and removes the units whose files exist, and removes
+the state files of the programs whose units it removed (`registry-status.json` with the server
+unit, `embed-status.json`, `compact-status.json`), so `status` and `doctor` do not report a
+removed program as stopped. The rest of the state directory and the releases are kept. With no
+units installed it does nothing and exits 0.
 
 {_COMMON}
     culture-chat service uninstall [--apply]
@@ -126,6 +131,14 @@ back to the old release, the units are started again and the exit is 2. The
 label defaults to the wheel's version; an existing label is reused, never
 rebuilt.
 
+Each installed unit is compared with what this culture-chat renders for the same
+options (read back from the unit): one that differs is a `rewrite <path>` step naming
+the lines that go and come, then `daemon-reload`, before the flip; `--apply` records
+the old text under `<root>/releases/<old>/units/` first, and a failed start puts it
+back. A unit to rewrite that names a missing env file stops the verb before anything
+changes (exit 1), naming the file and its variables (names only). Run it with the new
+build's command; see `docs/service.md`, "Upgrading from 0.13.0".
+
 {_COMMON}
     culture-chat service upgrade --wheel PATH [--label NAME] [--installer-arg ARG] \\
         [--settle SECONDS] [--apply]
@@ -135,8 +148,10 @@ rebuilt.
 
 Returns to `previous` (or `--to LABEL`): stop, swap `current` and `previous`,
 start and check `is-active` and the node's socket after `--settle` seconds (a
-failure puts `current` back). The newer release stays on disk. A node refuses a store written by a
-different schema version, so roll back only across builds that share one.
+failure puts `current` back), restoring the unit texts recorded when the upgrade from
+that release rewrote them (with `daemon-reload`). The newer release stays on disk.
+A node refuses a store written by a different schema version, so roll back only
+across builds that share one.
 
 {_COMMON}
     culture-chat service rollback [--to LABEL] [--settle SECONDS] [--apply]
@@ -145,7 +160,16 @@ different schema version, so roll back only across builds that share one.
 # culture-chat service status
 
 Read-only: the current and previous release, the releases on disk and each
-unit's `systemctl --user is-active` answer.
+unit's `systemctl --user is-active` answer, and the part two state under `part_two` with
+`--json`: whether Postgres answers (as the node last said, with the age of its copy of people
+and grants, which keeps growing while the node or Postgres is down), whether the embed and
+compact programs run, how many messages wait to be embedded, whether the gateway said hold, and
+the last compaction of each room. All of it is read from small state files in the state
+directory (`registry-status.json`, `embed-status.json`, `compact-status.json`) and from the
+node's store, read only: nothing connects to Postgres or the gateway, so it answers at once. A
+program that is not running is reported as not running with when it was last seen, never as its
+old values current, and as "stopped on purpose" when it stopped cleanly and its unit is not
+installed or is inactive. See `docs/service.md`.
 
     culture-chat service status [--json]
 """,
