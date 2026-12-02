@@ -17,6 +17,10 @@ from culture_chat.protocol import schema_subset as ss
 
 ID_BASE = "https://culture.dev/contract/chat/"
 
+#: Event types the federation code names on their own.
+ROOM_CREATE = "room.create"
+ROOM_SCOPE = "room.scope"
+
 #: The event types of protocol version 1; each has ``contract/<type>.json``. The last two
 #: were added in D3 part two, which version 1 allows (a node that does not know a type
 #: stores and forwards it and delivers it to no client).

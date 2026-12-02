@@ -115,13 +115,20 @@ def _in_thread(loop: asyncio.AbstractEventLoop, read: Reader) -> asyncio.Future:
         if not future.done():
             future.set_exception(error) if error else future.set_result(rows)
 
-    def work() -> None:
-        try:
-            rows, error = list(read()), None
-        except BaseException as exc:  # reported to the loop, never raised in the thread
-            rows, error = None, exc
+    def report(rows, error) -> None:
         with contextlib.suppress(RuntimeError):  # the loop closed while the read hung
             loop.call_soon_threadsafe(settle, rows, error)
+
+    def work() -> None:
+        try:
+            rows = list(read())
+        except Exception as exc:  # reported to the loop, never raised in the thread
+            report(None, exc)
+        except BaseException as exc:  # reported all the same, then left to end the thread
+            report(None, exc)
+            raise
+        else:
+            report(rows, None)
 
     threading.Thread(target=work, name="culture-chat-registry", daemon=True).start()
     return future
@@ -275,30 +282,34 @@ class Registry:
 
     def _finished(self, number: int, started: float, rows, error: BaseException | None) -> None:
         if error is None:
-            fresh = Snapshot.of(rows)
-            changed = fresh != self.copy or self.expired
-            self.copy, self.last_ok, self.expired = fresh, started, False
-            if self.failing is not None:
-                self.failing = None
-                self.log("the registry of people is readable again")
-            if changed:
-                self._notify()
+            self._read_ok(number, started, rows)
         else:
-            why = str(error) or type(error).__name__
-            if self.failing is None:
-                self.log(
-                    f"cannot read the registry of people: {why}; open person sessions keep "
-                    "the last copy, new ones are refused"
-                )
-            self.failing = why
-        if error is None:  # a read that began after the write has the row, or it was removed
-            for item in [
-                i for i, need in self._added.items() if need is not None and need <= number
-            ]:
-                del self._added[item]
+            self._read_failed(error)
         for _, future in [w for w in self._waiters if w[0] <= number]:
             if not future.done():
                 future.set_result(error is None)
+
+    def _read_ok(self, number: int, started: float, rows) -> None:
+        fresh = Snapshot.of(rows)
+        changed = fresh != self.copy or self.expired
+        self.copy, self.last_ok, self.expired = fresh, started, False
+        if self.failing is not None:
+            self.failing = None
+            self.log("the registry of people is readable again")
+        if changed:
+            self._notify()
+        # a read that began after the write has the row, or it was removed
+        for item in [i for i, need in self._added.items() if need is not None and need <= number]:
+            del self._added[item]
+
+    def _read_failed(self, error: BaseException) -> None:
+        why = str(error) or type(error).__name__
+        if self.failing is None:
+            self.log(
+                f"cannot read the registry of people: {why}; open person sessions keep "
+                "the last copy, new ones are refused"
+            )
+        self.failing = why
 
     def _check_expiry(self) -> None:
         if self.expired or self.last_ok is None:

@@ -27,6 +27,7 @@ from typing import Any
 from culture_chat.federation import checks
 from culture_chat.federation.checks import in_scope
 from culture_chat.federation.trust import TrustList
+from culture_chat.protocol.contract import ROOM_CREATE, ROOM_SCOPE
 from culture_chat.server.node import Node
 from culture_chat.store import Store, order_key, parse_id
 
@@ -37,17 +38,15 @@ MAX_HELD = 100_000
 OnRefused = Callable[[str, str, dict[str, Any], str], None]
 
 
-def keepable(
-    store: Store, event: Any, refused: checks.Refused, trust: TrustList, me: str
-) -> str | None:
+def keepable(store: Store, event: Any, refused: checks.Refused) -> str | None:
     """The room to keep a refused, replayed event aside for, or ``None`` to refuse it."""
     if not isinstance(event, dict) or store.held_count() >= MAX_HELD:
         return None
     if isinstance(refused, checks.Outside):
-        return event["id"] if event.get("type") == "room.create" else event.get("room")
+        return event["id"] if event.get("type") == ROOM_CREATE else event.get("room")
     if isinstance(refused, checks.NoRoom) and isinstance(event.get("room"), str):
         held = store.held(event["room"])
-        if any(ev.get("type") == "room.create" for ev, _ in held):
+        if any(ev.get("type") == ROOM_CREATE for ev, _ in held):
             return event["room"]
     return None
 
@@ -69,7 +68,7 @@ def admit(node: Node, room: str, trust: TrustList, on_refused: OnRefused) -> lis
     scopes = [
         ev
         for ev, _ in held
-        if ev.get("type") == "room.scope"
+        if ev.get("type") == ROOM_SCOPE
         and parse_id(ev["id"]).node == home
         and ev.get("sender") == owner
         and _signed(ev, store, trust, node)
@@ -96,7 +95,7 @@ def admit(node: Node, room: str, trust: TrustList, on_refused: OnRefused) -> lis
 def adds(event: dict[str, Any], peer: str, store: Store, trust: TrustList, me: str) -> bool:
     """Whether a stored event is a ``room.scope`` that adds ``peer`` to its room: the peer is
     inside the scope it sets and was outside the scope before it in display order."""
-    if event.get("type") != "room.scope" or not isinstance(event.get("room"), str):
+    if event.get("type") != ROOM_SCOPE or not isinstance(event.get("room"), str):
         return False
     before = store.scope_at(event["room"], order_key(event))
     sets = event.get("data", {}).get("scope")
@@ -106,14 +105,14 @@ def adds(event: dict[str, Any], peer: str, store: Store, trust: TrustList, me: s
 def leaves_out(event: dict[str, Any], peer: str, trust: TrustList, me: str) -> bool:
     """Whether an event is a ``room.create`` whose own scope leaves ``peer`` out: sent to the
     peer only because a later ``room.scope`` added it."""
-    if event.get("type") != "room.create":
+    if event.get("type") != ROOM_CREATE:
         return False
     return not in_scope(event.get("data", {}).get("scope"), peer, trust, me)
 
 
 def _creation(store: Store, room: str, held: list[tuple[dict, str]]) -> dict[str, Any] | None:
     for ev, _ in held:
-        if ev.get("type") == "room.create" and ev["id"] == room:
+        if ev.get("type") == ROOM_CREATE and ev["id"] == room:
             return ev
     stored = store.get(room)
     return stored.event if stored is not None else None
@@ -122,7 +121,7 @@ def _creation(store: Store, room: str, held: list[tuple[dict, str]]) -> dict[str
 def _latest_scope(store: Store, room: str, create: dict, scopes: list[dict]) -> Any:
     """The latest scope in display order among the creation, the ``room.scope`` events the
     log holds for the room and the kept ones from its home node."""
-    found = [create, *store.room_events(room, types=["room.scope"]), *scopes]
+    found = [create, *store.room_events(room, types=[ROOM_SCOPE]), *scopes]
     latest = max(found, key=order_key)
     return latest["data"].get("scope")
 

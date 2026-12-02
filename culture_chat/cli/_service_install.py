@@ -82,7 +82,7 @@ def check_secret_files(ctx: Ctx, args: argparse.Namespace) -> None:
 
     Only the mode is read, never the content, and no message quotes the content.
     """
-    paths = {p for p in server_env_files(ctx, args)}
+    paths = set(server_env_files(ctx, args))
     for kind in wanted(args):
         paths.update(ctx.state / name for name in OPTIONAL_ENV[kind])
     for path in sorted(paths):

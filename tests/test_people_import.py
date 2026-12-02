@@ -55,8 +55,10 @@ def test_the_source_counts_are_known_before_the_import_runs(copy: Path, pg_conn,
         "banned": 2,
         "deleted": 0,
     }
-    assert before["people_total"] == lens.PEOPLE_TOTAL and before["grants"] == 10
-    assert before["consents"] == 4 and before["ip_only_bans"] == 1
+    assert before["people_total"] == lens.PEOPLE_TOTAL
+    assert before["grants"] == 10
+    assert before["consents"] == 4
+    assert before["ip_only_bans"] == 1
     assert _registry(pg_dsn)["people_total"] == 0  # and the registry is still empty
 
 
@@ -75,7 +77,8 @@ def test_counts_of_people_and_grants_match_before_and_after(copy: Path, pg_conn,
         "person_not_in_users": 1,
         "room_not_mapped": 3,
     }
-    assert after["consents"] == 3 and report["consents"]["not_carried"] == 1
+    assert after["consents"] == 3
+    assert report["consents"]["not_carried"] == 1
 
 
 def test_the_four_barred_people_cannot_sign_in_and_the_others_can(copy: Path, pg_conn, pg_dsn):
@@ -99,14 +102,20 @@ def test_a_banned_person_who_is_approved_in_users_is_banned(copy: Path, pg_conn,
     assert states[lens.addr("gus")] == "removed"
 
 
+def _read_all(con: sqlite3.Connection, sql: str) -> list:
+    return con.execute(sql).fetchall()
+
+
 def test_no_password_hash_is_selected_or_reaches_postgres(copy: Path, pg_conn, pg_dsn) -> None:
     for sql in isrc.QUERIES.values():
-        assert "passwords" not in sql and "hash" not in sql and "*" not in sql.replace("(*)", "")
+        assert "passwords" not in sql
+        assert "hash" not in sql
+        assert "*" not in sql.replace("(*)", "")
     con = isrc.open_source(copy)
     with pytest.raises(sqlite3.DatabaseError):  # the connection itself refuses the read
-        con.execute("SELECT hash FROM passwords").fetchall()
+        _read_all(con, "SELECT hash FROM passwords")
     with pytest.raises(sqlite3.DatabaseError):
-        con.execute("SELECT * FROM passwords").fetchall()
+        _read_all(con, "SELECT * FROM passwords")
     assert con.execute("SELECT count(*) FROM passwords").fetchone()[0] == 3  # not the hash
     reads = []
     watcher = isrc.open_source(copy)
@@ -114,8 +123,10 @@ def test_no_password_hash_is_selected_or_reaches_postgres(copy: Path, pg_conn, p
         lambda a, t, c, *_: (reads.append((t, c)) if a == sqlite3.SQLITE_READ else None) or 0
     )
     isrc.read_source(watcher)
-    assert ("passwords", "hash") not in reads and not any(t == "passwords" for t, _ in reads)
-    assert ("consents", "ip") not in reads and ("bans", "reason") not in reads
+    assert ("passwords", "hash") not in reads
+    assert not any(t == "passwords" for t, _ in reads)
+    assert ("consents", "ip") not in reads
+    assert ("bans", "reason") not in reads
     _import(pg_dsn, copy)
     for table in ("people", "grants", "consents", "web_sessions"):
         rows = pg_conn.execute(f"SELECT t::text FROM {table} t").fetchall()
@@ -131,7 +142,8 @@ def test_a_second_import_changes_nothing(copy: Path, pg_conn, pg_dsn) -> None:
     consents = pg_conn.execute("SELECT id FROM consents ORDER BY id").fetchall()
     again = _import(pg_dsn, copy)
     assert again["people"] == {"added": 0, "updated": 0, "unchanged": lens.PEOPLE_TOTAL}
-    assert again["grants"]["added"] == 0 and again["consents"]["added"] == 0
+    assert again["grants"]["added"] == 0
+    assert again["consents"]["added"] == 0
     assert (
         snapshot
         == pg_conn.execute(
@@ -174,7 +186,8 @@ def test_a_failure_in_the_middle_leaves_nothing(copy: Path, pg_conn, pg_dsn) -> 
 
 def test_the_report_has_no_address_unless_the_list_is_asked_for(copy: Path, pg_conn, pg_dsn):
     plain = _import(pg_dsn, copy)
-    assert "example.com" not in json.dumps(plain) and "@" not in json.dumps(plain)
+    assert "example.com" not in json.dumps(plain)
+    assert "@" not in json.dumps(plain)
     listed = _import(pg_dsn, copy, listed=True)
     assert lens.addr("ann") in json.dumps(listed["people_list"])
 
@@ -214,17 +227,21 @@ def test_a_grant_for_a_room_the_node_lacks_is_listed_and_a_later_run_carries_it(
     first = _import(pg_dsn, copy, rooms={"general": ["thor.E1.8"]})  # no room "ops" yet
     assert first["rooms"]["no_room"] == ["ops"]
     assert first["grants"]["not_carried_by_reason"]["room_not_mapped"] == 4
-    assert first["grants"]["added"] == 3 and "@" not in json.dumps(first)
+    assert first["grants"]["added"] == 3
+    assert "@" not in json.dumps(first)
     second = _import(pg_dsn, copy)  # the operator created the room and ran it again
-    assert second["rooms"]["no_room"] == [] and second["grants"]["added"] == 1
+    assert second["rooms"]["no_room"] == []
+    assert second["grants"]["added"] == 1
     assert _registry(pg_dsn)["grants"] == 4
     third = _import(pg_dsn, copy)
-    assert third["grants"]["added"] == 0 and third["grants"]["unchanged"] == 4
+    assert third["grants"]["added"] == 0
+    assert third["grants"]["unchanged"] == 4
 
 
 def test_a_room_name_held_by_two_rooms_is_not_carried(copy: Path, pg_conn, pg_dsn) -> None:
     report = _import(pg_dsn, copy, rooms={"ops": ["thor.E1.7", "thor.E2.9"], "general": ["g"]})
-    assert report["rooms"]["ambiguous"] == ["ops"] and report["rooms"]["no_room"] == []
+    assert report["rooms"]["ambiguous"] == ["ops"]
+    assert report["rooms"]["no_room"] == []
     ids = {r[0] for r in pg_conn.execute("SELECT room FROM grants")}
     assert ids == {"g"}  # no name and no guess reaches grants.room
 
@@ -264,7 +281,8 @@ def test_the_cli_counts_then_imports_then_counts_again(
     assert first["source"]["people_total"] == lens.PEOPLE_TOTAL
     assert first["registry"]["people_total"] == 0
     dry = _cli(pg_dsn, "people", "import", "--from", str(copy), "--dry-run", "--json", *room_map)
-    assert dry.returncode == 0 and json.loads(dry.stdout)["dry_run"] is True
+    assert dry.returncode == 0
+    assert json.loads(dry.stdout)["dry_run"] is True
     assert "@" not in dry.stdout
     done = _cli(pg_dsn, "people", "import", "--from", str(copy), "--json", *room_map)
     assert done.returncode == 0, done.stderr
@@ -272,7 +290,8 @@ def test_the_cli_counts_then_imports_then_counts_again(
     after = json.loads(_cli(pg_dsn, "people", "counts", "--from", str(copy), "--json").stdout)
     assert after["registry"]["people"] == after["source"]["people"]
     text = _cli(pg_dsn, "people", "import", "--from", str(copy), *room_map)
-    assert "@" not in text.stdout and "@" not in text.stderr
+    assert "@" not in text.stdout
+    assert "@" not in text.stderr
 
 
 def test_the_cli_needs_the_database_and_the_copy(copy: Path) -> None:
@@ -285,5 +304,6 @@ def test_the_cli_needs_the_database_and_the_copy(copy: Path) -> None:
         text=True,
         env=env,
     )
-    assert done.returncode == 2 and "CULTURE_CHAT_PG_DSN" in done.stderr
+    assert done.returncode == 2
+    assert "CULTURE_CHAT_PG_DSN" in done.stderr
     assert "Traceback" not in done.stderr

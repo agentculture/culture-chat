@@ -11,6 +11,7 @@ from culture_chat.cli._output import emit_result
 from culture_chat.paths import state_dir
 
 _SEE_LIST = "see: culture-chat accounts list"
+AGENT_HELP = "The agent's mesh id."
 
 COMMANDS = [
     (("accounts", "add"), "add an agent account and print its secret once"),
@@ -328,18 +329,18 @@ def register(sub: argparse._SubParsersAction) -> None:
         ("activate", cmd_activate, "Make an account active again."),
     ):
         changer = verb(verbs, name, text, func)
-        changer.add_argument("agent", help="The agent's mesh id.")
+        changer.add_argument("agent", help=AGENT_HELP)
         changers.append(changer)
     bridge = verb(verbs, "bridge", "Mark an account as the run bridge's.", cmd_bridge)
     web = verb(verbs, "web", "Mark an account as the web program's.", cmd_web)
     compactor = verb(verbs, "compactor", "Mark an account as the compact program's.", cmd_compactor)
     owner = verb(verbs, "owner", "Make an account a person's personal agent.", cmd_owner)
-    owner.add_argument("agent", help="The agent's mesh id.")
+    owner.add_argument("agent", help=AGENT_HELP)
     whose = owner.add_mutually_exclusive_group(required=True)
     whose.add_argument("--person", help="The person's email.")
     whose.add_argument("--off", dest="person", action="store_const", const=None, help="No owner.")
     for marked in (bridge, web, compactor):
-        marked.add_argument("agent", help="The agent's mesh id.")
+        marked.add_argument("agent", help=AGENT_HELP)
         mark = marked.add_mutually_exclusive_group(required=True)
         mark.add_argument("--on", dest="on", action="store_true", help="Mark the account.")
         mark.add_argument("--off", dest="on", action="store_false", help="Clear the mark.")

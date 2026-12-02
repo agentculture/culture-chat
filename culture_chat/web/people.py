@@ -71,12 +71,12 @@ class Stream:
         if abort and self.abort is not None:
             self.abort()
 
-    async def next(self, timeout: float) -> bytes | None:
-        """The next queued event; ``None`` after ``timeout`` seconds or when the stream ended."""
+    async def next(self, wait: float) -> bytes | None:
+        """The next queued event; ``None`` after ``wait`` seconds or when the stream ended."""
         if not self.items and not self.ended:
             self.wake.clear()
             try:
-                await asyncio.wait_for(self.wake.wait(), timeout)
+                await asyncio.wait_for(self.wake.wait(), wait)
             except TimeoutError:
                 return None
         if self.ended or not self.items:
@@ -94,7 +94,7 @@ class Person:
 
     def on_event(self, frame: dict[str, Any]) -> None:
         data = sse("chat", frame, frame.get("position"))
-        for stream in list(self.streams):
+        for stream in tuple(self.streams):
             stream.offer(data)
 
 
@@ -127,7 +127,7 @@ class People:
                 self.account,
                 self._credential,
                 person=email,
-                timeout=self.timeout,
+                seconds=self.timeout,
                 on_event=lambda frame: holder[0].on_event(frame) if holder else None,
                 on_close=self._closed,
             )
@@ -143,7 +143,7 @@ class People:
 
     def _closed(self, session: AsyncSession) -> None:
         """The node or the web program ended a session: its person's streams end too."""
-        for email, person in list(self._people.items()):
+        for email, person in tuple(self._people.items()):
             if person.session is session:
                 del self._people[email]
                 for stream in person.streams:
@@ -190,10 +190,10 @@ class People:
     async def reap(self, idle: float = IDLE_SESSION) -> None:
         """Close the sessions with no stream that no request used for ``idle`` seconds."""
         now = time.monotonic()
-        for person in list(self._people.values()):
+        for person in tuple(self._people.values()):
             if not person.streams and now - person.used > idle:
                 await person.session.close()
 
     async def close(self) -> None:
-        for person in list(self._people.values()):
+        for person in tuple(self._people.values()):
             await person.session.close()
