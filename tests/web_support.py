@@ -130,15 +130,19 @@ def web_on_node(
     tap: bool = False,
     node_env: dict | None = None,
     agents: tuple[str, ...] = (),
+    owners: dict[str, str] | None = None,
 ) -> Iterator[tuple[Node, Web, NodeTap | None]]:
     """A node with a database, and a web program signed in to it as ``thor-web``.
 
     With ``tap`` the web program reaches the node through a :class:`NodeTap`; ``agents`` are
-    more accounts on the node, beside alice, bob and the web program's.
+    more accounts on the node, beside alice, bob and the web program's; ``owners`` makes an
+    account the personal agent of a person.
     """
     from tests.person_support import person_node
 
-    with person_node(dsn, ("thor-alice", "thor-bob", WEB, *agents), env=node_env) as node:
+    with person_node(
+        dsn, ("thor-alice", "thor-bob", WEB, *agents), env=node_env, owners=owners
+    ) as node:
         tapped = NodeTap(node.socket, node.socket.parent / "tap.sock") if tap else None
         target = tapped.path if tapped else node.socket
         try:

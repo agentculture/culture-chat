@@ -167,11 +167,10 @@ def irc_and_model_faults(source: str, http_allowed: bool = False) -> list[str]:
         if isinstance(node, ast.Import):
             names = [a.name for a in node.names]
         elif isinstance(node, ast.ImportFrom) and node.module:
-            names = [node.module]
+            # ``from http import client`` names the module through the imported name
+            names = [node.module] + [f"{node.module}.{a.name}" for a in node.names]
         for name in names:
-            if IRC_MODULES.search(name):
-                faults.append(f"imports {name}")
-            if HTTP_CLIENTS.search(name) and not http_allowed:
+            if IRC_MODULES.search(name) or (HTTP_CLIENTS.search(name) and not http_allowed):
                 faults.append(f"imports {name}")
         if isinstance(node, ast.Constant):
             if isinstance(node.value, str) and IRC_LINE.match(node.value):
@@ -203,6 +202,7 @@ def test_the_http_client_ban_is_lifted_for_the_gateway_modules_only() -> None:
 
 
 def test_the_irc_check_finds_a_planted_connection() -> None:
+    assert irc_and_model_faults("from http import client\n") == ["imports http.client"]
     planted = (
         "import socket\nimport irc.client\nfrom urllib.request import urlopen\n"
         "s = socket.create_connection(('127.0.0.1', 6667))\n"
