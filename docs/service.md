@@ -332,7 +332,7 @@ on real machines); reboot and check again (NOT VERIFIED).
 | Whether Postgres answers, and the age of the node's copy of people and grants | the node's `registry-status.json`, written once a second from `registry_report` in `culture_chat/server/report.py` (the wall time of its last successful read, why the last read failed as a fixed reason and a class name, whether the copy is expired); Postgres answers when the node is running, its last read did not fail and succeeded within the last 5 seconds (a number chosen, not measured) |
 | Messages waiting to be embedded, whether the gateway said hold | the embed program's `embed-status.json`: the length of its queue (`at least` when it holds the most it keeps, 1000), and the hold it last read from the gateway with the gateway's reason |
 | Whether the gateway said hold | the compact program's `compact-status.json`, the same way |
-| The last compaction per room | the node's store, opened read only (`culture_chat/observe/compactions.py`): the room, its name, the count and the age of the last room-level compaction; never its text |
+| The last compaction per room | the node's store, opened read only (`culture_chat/observe/compactions.py`): the room, its name, the count and the age of the last room-level compaction, for the 200 rooms whose last compaction is newest, newest first, and how many rooms were left out; never its text |
 
 Each state file is a few hundred bytes of numbers, ages and yes/no, written atomically with mode
 0600 in the state directory, with the time it was written and the writer's process id. The node

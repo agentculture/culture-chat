@@ -179,6 +179,11 @@ def lines(report: dict[str, Any]) -> list[str]:
         name = room["name"] or room["room"]
         when = "unknown time" if room["last_s_ago"] is None else f"{_ago(room['last_s_ago'])} ago"
         out.append(f"compaction: room {name}: last {when} ({room['count']} in all)")
+    if found.get("left_out"):
+        out.append(
+            f"compactions: {found['left_out']} more room(s) not listed (only the "
+            f"{len(found['rooms'])} with the newest compaction are)"
+        )
     return out
 
 

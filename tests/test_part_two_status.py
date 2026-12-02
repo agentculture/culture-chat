@@ -247,7 +247,9 @@ def test_the_gateways_hold_and_the_last_compaction_of_a_room_are_shown() -> None
         assert room["count"] == 1
         assert 0 <= room["last_s_ago"] < 30
         assert any("compaction: room" in line for line in report.lines(found))
-        assert "text" not in json.dumps(found["compactions"])  # no content, ids and ages only
+        # no content, ids and ages only: the compaction's own text is nowhere in the report
+        assert run.fake.chat_text not in json.dumps(found)
+        assert run.fake.chat_text not in "\n".join(report.lines(found))
 
 
 def test_a_file_whose_writer_is_silent_or_gone_is_not_running(tmp_path: Path) -> None:
