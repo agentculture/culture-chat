@@ -15,6 +15,7 @@ import psycopg
 from psycopg_pool import ConnectionPool
 
 from culture_chat.db import DSN_ENV, DatabaseError
+from culture_chat.service.redact import redact
 
 CONNECT_TIMEOUT = 10  # seconds, for one connection attempt
 POOL_TIMEOUT = 10.0  # seconds to wait for a free pooled connection
@@ -35,7 +36,17 @@ def connect(dsn: str, *, autocommit: bool = False) -> psycopg.Connection:
     try:
         return psycopg.connect(dsn, connect_timeout=CONNECT_TIMEOUT, autocommit=autocommit)
     except psycopg.OperationalError as exc:
-        raise DatabaseError(f"could not connect to the chat database: {_reason(exc)}") from None
+        why = redact(_reason(exc), _secrets(dsn))
+        raise DatabaseError(f"could not connect to the chat database: {why}") from None
+
+
+def _secrets(dsn: str) -> list[str]:
+    """The password in ``dsn``, if it can be read, so that no error text repeats it."""
+    try:
+        info = psycopg.conninfo.conninfo_to_dict(dsn)
+    except psycopg.ProgrammingError:
+        return []
+    return [str(value) for key, value in info.items() if key == "password" and value]
 
 
 def _reason(exc: BaseException) -> str:

@@ -119,3 +119,23 @@ def test_a_pool_hands_out_checked_connections(pg_dsn: str) -> None:
         with pool.connection() as conn:
             assert conn.execute("SELECT 1").fetchone()[0] == 1
             assert mig.require_current(conn) == mig.CURRENT_VERSION
+
+
+def test_a_connection_error_that_repeats_the_address_reaches_nobody_with_the_password(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A driver may repeat the address it was given; the error text must not carry it on."""
+    from culture_chat.db import DatabaseError, connect
+
+    secret = "sentinel-pw-91f3"  # noqa: S105 - a made-up value the test looks for
+    dsn = f"postgresql://chat:{secret}@127.0.0.1:1/chat"
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise psycopg.OperationalError(f"connection to {dsn} failed\nfailed for {dsn}: refused")
+
+    monkeypatch.setattr(connect.psycopg, "connect", refuse)
+    with pytest.raises(DatabaseError) as caught:
+        connect.connect(dsn)
+    text = str(caught.value)
+    assert secret not in text and "postgresql://" not in text
+    assert "could not connect" in text
