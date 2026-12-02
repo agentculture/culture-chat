@@ -33,6 +33,7 @@ from culture_chat.compact.gateway import ChatGateway
 from culture_chat.compact.load import Budget, Context, Entry
 from culture_chat.compact.stretch import INSTRUCTIONS, transcript
 from culture_chat.embed.gateway import GatewayError
+from culture_chat.observe.files import COMPACT_FILE, Reporter
 from culture_chat.query_client import QueryClient
 
 NODE_SECONDS = 30.0
@@ -51,6 +52,8 @@ class Settings:
     keep: int = 10
     budgets: Budgets = field(default_factory=Budgets)
     request: Budget = REQUEST
+    #: The state directory, where the program tells ``status`` and ``doctor`` how it stands.
+    state: Path | None = None
 
 
 class Hold(Exception):
@@ -64,6 +67,8 @@ class Compactor:
         self.contexts: dict[str, Context] = {}
         self.positions: dict[str, int] = {}
         self.holding = False
+        self.reason = ""  # why the gateway said hold, while it does
+        self.reporter: Reporter | None = None
         self.failing: str | None = None
         #: Rooms whose last compaction the gateway or the node refused, with the load then: the
         #: program does not ask again by itself until the room's load changes.
@@ -87,12 +92,25 @@ class Compactor:
         if self.failing is not None:
             self.log("working again")
             self.failing = None
+        self._report()
         return outcome
+
+    def _report(self) -> None:
+        """Tell ``status`` and ``doctor`` whether the gateway said hold, and how it is going."""
+        if self.reporter is not None:
+            self.reporter.put(
+                {
+                    "holding": self.holding,
+                    "hold_reason": self.reason[:200] if self.holding else None,
+                    "failing": None if self.failing is None else self.failing[:200],
+                }
+            )
 
     def _failed(self, why: str) -> str:
         if why != self.failing:  # once per kind of failure, not every pass
             self.log(why)
         self.failing = why
+        self._report()
         return "failed"
 
     # -- reading ------------------------------------------------------------------
@@ -103,8 +121,11 @@ class Compactor:
             if room.get("home") == client.node and self._joined(client, room):
                 mine.append(room["id"])
                 self._read(client, room["id"])
+        work = self._work(mine)
+        if not work:
+            self.holding = False  # nothing waits, so nothing is held back
         try:
-            for room, ask in self._work(mine):
+            for room, ask in work:
                 self._compact(client, room, ask)
         except Hold:
             return "hold"
@@ -207,6 +228,8 @@ class Compactor:
             if not self.holding:
                 self.log(f"not sending: {admission.reason}")
             self.holding = True
+            self.reason = admission.reason
+            self._report()
             raise Hold()
         if self.holding:
             self.log("the gateway's hold ended")
@@ -225,6 +248,14 @@ class Compactor:
 def run(settings: Settings, log: Callable[[str], None], stop: threading.Event) -> None:
     """Passes until ``stop`` is set, ``interval_s`` apart."""
     compactor = Compactor(settings, log)
-    while not stop.is_set():
-        compactor.step()
-        stop.wait(settings.interval_s)
+    reporter = None if settings.state is None else Reporter(settings.state, COMPACT_FILE)
+    compactor.reporter = reporter
+    if reporter is not None:
+        reporter.start()
+    try:
+        while not stop.is_set():
+            compactor.step()
+            stop.wait(settings.interval_s)
+    finally:
+        if reporter is not None:
+            reporter.stop()

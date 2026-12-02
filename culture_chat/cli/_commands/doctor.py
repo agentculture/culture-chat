@@ -15,7 +15,10 @@ harness prompt files are present. Those files (``AGENTS.override.md``,
 that ride the same backend name; they are never accepted as substitutes for
 the resident prompt, because the Culture daemon does not read them.
 
-Plus a **skills-present** check (the vendored ``.claude/skills/`` kit). Read-only.
+Plus a **skills-present** check (the vendored ``.claude/skills/`` kit), and the checks of the
+part two state (``postgres_answers``, ``embed_running``, ``compact_running``,
+``compactions_readable``, read from the node's and programs' state files; see
+``culture_chat/observe``). Read-only.
 
 Reports the rubric-shaped contract
 ``{healthy, checks: [{id, passed, severity, message, remediation}]}`` so the
@@ -33,6 +36,11 @@ from culture_chat.cli._output import emit_result
 
 #: Shared by every AGENTS.md-reading backend (codex, acp, copilot).
 _AGENTS_MD = "AGENTS.md"
+
+#: The checks of the part two state (``culture_chat.observe.report.checks``): environment errors.
+_STATE_CHECKS = frozenset(
+    {"postgres_answers", "embed_running", "compact_running", "compactions_readable"}
+)
 
 # backend → every prompt file RECOGNIZED under that backend name.
 #
@@ -78,6 +86,19 @@ _RESIDENT_PROMPT = {
 
 
 def _diagnose() -> dict[str, object]:
+    """The identity checks, then the part two state (never connects to Postgres or the gateway)."""
+    from culture_chat.observe import report
+    from culture_chat.paths import state_dir
+
+    found = _identity()
+    state = report.collect(state_dir())
+    found["checks"] += report.checks(state)
+    found["part_two"] = state
+    found["healthy"] = all(c["passed"] for c in found["checks"])
+    return found
+
+
+def _identity() -> dict[str, object]:
     cfg = find_culture_yaml()
     if cfg is None:
         check = {
@@ -182,7 +203,14 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             if not check["passed"] and check["remediation"]:
                 lines.append(f"  hint: {check['remediation']}")
         emit_result("\n".join(lines), json_mode=False)
-    return 0 if report["healthy"] else 1
+    if report["healthy"]:
+        return 0
+    # a failed identity check is the checkout's (1); a stopped Postgres or program is the
+    # environment's (2)
+    identity_failed = any(
+        not c["passed"] and c["id"] not in _STATE_CHECKS for c in report["checks"]
+    )
+    return 1 if identity_failed else 2
 
 
 def register(sub: argparse._SubParsersAction) -> None:

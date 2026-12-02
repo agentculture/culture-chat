@@ -83,6 +83,7 @@ def cmd_compact(args: argparse.Namespace) -> int:
         keep=config.keep,
         budgets=config.budgets,
         request=config.request,
+        state=state,
     )
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())

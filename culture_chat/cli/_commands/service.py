@@ -24,6 +24,7 @@ from culture_chat.cli._service_steps import (
     stop_steps,
     switch_steps,
 )
+from culture_chat.observe import report as part_two
 from culture_chat.service import releases
 from culture_chat.service.plan import Plan, systemctl, unit_step, write_unit
 
@@ -145,12 +146,14 @@ def cmd_status(args: argparse.Namespace) -> int:
         "previous": releases.read_link(ctx.root, "previous"),
         "releases": releases.labels(ctx.root),
         "units": state,
+        "part_two": part_two.collect(ctx.state),
     }
     if args.json:
         emit_result(report, json_mode=True)
     else:
         lines = [f"node {ctx.node}: current {report['current']}, previous {report['previous']}"]
         lines += [f"  {k}: {v}" for k, v in state.items()]
+        lines += [f"  {line}" for line in part_two.lines(report["part_two"])]
         emit_result("\n".join(lines), json_mode=False)
     return 0
 

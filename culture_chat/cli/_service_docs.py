@@ -148,7 +148,15 @@ different schema version, so roll back only across builds that share one.
 # culture-chat service status
 
 Read-only: the current and previous release, the releases on disk and each
-unit's `systemctl --user is-active` answer.
+unit's `systemctl --user is-active` answer, and the part two state under `part_two` with
+`--json`: whether Postgres answers (as the node last said, with the age of its copy of people
+and grants, which keeps growing while the node or Postgres is down), whether the embed and
+compact programs run, how many messages wait to be embedded, whether the gateway said hold, and
+the last compaction of each room. All of it is read from small state files in the state
+directory (`registry-status.json`, `embed-status.json`, `compact-status.json`) and from the
+node's store, read only: nothing connects to Postgres or the gateway, so it answers at once. A
+program that is not running is reported as not running with when it was last seen, never as its
+old values current. See `docs/service.md`.
 
     culture-chat service status [--json]
 """,

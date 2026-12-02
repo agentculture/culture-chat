@@ -221,5 +221,7 @@ chat route too), never the program's log.
   owner: the client protocol has no frame for it).
 - The time a large room takes: each pass reads each named room on from its last
   position, and after a restart from the start.
-- No `status` or `doctor` report of the compact program yet (the last compaction
-  per room, whether the gateway said hold) (planned).
+- The `status` and `doctor` reports of the compact program are built
+  ([`service.md`](service.md), "Status and doctor: the part two state"): the last compaction per
+  room (from the node's store), whether the gateway said hold and whether the program runs. The
+  hold shown is the one the program last saw; the gateway is never asked.
