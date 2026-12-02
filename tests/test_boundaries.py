@@ -152,7 +152,14 @@ IRC_PORTS = {6667, 6697, 7000, 6660, 6668, 6669}
 HTTP_CLIENTS = re.compile(r"^(urllib\.request|http\.client|requests|httpx|aiohttp|urllib3)(\.|$)")
 
 
-def irc_and_model_faults(source: str) -> list[str]:
+#: The one module allowed an HTTP client: the embed program's gateway client, which calls the
+#: model gateway (the owner's answer to q1 of the D3 part two spec lifts the ban for the embed
+#: and compact modules by name). The ban stays for every other module, the node and the web
+#: program included; the IRC checks apply to this module too.
+HTTP_ALLOWED = frozenset({"culture_chat/embed/gateway.py"})
+
+
+def irc_and_model_faults(source: str, http_allowed: bool = False) -> list[str]:
     """IRC client imports, IRC command lines and ports, and HTTP clients (how models are called)."""
     faults = []
     for node in ast.walk(ast.parse(source)):
@@ -164,7 +171,7 @@ def irc_and_model_faults(source: str) -> list[str]:
         for name in names:
             if IRC_MODULES.search(name):
                 faults.append(f"imports {name}")
-            if HTTP_CLIENTS.search(name):
+            if HTTP_CLIENTS.search(name) and not http_allowed:
                 faults.append(f"imports {name}")
         if isinstance(node, ast.Constant):
             if isinstance(node.value, str) and IRC_LINE.match(node.value):
@@ -177,10 +184,22 @@ def irc_and_model_faults(source: str) -> list[str]:
 def test_no_culture_chat_module_opens_an_irc_connection_or_calls_a_model() -> None:
     found = {}
     for path in sorted(PACKAGE.rglob("*.py")):
-        faults = irc_and_model_faults(path.read_text(encoding="utf-8"))
+        name = path.relative_to(REPO).as_posix()
+        faults = irc_and_model_faults(path.read_text(encoding="utf-8"), name in HTTP_ALLOWED)
         if faults:
-            found[str(path.relative_to(REPO))] = faults
+            found[name] = faults
     assert found == {}
+
+
+def test_the_http_client_ban_is_lifted_for_the_gateway_module_only() -> None:
+    importers = sorted(
+        path.relative_to(REPO).as_posix()
+        for path in PACKAGE.rglob("*.py")
+        if any(f.startswith("imports") for f in irc_and_model_faults(path.read_text("utf-8")))
+    )
+    assert importers == sorted(HTTP_ALLOWED)  # it is used, and nowhere else
+    planted = "import http.client\nimport irc.client\n"
+    assert irc_and_model_faults(planted, http_allowed=True) == ["imports irc.client"]
 
 
 def test_the_irc_check_finds_a_planted_connection() -> None:
