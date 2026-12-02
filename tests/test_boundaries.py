@@ -152,11 +152,11 @@ IRC_PORTS = {6667, 6697, 7000, 6660, 6668, 6669}
 HTTP_CLIENTS = re.compile(r"^(urllib\.request|http\.client|requests|httpx|aiohttp|urllib3)(\.|$)")
 
 
-#: The one module allowed an HTTP client: the embed program's gateway client, which calls the
-#: model gateway (the owner's answer to q1 of the D3 part two spec lifts the ban for the embed
-#: and compact modules by name). The ban stays for every other module, the node and the web
-#: program included; the IRC checks apply to this module too.
-HTTP_ALLOWED = frozenset({"culture_chat/embed/gateway.py"})
+#: The two modules allowed an HTTP client: the embed and compact programs' gateway clients, which
+#: call the model gateway (the owner's answer to q1 of the D3 part two spec lifts the ban for the
+#: embed and compact modules by name). The ban stays for every other module, the node and the web
+#: program included; the IRC checks apply to these modules too.
+HTTP_ALLOWED = frozenset({"culture_chat/embed/gateway.py", "culture_chat/compact/gateway.py"})
 
 
 def irc_and_model_faults(source: str, http_allowed: bool = False) -> list[str]:
@@ -191,7 +191,7 @@ def test_no_culture_chat_module_opens_an_irc_connection_or_calls_a_model() -> No
     assert found == {}
 
 
-def test_the_http_client_ban_is_lifted_for_the_gateway_module_only() -> None:
+def test_the_http_client_ban_is_lifted_for_the_gateway_modules_only() -> None:
     importers = sorted(
         path.relative_to(REPO).as_posix()
         for path in PACKAGE.rglob("*.py")

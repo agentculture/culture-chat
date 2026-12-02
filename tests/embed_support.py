@@ -1,10 +1,11 @@
-"""A stand-in for the model gateway on loopback: its status fields and its embeddings route.
+"""A stand-in for the model gateway on loopback: its status fields, embeddings and chat routes.
 
 It answers the four top-level admission fields of the gateway's ``GET /status`` (lobes-cli
-0.99.0, issue 346: ``admit``, ``at``, ``stale_after_s``, ``reason``) as the test sets them, and
-``POST /v1/embeddings`` with a vector of the asked dimensions. It counts every request itself,
-so a test reads the count from the stand-in and never from the program's own log. No test
-reaches a real gateway or a model.
+0.99.0, issue 346: ``admit``, ``at``, ``stale_after_s``, ``reason``) as the test sets them,
+``POST /v1/embeddings`` with a vector of the asked dimensions, and ``POST /v1/chat/completions``
+(the compact program) with :attr:`StandIn.chat_text`. It counts every request itself, so a test
+reads the count from the stand-in and never from the program's own log. No test reaches a real
+gateway or a model.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ def now_rfc3339(offset_s: float = 0.0) -> str:
 class Counts:
     status: int = 0
     embeddings: int = 0
+    chats: int = 0
     in_flight: int = 0
     most_in_flight: int = 0
     bodies: list[dict] = field(default_factory=list)
@@ -45,6 +47,8 @@ class StandIn:
         self.at_offset_s: float = 0.0
         self.status_body: bytes | None = None
         self.embed_status = 200
+        self.chat_status = 200
+        self.chat_text = "The gist: they agreed on the plan."
         self.delay = 0.0
         self.counts = Counts()
         self.lock = threading.Lock()
@@ -101,13 +105,19 @@ def _handler(gateway: StandIn) -> type[BaseHTTPRequestHandler]:
             body = json.loads(self.rfile.read(length) or b"{}")
             with gateway.lock:
                 counts = gateway.counts
-                counts.embeddings += 1
+                if self.path == "/v1/chat/completions":
+                    counts.chats += 1
+                else:
+                    counts.embeddings += 1
                 counts.in_flight += 1
                 counts.most_in_flight = max(counts.most_in_flight, counts.in_flight)
                 counts.bodies.append(body)
                 counts.auth.append(self.headers.get("Authorization"))
             try:
                 threading.Event().wait(gateway.delay)
+                if self.path == "/v1/chat/completions":
+                    self._chat(body)
+                    return
                 if self.path != "/v1/embeddings" or gateway.embed_status != 200:
                     self._send(gateway.embed_status if gateway.embed_status != 200 else 404, b"{}")
                     return
@@ -117,6 +127,14 @@ def _handler(gateway: StandIn) -> type[BaseHTTPRequestHandler]:
             finally:
                 with gateway.lock:
                     gateway.counts.in_flight -= 1
+
+        def _chat(self, body: dict) -> None:
+            if gateway.chat_status != 200:
+                self._send(gateway.chat_status, b"{}")
+                return
+            message = {"role": "assistant", "content": gateway.chat_text}
+            answer = {"choices": [{"index": 0, "message": message}], "model": body.get("model")}
+            self._send(200, json.dumps(answer).encode())
 
     return Handler
 
