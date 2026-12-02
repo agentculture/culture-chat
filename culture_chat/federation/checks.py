@@ -179,17 +179,20 @@ def _marked_rules(
 ) -> None:
     """A type only a marked account sends (``run.notice``, ``room.compaction``).
 
-    This node cannot read the origin's accounts file, so it takes the mark on the origin's
-    word, as for run output; it refuses what no origin could have created: a sender that
-    is not an agent or not a member of the room, or a compaction away from the home node.
+    This node cannot read the origin's accounts file, so it takes the mark (the bridge mark,
+    the compactor mark) on the origin's word, as for run output, and checks nothing of it.
+    It refuses what no origin could have created: a sender that is not an agent, a sender
+    that was not a member of the room at the event's place in display order (its latest
+    ``member.join`` or ``member.leave`` this node holds before the event is a join), or a
+    compaction away from the home node.
     """
     sender = event["sender"]
     if etype == "room.compaction" and origin != room["home"]:
         raise Refused("not_home", f"only the home node {room['home']} compacts the room")
     if sender.get("kind") != "agent":
         raise Refused("not_permitted", f"only an agent account sends {etype}")
-    if not store.is_member(room["id"], sender):
-        raise Refused("not_permitted", f"the sender of {etype} is not a member of the room")
+    if not store.member_at(room["id"], sender, order_key(event)):
+        raise Refused("not_permitted", f"the sender of {etype} was not a member of the room")
 
 
 def wants(event: dict[str, Any], peer: str, store: Store, trust: TrustList, me: str) -> bool:

@@ -19,7 +19,10 @@ replayed when it starts. A peer removed from the peers file is no longer dialled
 link this node dialled to it is closed.
 
 Events kept aside for a room this node was added to (Decision 7, ``replay.py``) are judged
-when a ``room.scope`` admits the node, and again at start, for any a stop interrupted.
+when a ``room.scope`` admits the node, and again at start, for any a stop interrupted; one
+admission at a time. A kept event older than ``replay.KEEP_FOR_MS`` is dropped at start and
+every :data:`EXPIRE_EVERY` seconds. Rewind points are bounded: at most
+``store.linkstate.MAX_REWIND_ORIGINS`` per neighbour, on disk and in memory.
 """
 
 from __future__ import annotations
@@ -29,6 +32,7 @@ import contextlib
 import logging
 import os
 import ssl
+import time
 from pathlib import Path
 from typing import Any
 
@@ -42,10 +46,13 @@ from culture_chat.protocol.contract import problems
 from culture_chat.protocol.framing import MAX_LINE, decode, encode
 from culture_chat.server.node import SOFTWARE, Node
 from culture_chat.store import Cursor, StoredEvent
+from culture_chat.store.linkstate import MAX_REWIND_ORIGINS
 
 log = logging.getLogger(__name__)
 
 TRUST_CHECK_EVERY = 1.0
+#: Seconds between two checks for kept events past their age.
+EXPIRE_EVERY = 60.0
 #: Connections accepted but not yet a link (TLS handshake and ``hello``); one more is
 #: closed at once.
 MAX_PENDING = 32
@@ -59,7 +66,9 @@ class Mesh:
         self.cert = state / "link.crt"
         self._trust_watch = TrustWatch(self.trust_path)
         self._peers_watch = PeersWatch(self.peers_path)
-        self._noted: set[tuple[str, str]] = set()  # rewind points written since start
+        self._noted: dict[str, set[str]] = {}  # per neighbour: origins with a rewind point
+        self._admitting = asyncio.Lock()  # one admission of kept events at a time
+        self._expired_at = 0.0
         self.links: dict[str, Link] = {}
         self.diallers: dict[str, Dialler] = {}
         self.audit = Audit(state)
@@ -96,24 +105,41 @@ class Mesh:
     def _replay_refused(self, gained: set[str]) -> None:
         """Move back, on disk, the cursor of each neighbour that sent events of a gained
         origin, and close its link so the next one resumes from there."""
-        self._noted = {(peer, origin) for peer, origin in self._noted if origin not in gained}
+        for origins in self._noted.values():
+            origins -= gained
         for peer in sorted(self.node.store.take_rewinds(gained)):
             link = self.links.get(peer)
             if link is not None:
                 link.close("policy", "the trust list gained an origin; resuming from earlier")
 
     def note_unknown_origin(self, peer: str, origin: str, before: Cursor | None) -> None:
-        if (peer, origin) not in self._noted:  # the store keeps only the first point anyway
-            self.node.store.note_rewind(peer, origin, before)
-            self._noted.add((peer, origin))
+        """Write a rewind point once per pair (the store keeps only the first anyway); past
+        ``MAX_REWIND_ORIGINS`` origins for one neighbour, none is written or remembered."""
+        noted = self._noted.setdefault(peer, set())
+        if origin in noted or len(noted) >= MAX_REWIND_ORIGINS:
+            return
+        if self.node.store.note_rewind(peer, origin, before):
+            noted.add(origin)
+        else:
+            log.warning("no rewind point for %s's origin %s: the limit is reached", peer, origin)
 
     def resume_point(self, peer: str) -> Cursor | None:
         """Where the next link to ``peer`` asks it to replay from: the cursor on disk."""
         return self.node.store.cursor(peer)
 
-    def admit(self, room: str) -> list[str]:
+    async def admit(self, room: str) -> list[str]:
         """Judge the events kept aside for ``room`` if a ``room.scope`` now admits this node."""
-        return replay.admit(self.node, room, self.trust, self._kept_refused)
+        async with self._admitting:
+            return await replay.admit(self.node, room, self.trust, self._kept_refused)
+
+    async def expire(self) -> int:
+        """Drop the kept events older than ``replay.KEEP_FOR_MS``; returns how many."""
+        async with self._admitting:
+            self._expired_at = time.monotonic()
+            dropped = self.node.store.expire_held(replay.KEEP_FOR_MS)
+        if dropped:
+            log.info("dropped %d kept events never admitted", dropped)
+        return dropped
 
     def _kept_refused(self, via: str, code: str, event: dict[str, Any], detail: str) -> None:
         self.refuse(via, code, event, detail)
@@ -135,8 +161,9 @@ class Mesh:
             self._server = await asyncio.start_server(self._accept, host, port, limit=MAX_LINE)
             self.port = self._server.sockets[0].getsockname()[1]
         self._check_files()
+        await self.expire()
         for room in self.node.store.held_rooms():  # kept, then stopped before judged
-            self.admit(room)
+            await self.admit(room)
         self._tasks.append(asyncio.create_task(self._watch()))
         self.changed()
 
@@ -164,8 +191,10 @@ class Mesh:
             await asyncio.sleep(TRUST_CHECK_EVERY)
             try:
                 self._check_files()
+                if time.monotonic() - self._expired_at >= EXPIRE_EVERY:
+                    await self.expire()
             except Exception:  # a failed check must not end the watch
-                log.exception("cannot check the trust list and peers file")
+                log.exception("cannot check the trust list, the peers file or kept events")
 
     def _check_files(self) -> None:
         self.refresh_trust()

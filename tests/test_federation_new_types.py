@@ -2,8 +2,9 @@
 
 A receiving node cannot read its neighbour's accounts file, so it takes the bridge and
 compactor marks on the origin's word, as it does for run output today. What it can check
-it does (``federation/checks.py``): the sender is an agent, not a person or a node; it is a
-member of the room as this node holds it; a compaction comes from the room's home node. An
+it does (``federation/checks.py``): the sender is an agent, not a person or a node; it was a
+member of the room at the event's place in display order (``tests/test_federation_member_at.py``);
+a compaction comes from the room's home node. An
 event of a type this node does not know is still stored (the link protocol stays 1).
 """
 
