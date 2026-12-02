@@ -147,8 +147,9 @@ def test_a_crash_is_written_as_a_crash(tmp_path, monkeypatch) -> None:
 
     monkeypatch.setattr(main.Compactor, "step", boom)
     settings = Settings(tmp_path / "none.sock", "thor-compact", "c", "k", state=tmp_path)
+    stop = threading.Event()
     with pytest.raises(RuntimeError):
-        run(settings, lambda _line: None, threading.Event())
+        run(settings, lambda _line: None, stop)
     doc = read(tmp_path, COMPACT_FILE)
     assert doc is not None
     assert doc["crashed"] == "RuntimeError"
@@ -158,7 +159,7 @@ def test_a_crash_is_written_as_a_crash(tmp_path, monkeypatch) -> None:
 def test_a_model_answer_with_a_lone_surrogate_is_stored_cleaned() -> None:
     with compact_run() as run_:
         post_many(run_, 8)
-        run_.fake.chat_text = "the gist\ud800 and ‮reversed"
+        run_.fake.chat_text = "the gist\ud800 and \u202ereversed"
         assert run_.compactor(keep=2).step() == "done"
         (compaction,) = run_.compactions()
-        assert compaction["data"]["text"] == "the gist� and reversed"
+        assert compaction["data"]["text"] == "the gist\ufffd and reversed"

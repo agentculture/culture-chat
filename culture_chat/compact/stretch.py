@@ -48,9 +48,9 @@ INSTRUCTIONS = (
 )
 
 #: The characters a reader may take as a line break.
-BREAKS = frozenset("\n\r\x0b\x0c\x1c\x1d\x1e\x85  ")
+BREAKS = frozenset(map(chr, (0x0A, 0x0D, 0x0B, 0x0C, 0x1C, 0x1D, 0x1E, 0x85, 0x2028, 0x2029)))
 #: The bidirectional controls (embeddings, overrides, isolates and marks).
-BIDI = frozenset("؜‎‏‪‫‬‭‮⁦⁧⁨⁩")
+BIDI = frozenset(map(chr, (0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A))))
 SHORT = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
 
 
@@ -101,5 +101,5 @@ def clean(text: str) -> str:
         elif char == "\t" or not _hidden(char):
             out.append(char)
         elif unicodedata.category(char) == "Cs":
-            out.append("�")
+            out.append("\ufffd")
     return "".join(out).strip()

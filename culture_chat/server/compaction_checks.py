@@ -23,6 +23,7 @@ from typing import Any
 from culture_chat.store import Store, order_key
 
 COMPACTION = "room.compaction"
+FIRST, LAST = "first", "last"
 
 
 def _bound(store: Store, room: str, data: dict[str, Any], field: str) -> dict | None | str:
@@ -45,14 +46,14 @@ def bounds_problem(store: Store, room: str, data: dict[str, Any], held: bool) ->
     """What is wrong with the stretch's bounds, or ``None``. ``held``: a bound this node does
     not hold is a problem (the home node), else it is not judged (a receiving node)."""
     found = {}
-    for field in ("first", "last"):
+    for field in (FIRST, LAST):
         event = _bound(store, room, data, field)
         if isinstance(event, str):
             return event
         if event is None and held:
             return f"{field} {data[field]} is not a message of this room"
         found[field] = event
-    first, last = found["first"], found["last"]
+    first, last = found[FIRST], found[LAST]
     if first is not None and last is not None and order_key(first) > order_key(last):
         return "first comes after last in display order"
     return None
@@ -61,13 +62,13 @@ def bounds_problem(store: Store, room: str, data: dict[str, Any], held: bool) ->
 def overlap(store: Store, room: str, data: dict[str, Any]) -> str | None:
     """The id of a compaction of the room (or the same thread) this node holds whose stretch
     shares a place with this one's, or ``None``. Both bounds of ``data`` are held."""
-    low = order_key(store.get(data["first"]).event)
-    high = order_key(store.get(data["last"]).event)
+    low = order_key(store.get(data[FIRST]).event)
+    high = order_key(store.get(data[LAST]).event)
     for other in store.room_events(room, types=[COMPACTION]):
         theirs = other.get("data") or {}
         if theirs.get("thread") != data.get("thread"):
             continue
-        first, last = store.get(theirs.get("first", "")), store.get(theirs.get("last", ""))
+        first, last = store.get(theirs.get(FIRST, "")), store.get(theirs.get(LAST, ""))
         if first is None or last is None:
             continue
         if order_key(first.event) <= high and low <= order_key(last.event):
