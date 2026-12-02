@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0] - 2026-12-02
+
+D3 part two, second half: the embed program, the drawing, compaction, and what status and doctor say about them. Nothing here has run on a real machine or against a real gateway.
+
+### Added
+
+- `culture-chat embed`: follows the rooms its account's `embed` mark names, sends one request at a time to the gateway's embedding lane at 256 dimensions, and sends none while the gateway says hold or its status cannot be read. The account reads those rooms and can send nothing (`docs/embed.md`).
+- Migration `0005_program_roles`: a database role for the web program (reads vectors and its own sessions; refused on people, grants and consents) and one for the embed program (writes vectors). The web and embed programs read their database address from their own env files (`web.env`, `embed.env`).
+- The drawing: the page `/drawing` and `GET /api/vectors`, which gives vectors only for messages the person's own node session returned. The page receives ids and numbers and no message text. It uses embeddings-tumbler 0.13.0, copied unchanged with its hash pinned.
+- `culture-chat compact`: on a room's home node, writes one `room.compaction` event for a stretch of a room named in its account's `compactor` mark, when the room is over its budget or the operator asks (`culture-chat rooms compact <room>`, or "Compact now" on the page for an email in the web program's `operators`). One request at a time, none while the gateway says hold. No message is removed (`docs/compact.md`).
+- The page shows a room's load against its budget and a marker that opens to the compressed text and the originals.
+- `culture-chat service status` and `culture-chat doctor` report whether Postgres answers, the age of the node's copy of people and grants, the messages waiting to be embedded, the last compaction per room and whether the gateway said hold, from small state files and the store, without a connection to Postgres or the gateway.
+- Tests: one test makes the same attempts as the same person through the web program, the Python client and a personal agent and compares the outcomes item by item; boundary tests forbid an HTTP client and a model endpoint outside the two gateway modules, and any connection to the IRC server or irc-lens.
+
+### Changed
+
+- The `compactor` mark names rooms (`accounts compactor <id> --rooms ...|--off`); a mark written as `true` by 0.13.0 still marks the account and names no room.
+- The web unit names only `web.env`; the embed unit names `embed.env` and `gateway.env`; the compact unit names `compact.env` and `gateway.env`.
+
+### Not built (planned)
+
+- An agent asking for a compaction, and compaction of a thread.
+
 ## [0.13.0] - 2026-12-02
 
 D3 part two, first half: the node's side of people in chat. The web program, the drawing and compaction are not in this version.
