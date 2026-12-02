@@ -15,6 +15,8 @@ from culture_chat.db import people_import as imp
 from tests import irclens_support as lens
 from tests.backup_support import tools
 
+PW = "-".join(("made", "up", "value"))  # stands in for a password
+
 
 def _fill(dsn: str, tmp_path: Path) -> dict:
     src = isrc.read_source(isrc.open_source(lens.build(tmp_path / "copy.sqlite")))
@@ -25,16 +27,17 @@ def _fill(dsn: str, tmp_path: Path) -> dict:
 
 
 def test_a_dump_restored_into_an_empty_database_has_the_same_counts(
-    pg_conn, pg_dsn, fresh_db, tmp_path_factory
+    pg_conn, pg_dsn, fresh_db, tmp_path
 ) -> None:
-    work = tmp_path_factory.mktemp("work")
+    work = tmp_path
     before = _fill(pg_dsn, work)
     tool = tools(pg_dsn)
     out = backup.dump(
         pg_dsn, work / "chat.dump", **{k: v for k, v in tool.items() if k != "pg_restore"}
     )
     mode = stat.S_IMODE(out.stat().st_mode)
-    assert mode == 0o600 and out.stat().st_size > 0
+    assert mode == 0o600
+    assert out.stat().st_size > 0
     target_tool = tools(fresh_db)
     with psycopg.connect(fresh_db) as conn:
         counts = backup.restore(
@@ -48,7 +51,8 @@ def test_a_dump_restored_into_an_empty_database_has_the_same_counts(
         after = imp.registry_counts(conn)
         ledger = conn.execute("SELECT max(version) FROM schema_version").fetchone()[0]
     assert counts == {"people": before["people_total"], "grants": before["grants"], "consents": 3}
-    assert after == before and ledger >= 2
+    assert after == before
+    assert ledger >= 2
 
 
 def test_a_restore_into_a_database_that_has_tables_is_refused(pg_conn, pg_dsn, tmp_path) -> None:
@@ -68,7 +72,8 @@ def test_the_dump_file_is_0600_even_under_a_permissive_umask(tmp_path: Path) -> 
         out = backup.dump("postgresql:///x", tmp_path / "a.dump", pg_dump=str(tool))
     finally:
         os.umask(old)
-    assert stat.S_IMODE(out.stat().st_mode) == 0o600 and out.read_text() == "DUMP\n"
+    assert stat.S_IMODE(out.stat().st_mode) == 0o600
+    assert out.read_text() == "DUMP\n"
 
 
 def test_a_path_inside_a_git_checkout_or_an_existing_file_is_refused(tmp_path: Path) -> None:
@@ -91,10 +96,11 @@ def test_a_failed_tool_leaves_no_partial_file_and_no_secret_in_the_message(tmp_p
     tool = tmp_path / "bad"
     tool.write_text("#!/bin/sh\necho partial\necho 'connection refused' >&2\nexit 1\n")
     tool.chmod(0o755)
-    dsn = "postgresql://chat:s3cr3t-pw@db.example.com/chat"
+    dsn = f"postgresql://chat:{PW}@db.example.com/chat"
     with pytest.raises(backup.BackupError) as caught:
         backup.dump(dsn, tmp_path / "a.dump", pg_dump=str(tool))
-    assert "connection refused" in str(caught.value) and "s3cr3t-pw" not in str(caught.value)
+    assert "connection refused" in str(caught.value)
+    assert PW not in str(caught.value)
     assert not (tmp_path / "a.dump").exists()
 
 
@@ -104,10 +110,10 @@ def test_the_password_goes_to_the_tool_in_its_environment_not_its_arguments(tmp_
         '#!/bin/sh\nprintf "%s\\n" "$@" > "$0.args"\nprintf "%s" "$PGPASSWORD" > "$0.env"\n'
     )
     tool.chmod(0o755)
-    dsn = "postgresql://chat:s3cr3t-pw@db.example.com/chat"
+    dsn = f"postgresql://chat:{PW}@db.example.com/chat"
     backup.dump(dsn, tmp_path / "a.dump", pg_dump=str(tool))
-    assert "s3cr3t-pw" not in (tmp_path / "spy.args").read_text()
-    assert (tmp_path / "spy.env").read_text() == "s3cr3t-pw"
+    assert PW not in (tmp_path / "spy.args").read_text()
+    assert (tmp_path / "spy.env").read_text() == PW
 
 
 def test_a_missing_tool_says_how_to_run_it_in_the_container(

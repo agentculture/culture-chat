@@ -13,8 +13,8 @@ from culture_chat.service.envfiles import EnvFileError, check_env_file
 from culture_chat.service.redact import describe_failure, redact
 from tests.service_support import calls, cli, listening, plant_systemctl
 
-PASSWORD = "p4ss-w0rd-sentinel"
-KEY = "gw-key-sentinel-9"
+PASSWORD = "-".join(("made", "up", "sentinel"))
+KEY = "-".join(("made", "up", "gateway", "value"))
 DSN = f"postgresql://chat:{PASSWORD}@db.example.invalid:5432/chat"
 
 
@@ -96,7 +96,8 @@ def test_units_name_secret_files_and_hold_no_password(tmp_path, monkeypatch) -> 
     assert f"EnvironmentFile={state}/db.env\n" in embed
     assert f"EnvironmentFile={state}/gateway.env\n" in embed
     assert f"EnvironmentFile={state}/gateway.env\n" in compact
-    assert "db.env" not in compact and "gateway.env" not in web
+    assert "db.env" not in compact
+    assert "gateway.env" not in web
     for text in (web, embed, compact):
         assert "Requires=" not in text
         assert "After=culture-chat-server-thor.service" in text
@@ -125,7 +126,8 @@ def test_install_refuses_an_env_file_wider_than_0600(tmp_path, monkeypatch, mode
     (tmp_path / "st" / "db.env").chmod(mode)
     out = cli("service", *_inst(tmp_path), "--with-web", "--apply")
     assert out.returncode != 0
-    assert "db.env" in out.stderr and f"{mode:04o}" in out.stderr
+    assert "db.env" in out.stderr
+    assert f"{mode:04o}" in out.stderr
     for secret in (PASSWORD, DSN, "postgresql"):
         assert secret not in out.stderr + out.stdout
     assert not (tmp_path / "units").exists()
@@ -136,11 +138,14 @@ def test_a_narrower_env_file_passes_and_a_missing_one_only_warns(tmp_path, monke
     plant_systemctl(tmp_path, monkeypatch)
     out = cli("service", *_inst(tmp_path), "--with-embed")
     assert out.returncode == 0
-    assert "db.env" in out.stderr and "gateway.env" in out.stderr and "missing" in out.stderr
+    assert "db.env" in out.stderr
+    assert "gateway.env" in out.stderr
+    assert "missing" in out.stderr
     _secrets(tmp_path)
     (tmp_path / "st" / "db.env").chmod(0o400)
     out = cli("service", *_inst(tmp_path), "--with-embed")
-    assert out.returncode == 0 and "db.env" not in out.stderr
+    assert out.returncode == 0
+    assert "db.env" not in out.stderr
 
 
 def test_the_mode_check_never_returns_or_prints_content(tmp_path) -> None:

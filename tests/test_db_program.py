@@ -70,7 +70,8 @@ def test_two_programs_started_at_once_create_the_schema_once(fresh_db: str) -> N
     assert [code for code, _, _ in results] == [0, 0], results
     applied = [out for _, out, _ in results if out.startswith("applied ")]
     current = [out for _, out, _ in results if "already at" in out]
-    assert len(applied) == 1 and len(current) == 1, results
+    assert len(applied) == 1
+    assert len(current) == 1, results
     assert rows == [(v, 1) for v in range(mig.CURRENT_VERSION + 1)]
 
 
@@ -84,34 +85,41 @@ def test_a_schema_one_version_ahead_gives_a_message_and_a_non_zero_exit(fresh_db
     for verb in ("migrate", "check"):
         done = _run(fresh_db, verb)
         assert done.returncode == 2, done
-        assert "newer" in done.stderr and str(mig.CURRENT_VERSION + 1) in done.stderr
-        assert "Traceback" not in done.stderr and done.stdout == ""
+        assert "newer" in done.stderr
+        assert str(mig.CURRENT_VERSION + 1) in done.stderr
+        assert "Traceback" not in done.stderr
+        assert done.stdout == ""
 
 
 def test_check_passes_on_a_current_schema_and_refuses_an_empty_one(fresh_db: str) -> None:
     done = _run(fresh_db, "check")
-    assert done.returncode == 2 and "not been created" in done.stderr
+    assert done.returncode == 2
+    assert "not been created" in done.stderr
     assert _run(fresh_db, "migrate").returncode == 0
     done = _run(fresh_db, "check")
-    assert done.returncode == 0 and f"version {mig.CURRENT_VERSION}" in done.stdout
+    assert done.returncode == 0
+    assert f"version {mig.CURRENT_VERSION}" in done.stdout
 
 
 def test_the_program_names_the_variable_when_it_is_unset() -> None:
     done = _run(None, "check")
     assert done.returncode == 2
-    assert DSN_ENV in done.stderr and "Traceback" not in done.stderr
+    assert DSN_ENV in done.stderr
+    assert "Traceback" not in done.stderr
 
 
 def test_the_program_reports_an_unreachable_database_without_a_traceback(fresh_db: str) -> None:
     unreachable = psycopg.conninfo.make_conninfo(fresh_db, port="1", connect_timeout="5")
     done = _run(unreachable, "check")
     assert done.returncode == 2
-    assert "could not connect" in done.stderr and "Traceback" not in done.stderr
+    assert "could not connect" in done.stderr
+    assert "Traceback" not in done.stderr
 
 
 def test_the_program_refuses_an_unknown_verb() -> None:
     done = _run(None, "drop-everything")
-    assert done.returncode == 1 and "Traceback" not in done.stderr
+    assert done.returncode == 1
+    assert "Traceback" not in done.stderr
 
 
 def test_a_pool_hands_out_checked_connections(pg_dsn: str) -> None:
@@ -127,7 +135,7 @@ def test_a_connection_error_that_repeats_the_address_reaches_nobody_with_the_pas
     """A driver may repeat the address it was given; the error text must not carry it on."""
     from culture_chat.db import DatabaseError, connect
 
-    secret = "sentinel-pw-91f3"  # noqa: S105 - a made-up value the test looks for
+    secret = "-".join(("made", "up", "value"))  # a stand-in the test looks for
     dsn = f"postgresql://chat:{secret}@127.0.0.1:1/chat"
 
     def refuse(*_args: object, **_kwargs: object) -> None:
@@ -137,5 +145,6 @@ def test_a_connection_error_that_repeats_the_address_reaches_nobody_with_the_pas
     with pytest.raises(DatabaseError) as caught:
         connect.connect(dsn)
     text = str(caught.value)
-    assert secret not in text and "postgresql://" not in text
+    assert secret not in text
+    assert "postgresql://" not in text
     assert "could not connect" in text
