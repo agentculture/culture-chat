@@ -48,6 +48,7 @@ def _session(store: Store, ids: list[str]) -> SimpleNamespace:
     session = SimpleNamespace(
         guest=False,
         embed=False,
+        compactor=False,
         person=ANN,
         owner=None,
         participant={"kind": "person", "email": ANN},
