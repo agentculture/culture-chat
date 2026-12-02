@@ -54,7 +54,14 @@ class Source:
 
 
 def _deny_password_hash(action, arg1, arg2, _db, _trigger) -> int:
-    if action == sqlite3.SQLITE_READ and arg1 == "passwords" and arg2 == "hash":
+    # SQLite hands over table and column names as declared, so compare folded to lower case.
+    if (
+        action == sqlite3.SQLITE_READ
+        and isinstance(arg1, str)
+        and isinstance(arg2, str)
+        and arg1.lower() == "passwords"
+        and arg2.lower() == "hash"
+    ):
         return sqlite3.SQLITE_DENY
     return sqlite3.SQLITE_OK
 

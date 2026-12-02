@@ -373,3 +373,18 @@ def test_the_cli_needs_the_database_and_the_copy(copy: Path) -> None:
     assert done.returncode == 2
     assert "CULTURE_CHAT_PG_DSN" in done.stderr
     assert "Traceback" not in done.stderr
+
+
+def test_the_hash_is_denied_when_the_copy_declares_other_letter_case(tmp_path: Path) -> None:
+    path = tmp_path / "mixed-case.sqlite"
+    raw = sqlite3.connect(path)
+    raw.execute("CREATE TABLE Passwords (email TEXT, Hash TEXT)")
+    raw.execute("INSERT INTO Passwords VALUES ('a', ?)", (lens.PLANTED_HASH,))
+    raw.execute("CREATE VIEW seen AS SELECT email, Hash AS h FROM Passwords")
+    raw.commit()
+    raw.close()
+    con = isrc.open_source(path)
+    for sql in ("SELECT Hash FROM Passwords", "SELECT hash FROM passwords", "SELECT h FROM seen"):
+        with pytest.raises(sqlite3.DatabaseError):
+            _read_all(con, sql)
+    assert con.execute("SELECT count(*) FROM Passwords").fetchone()[0] == 1
