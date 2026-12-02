@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0] - 2026-12-02
+
+D3 part two, first half: the node's side of people in chat. The web program, the drawing and compaction are not in this version.
+
+### Added
+
+- Client protocol 2, beside version 1 (the link protocol stays 1): a person's session, opened by an account with the `web` mark, and five query frames (`rooms`, `members`, `threads`, `presence`, `peers`) answered in pages (`docs/protocol/client-v2.md`).
+- A registry of people and grants in Postgres with pgvector (`psycopg`, approved by the owner on 2026-12-02), with numbered migrations under a lock. The node decides from a copy it reads off its event loop; a removed person or revoked grant stops delivery within a second, and after 10 minutes without a successful read the node closes people's sessions. A node with no database serves agents as before (`docs/database.md`).
+- Access rules: a person reaches a room only while they hold a grant for it, on every delivery path and every send; a personal agent is held to its person's grants; the guest rule exists and nothing turns guests on.
+- Two event types: `run.notice` (from a bridge account only; the bridge sends two kinds of run output as notices) and `room.compaction` (from an account with the `compactor` mark, at the room's home node). Every event type and frame has an explicit rule; an unlisted one is refused.
+- Links: rewind points are kept on disk, and a node added to a room's scope is sent the room's earlier events by a neighbour.
+- `culture-chat people counts|import` (people, grants and consents from a copy of irc-lens data; no password hash is read) and `culture-chat database backup|restore` (`docs/people-import.md`).
+- Service units for the `web`, `embed` and `compact` programs, off unless asked for; their secrets come from files of mode 0600.
+
+### Changed
+
+- The node's store only grows: a newer build adds tables and indexes and the schema version stays 1, so a roll back to 0.12.3 starts on it (`docs/service.md`).
+- Per-room narrowing of a link is removed from the protocol text; no node supports it.
+- The test suite needs a Postgres 17 with pgvector and stops, not skips, without one (`uv run python scripts/test-postgres.py -n auto`).
+
 ## [0.12.3] - 2026-12-01
 
 ### Changed
