@@ -885,3 +885,63 @@ time {
     padding-bottom: calc(18px + env(safe-area-inset-bottom));
   }
 }
+
+/* The drawing of a room (pages/drawing.py). The cited embeddings-tumbler script sets its own
+   styles from script; its mode switch and its provenance block are hidden here, as the
+   approved design does, and the page says the model and the count in its own words. */
+.drawing-about {
+  color: var(--muted);
+  max-width: 60ch;
+}
+
+.drawing-count {
+  color: var(--faint);
+  font-size: 14px;
+}
+
+.drawing-stage {
+  --tumbler-background: var(--side);
+  --tumbler-sky: var(--bg);
+  --tumbler-foreground: var(--text);
+  --tumbler-muted: var(--faint);
+  min-height: 360px;
+  border-radius: 18px;
+  overflow: hidden;
+}
+
+.drawing-stage .tumbler-modes,
+.drawing-stage .tumbler-provenance {
+  display: none !important;
+}
+
+/* The cited script draws its controls 32 px tall; the page's rule is 44 px for every control. */
+.drawing-stage .tumbler-controls button,
+.drawing-stage .tumbler-controls label,
+.drawing-stage .tumbler-controls input {
+  min-height: var(--target) !important;
+}
+
+.drawing-stage .tumbler-controls input[type="checkbox"] {
+  width: var(--target) !important;
+  height: var(--target) !important;
+  margin: 0 !important;
+}
+
+/* A quiet link in a room's header (the drawing), drawn as the design's outlined buttons. */
+.head-link {
+  min-height: var(--target);
+  padding: 0 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  flex: none;
+}
+
+.head-link:hover {
+  border-color: var(--button-line);
+}

@@ -37,7 +37,10 @@ def _secrets(tmp_path: Path) -> None:
     (state / "db.env").write_text(f"CULTURE_CHAT_DATABASE_URL={DSN}\nPGPASSWORD={PASSWORD}\n")
     (state / "gateway.env").write_text(f"CULTURE_CHAT_GATEWAY_KEY={KEY}\n")
     (state / "web.env").write_text(f"CULTURE_CHAT_AGENT=thor-web\nCULTURE_CHAT_CREDENTIAL={KEY}\n")
-    for name in ("db.env", "gateway.env", "web.env"):
+    (state / "embed.env").write_text(
+        f"CULTURE_CHAT_AGENT=thor-embed\nCULTURE_CHAT_CREDENTIAL={KEY}\n"
+    )
+    for name in ("db.env", "gateway.env", "web.env", "embed.env"):
         (state / name).chmod(0o600)
 
 
@@ -90,14 +93,16 @@ def test_units_name_secret_files_and_hold_no_password(tmp_path, monkeypatch) -> 
     server, web = texts["culture-chat-server-thor.service"], texts["culture-chat-web-thor.service"]
     embed = texts["culture-chat-embed-thor.service"]
     compact = texts["culture-chat-compact-thor.service"]
-    assert f"EnvironmentFile={state}/db.env\n" in server
-    assert f"EnvironmentFile={state}/db.env\n" in web
-    assert f"EnvironmentFile={state}/web.env\n" in web  # the web account and its secret
+    assert f"EnvironmentFile={state}/db.env\n" in server  # the node's role: it migrates
+    # The web and embed programs connect as their own roles (migration 0005), so each names
+    # its own file and never the node's db.env.
+    assert f"EnvironmentFile={state}/web.env\n" in web  # the web account, secret and role
     assert "web.env" not in server + embed + compact
-    assert f"EnvironmentFile={state}/db.env\n" in embed
+    assert f"EnvironmentFile={state}/embed.env\n" in embed  # the embed account and role
+    assert "embed.env" not in server + web + compact
     assert f"EnvironmentFile={state}/gateway.env\n" in embed
     assert f"EnvironmentFile={state}/gateway.env\n" in compact
-    assert "db.env" not in compact
+    assert "db.env" not in web + embed + compact
     assert "gateway.env" not in web
     for text in (web, embed, compact):
         assert "Requires=" not in text
@@ -124,10 +129,10 @@ def test_the_web_unit_listens_on_a_unix_socket_never_a_port(tmp_path, monkeypatc
 def test_install_refuses_an_env_file_wider_than_0600(tmp_path, monkeypatch, mode) -> None:
     log = plant_systemctl(tmp_path, monkeypatch)
     _secrets(tmp_path)
-    (tmp_path / "st" / "db.env").chmod(mode)
+    (tmp_path / "st" / "web.env").chmod(mode)
     out = cli("service", *_inst(tmp_path), "--with-web", "--apply")
     assert out.returncode != 0
-    assert "db.env" in out.stderr
+    assert "web.env" in out.stderr
     assert f"{mode:04o}" in out.stderr
     for secret in (PASSWORD, DSN, "postgresql"):
         assert secret not in out.stderr + out.stdout
@@ -139,14 +144,14 @@ def test_a_narrower_env_file_passes_and_a_missing_one_only_warns(tmp_path, monke
     plant_systemctl(tmp_path, monkeypatch)
     out = cli("service", *_inst(tmp_path), "--with-embed")
     assert out.returncode == 0
-    assert "db.env" in out.stderr
+    assert "embed.env" in out.stderr
     assert "gateway.env" in out.stderr
     assert "missing" in out.stderr
     _secrets(tmp_path)
-    (tmp_path / "st" / "db.env").chmod(0o400)
+    (tmp_path / "st" / "embed.env").chmod(0o400)
     out = cli("service", *_inst(tmp_path), "--with-embed")
     assert out.returncode == 0
-    assert "db.env" not in out.stderr
+    assert "embed.env" not in out.stderr
 
 
 def test_the_mode_check_never_returns_or_prints_content(tmp_path) -> None:

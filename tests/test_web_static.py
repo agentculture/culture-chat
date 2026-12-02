@@ -72,6 +72,12 @@ def test_no_static_file_holds_inline_handlers_or_external_urls() -> None:
     for path in STATIC.rglob("*"):
         if path.is_dir():
             continue
+        if path.parent.name == "vendor":  # cited unchanged at a pinned version (its PROVENANCE)
+            if path.suffix == ".js":
+                code = path.read_text("utf-8")
+                assert "innerHTML" not in code, path
+                assert "eval(" not in code, path
+            continue
         text = path.read_text("utf-8").replace(SVG_NS, "")
         assert "http://" not in text, path
         assert "https://" not in text, path

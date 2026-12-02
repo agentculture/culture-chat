@@ -7,11 +7,17 @@ the mode and why. Every env file gets the same check (:func:`check_env_file`): a
 of another user, a mode wider than 0600, or a directory that another user may write into is
 refused.
 
-- ``db.env``: the database address and password (the node, ``web`` and ``embed``).
+- ``db.env``: the node's database address and password (the node only: its role migrates).
 - ``gateway.env``: the model gateway's key (``embed`` and ``compact``).
 - ``web.env``: the web program's account and its secret (``CULTURE_CHAT_AGENT``,
-  ``CULTURE_CHAT_CREDENTIAL``; ``web`` only).
+  ``CULTURE_CHAT_CREDENTIAL``) and its database address as a login role of ``culture_chat_web``
+  (``CULTURE_CHAT_PG_DSN``; ``web`` only).
+- ``embed.env``: the same three for the embed program, its role a member of
+  ``culture_chat_embed`` (``embed`` only).
 - ``bridge.env``: the bridge account's secret (the bridge).
+
+Each program that touches the database names only its own file, so none holds another's
+password and the web and embed programs never connect as the node's role (migration 0005).
 """
 
 from __future__ import annotations
@@ -24,6 +30,7 @@ DATABASE_ENV = "db.env"
 GATEWAY_ENV = "gateway.env"
 BRIDGE_ENV = "bridge.env"
 WEB_ENV = "web.env"
+EMBED_ENV = "embed.env"
 
 
 class EnvFileError(ValueError):

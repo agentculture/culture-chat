@@ -70,9 +70,11 @@ missing or not 0600. `--without-bridge` installs the server unit only.
 Off unless asked: `--with-web`, `--with-embed`, `--with-compact` also write that
 program's unit (`culture-chat-<name>-<node>.service`). `--database` makes the
 server unit name `<state>/db.env` too. Secrets come only from `EnvironmentFile=`
-files of mode 0600 under the state directory: `db.env` (database address and
-password; web, embed, the server with `--database`), `gateway.env` (the
-gateway key; embed, compact) and `web.env` (the web account and its secret).
+files of mode 0600 under the state directory: `db.env` (the node's database
+address and password; the server with `--database`), `gateway.env` (the
+gateway key; embed, compact), `web.env` (the web account, its secret and its
+database address as a `culture_chat_web` login role) and `embed.env` (the same
+for the embed program, a `culture_chat_embed` login role).
 `install` exits 1 on one wider than 0600, warns about a missing one, and never
 reads or prints a file's content. The web unit listens on a Unix socket
 (`--web-socket`, default `<state>/web.sock`), never a port.

@@ -1,4 +1,5 @@
-"""The pages a browser opens: ``/`` (the rooms), ``/room``, ``/thread``, ``/threads``, ``/runs``.
+"""The pages a browser opens: ``/`` (the rooms), ``/room``, ``/thread``, ``/threads``, ``/runs``,
+``/drawing``.
 
 Each asks the person's own node session what the person may see (the node applies the grants)
 and renders it on the server (``culture_chat/web/pages``). A room the person may not see is
@@ -14,6 +15,7 @@ from culture_chat.aio_client import AsyncSession, NodeError
 from culture_chat.web import history
 from culture_chat.web.app import Context, Refused, Route
 from culture_chat.web.pages import views
+from culture_chat.web.pages.drawing import drawing_page
 from culture_chat.web.pages.layout import room_url
 from culture_chat.web.pages.requests import (
     as_page,
@@ -118,10 +120,20 @@ async def runs_page(ctx: Context) -> Response:
     return page(views.runs_page(ctx.login, shown.rooms, room, runs, shown.presence))
 
 
+async def drawing(ctx: Context) -> Response:
+    """The drawing of a joined room; its vectors are fetched by its script (``/api/vectors``)."""
+    shown = await _shown(ctx)
+    if shown is None:
+        return sign_in(ctx)
+    room = _joined_room(ctx, shown, "room")
+    return page(drawing_page(ctx.login, shown.rooms, room, shown.presence))
+
+
 ROUTES = [
     Route(("GET",), "/", rooms_page, signs_in=True),
     Route(("GET",), "/room", room_page, signs_in=True),
     Route(("GET",), "/thread", thread_page, signs_in=True),
     Route(("GET",), "/threads", threads_page, signs_in=True),
     Route(("GET",), "/runs", runs_page, signs_in=True),
+    Route(("GET",), "/drawing", drawing, signs_in=True),
 ]
