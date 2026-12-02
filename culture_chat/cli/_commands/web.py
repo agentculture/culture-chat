@@ -45,6 +45,13 @@ days idle or 30 in all. A change or an event stream needs the page's own Origin
 and Host. Only the private network proof is built (the password proof is
 planned).
 
+Pages: `/` (the rooms the person holds a grant for), `/room`, `/thread`,
+`/threads`, `/runs`, rendered on the server with every chat text escaped, plain
+forms (`/sign-in`, `/post`, `/join`) that work without script, and the page's
+script and stylesheet from the package under `/static/<version>/`. One event
+stream per page (`POST /api/events`). A run is a card whose one control is a
+reply in the run's thread.
+
 When the socket listens, one readiness line goes to stdout (with `--json`:
 `listen`, `public_name`, `proof`). Exit 1 for an invalid configuration, 2 when
 the program cannot start (a wide directory, a live socket, no database).
