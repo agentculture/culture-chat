@@ -53,7 +53,10 @@ NOT VERIFIED is under "Not done and NOT VERIFIED" below.
   while the node was stopped is replayed when it starts (the first read of the
   trust list at start counts as a gain of every node in it). This uses only
   `resume`: the protocol's `resync` frame is sent by the replaying side, so
-  the receiver cannot ask for it.
+  the receiver cannot ask for it. Bound: at most 256 origins per neighbour
+  (`MAX_REWIND_ORIGINS`, `store/linkstate.py`), on disk and in memory; a
+  neighbour that names more unknown origins gets no point for the rest, so
+  their events are not replayed when they are admitted (a stated limit).
 - **Every event is checked at every node**, in the protocol's order:
   `invalid`, `too_large`, `unknown_origin`, `bad_signature`,
   `sender_not_of_origin`, duplicate or `conflict`, `unknown_room`,
@@ -191,20 +194,32 @@ should confirm or change each one. Neither `docs/protocol/v1.md` nor
    ack, sends `resync` `scope_added` and replays the room from its log (the
    creation first, up to that `room.scope`). A neighbour whose ordinary pass
    reaches such a creation first (the added node was stopped when the scope
-   changed) sends `resync` `scope_added` before it. After that frame the added
-   node keeps aside (table `scope_held`: not in the log, never delivered) what
-   it would refuse only for not holding the room yet, and when a `room.scope`
-   signed by the room's home node and sent by its owner admits it, stores the
-   creation and those `room.scope` events and judges the rest in display
-   order: a bridge's `member.join` before its `run.notice`, its later
-   `member.leave` after it. Kept events survive a restart and are judged again
-   at start; at most 100,000 are kept. Limits: a node of 0.12 sends no
+   changed) sends `resync` `scope_added` just before it, before each such
+   creation. That frame opens a pass for one room, the one whose `room.create`
+   comes next on the connection; the pass ends when the room is admitted or the
+   connection ends (`Link.opened`). While it is open the added node keeps
+   aside (table `scope_held`: not in the log, never delivered) what it would
+   refuse only for not holding that room yet; any other room's events are
+   refused as before. When a `room.scope` signed by the room's home node and
+   sent by its owner admits it, it stores the creation and those `room.scope`
+   events and judges the rest in display order, each at its place: a bridge's
+   `member.join` before its `run.notice`, its later `member.leave` after it.
+   Kept events survive a restart and are judged again at start. Bounds: at
+   most 100,000 kept in all; the events one neighbour relayed at most 100,000
+   divided by the number of nodes in the trust list (`replay.neighbour_cap`);
+   a kept event no `room.scope` admitted within 24 hours is dropped, at start
+   and every minute (table `scope_held_since`; the neighbour replays the room
+   again on the next connection that adds the node). Each kept event costs one
+   indexed lookup and counts held in memory, however many are kept, and the
+   admission reads them a page at a time and gives the event loop back every
+   100 events or 50 milliseconds, so a large room does not silence the links
+   (`tests/test_scope_replay_bounds.py`). The reader of the link that brought
+   the admitting `room.scope` reads its next frame only after the admission. Limits: a node of 0.12 sends no
    `resync` `scope_added`, so a node that reaches the room only through a 0.12
    neighbour does not get its history, and a 0.12 node added to a scope keeps
    refusing the room (`tests/test_release_link.py`); a node added back to a
    room it held may first refuse (and audit) the room's newer events streamed
-   before the `room.scope`, which the replay then sends again; the judging runs
-   on the node's event loop, one read of the room's kept events per admission.
+   before the `room.scope`, which the replay then sends again.
 6. **Narrowing a link per room is not built and is not planned** (design
    record Decision 8, owner's answer 11): the protocol text that promised it
    is removed. An operator refuses a neighbour (`links forget`) or an origin
@@ -239,8 +254,9 @@ should confirm or change each one. Neither `docs/protocol/v1.md` nor
     types only a marked account sends, `run.notice` (the bridge mark) and
     `room.compaction` (the compactor mark): a receiving node takes the mark on
     the origin's word, and refuses what no origin could have created, a sender
-    that is not an agent or not a member of the room as it holds the room
-    (`not_permitted`), and a compaction from a node that is not the room's home
+    that is not an agent or was not a member of the room at the event's place
+    in display order (its latest `member.join` or `member.leave` held before the
+    event is a join; `not_permitted`), and a compaction from a node that is not the room's home
     (`not_home`) (`culture_chat/federation/checks.py`). A node of 0.12 does not
     know these types: it stores and forwards them and sends them to no client
     (`tests/test_release_new_types.py` runs the released code).
