@@ -28,6 +28,8 @@ EVENT_TYPES = (
     "message.post",
     "thread.close",
     "presence.update",
+    "run.notice",
+    "room.compaction",
 )
 
 #: Frame files and the frame names (``$defs``) each must define.
