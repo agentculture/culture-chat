@@ -84,7 +84,16 @@ purpose: `envelope.json`'s `data` (a relay need not know the type) and
 - On a link, `hello` comes first from each side, then `resume`. `caught_up`
   marks the end of the replay range. `ack` and `refuse` refer to positions in
   the other side's log. `position` values in `event` frames rise within one
-  pass; after `resync` a new pass starts from position 1.
+  pass; after `resync` with `position_unknown` or `id_mismatch` a new pass
+  starts from position 1. After `resync` with `scope_added` the sender either
+  replays one room from its log (from the room's `room.create` up to the
+  `room.scope` that added the receiver, so positions start lower again) or,
+  within its ordinary pass, warns that a `room.create` whose scope leaves the
+  receiver out follows (positions keep rising); the receiver keeps such a
+  room aside until a `room.scope` of its home node admits it
+  (`docs/protocol/v1.md`, "Containment belongs to the room").
+- `refuse.code` `refused_by_policy` is reserved: no node sends it (version 1
+  has no local link policy).
 - On a client connection, `hello` comes first, then `welcome` or `error`.
   `hello.protocol` is the client protocol, 1 or 2; at 2 the `welcome` carries
   it too, and a version 1 client gets the `welcome` it always got.
