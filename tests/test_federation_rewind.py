@@ -91,25 +91,25 @@ def test_a_rewind_point_is_kept_on_disk_and_only_the_first_per_origin(tmp_path) 
     with Store(tmp_path / "n.db", "thor") as store:
         store.note_rewind("odin", "loki", Cursor("odin", 5, "odin.E.5"))
         store.note_rewind("odin", "loki", Cursor("odin", 9, "odin.E.9"))  # a later one: kept out
-        store.note_rewind("odin", "vali", None)  # before anything of odin's: from the start
+        store.note_rewind("odin", "c", None)  # before anything of odin's: from the start
     with Store(tmp_path / "n.db", "thor") as store:
         assert store.rewinds() == {
-            "odin": {"loki": Cursor("odin", 5, "odin.E.5"), "vali": None},
+            "odin": {"loki": Cursor("odin", 5, "odin.E.5"), "c": None},
         }
 
 
 def test_gaining_an_origin_moves_the_cursor_back_on_disk_and_never_forward(tmp_path) -> None:
     with Store(tmp_path / "n.db", "thor") as store:
         store.set_cursor(Cursor("odin", 40, "odin.E.40"))
-        store.set_cursor(Cursor("frey", 3, "frey.E.3"))
+        store.set_cursor(Cursor("b", 3, "b.E.3"))
         store.note_rewind("odin", "loki", Cursor("odin", 5, "odin.E.5"))
-        store.note_rewind("frey", "loki", Cursor("frey", 7, "frey.E.7"))  # after its cursor
-        store.note_rewind("odin", "vali", None)
-        assert store.take_rewinds({"loki"}) == {"odin", "frey"}
+        store.note_rewind("b", "loki", Cursor("b", 7, "b.E.7"))  # after its cursor
+        store.note_rewind("odin", "c", None)
+        assert store.take_rewinds({"loki"}) == {"odin", "b"}
         assert store.cursor("odin") == Cursor("odin", 5, "odin.E.5")
-        assert store.cursor("frey") == Cursor("frey", 3, "frey.E.3")  # never moved forward
-        assert store.rewinds() == {"odin": {"vali": None}}
-        assert store.take_rewinds({"vali"}) == {"odin"}
+        assert store.cursor("b") == Cursor("b", 3, "b.E.3")  # never moved forward
+        assert store.rewinds() == {"odin": {"c": None}}
+        assert store.take_rewinds({"c"}) == {"odin"}
         assert store.cursor("odin") is None  # from the beginning of odin's log
         assert store.rewinds() == {}
-        assert store.take_rewinds({"loki", "vali"}) == set()
+        assert store.take_rewinds({"loki", "c"}) == set()
