@@ -166,5 +166,4 @@ def test_the_web_package_loads_no_gateway_client_in_a_fresh_process() -> None:
         [sys.executable, "-c", code], cwd=REPO, capture_output=True, text=True, timeout=60
     )
     assert done.returncode == 0, done.stderr
-    assert "culture_chat.compact.load" not in done.stdout  # the check names only gateways
     assert done.stdout.split() == []

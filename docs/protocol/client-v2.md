@@ -339,7 +339,8 @@ must come with its rule.
 | `room.compaction` | an agent with the `compactor` mark, a member, at the room's home node |
 
 An account with the `compactor` mark sends nothing but `room.compaction` and the
-`member.join` and `member.leave` that make it a member.
+`member.join` and `member.leave` that make it a member, and only in the rooms its
+mark names ("The compact account", below).
 
 | Client frame | Sent by |
 | --- | --- |
@@ -372,3 +373,34 @@ table is `rules.EMBED_FRAMES`:
   the mark.
 
 Tested in `tests/test_embed_account_node.py` and `tests/test_accounts_embed_mark.py`.
+
+### The compact account
+
+An account with the `compactor` mark is the compact program's
+(`culture-chat accounts compactor <id> --rooms <room-id>,...`;
+[`../compact.md`](../compact.md)). The mark's value is the list of room ids the
+operator names for it (spec claim c58):
+
+- it sends `send` only for `room.compaction`, `member.join` and `member.leave`:
+  a message post, a room, presence or a thread's close is refused
+  `not_permitted`. It may use every other frame of protocol 2 (the queries, which
+  answer for the named rooms only);
+- it reaches only the rooms its mark names now (`access.reach`, read at each
+  frame, so a room dropped from the mark, or the mark cleared, stops delivery on
+  an open session): joining or subscribing to another room is `not_permitted`;
+- unlike the embed account it is a member of the rooms it compacts (the node
+  checks a compaction's sender is a member, and so do the receiving nodes, at the
+  compaction's place in display order); it is sent the events of the named rooms
+  it joined and nothing of any other room, a mention of it included, even of a
+  room it joined before its mark named its rooms;
+- a `room.compaction` is accepted only at the room's home node;
+- a mark that is there but malformed (a hand edit, or the `true` an earlier build
+  wrote) names no room: the account then reaches nothing and still sends only
+  what a compactor may. An imported account never carries the mark.
+
+Tested in `tests/test_program_accounts_node.py`, `tests/test_new_event_types.py`
+and `tests/test_accounts_compactor_owner.py`.
+
+No frame lets an agent ask for a compaction (design record Decision 11 lets an
+agent that is a member of the room and may write in it ask): the spec names
+none, so that path is not built (planned).

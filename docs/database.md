@@ -10,8 +10,9 @@ migrations, the program `python -m culture_chat.db`, the node's read of people a
 grants, the database roles of the web and embed programs (below), and the tests below.
 The web program keeps its browser sessions in `web_sessions` and reads `vectors` for the
 drawing ([`web.md`](web.md)); the embed program writes `vectors` ([`embed.md`](embed.md)).
-**Not built yet (planned):** the compact program and its role, and the status and doctor
-reports.
+The compact program ([`compact.md`](compact.md)) does not touch the database: it reads
+and writes only through the node, so it has no role. **Not built yet (planned):** the
+status and doctor reports.
 
 ## The node
 

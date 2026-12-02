@@ -37,7 +37,9 @@ remote clients over TLS are not built yet (the web pages are, below). Keep that 
 
 The web program's transport and sign-in are built (`culture-chat web`, `docs/web.md`): HTTP on a Unix socket only, the private network proof (off until the operator turns it on), Origin and Host checks on every changing request and every event stream, and one event stream per page. Its pages are built (`/`, `/room`, `/thread`, `/threads`, `/runs`, rendered on the server with every chat text escaped, plain JavaScript and CSS served from the package, plain forms that work without script, a run as a card whose answer is a reply in its thread; `culture_chat/web/pages/`, `culture_chat/web/static/`) and checked at 390 pixels in a headless Chrome (`tests/test_web_browser.py`, skipped without a browser binary); nothing of it ran behind a real proxy or on a real phone (NOT VERIFIED).
 
-The embed program and the drawing are built (task t14): `culture-chat embed` (`culture_chat/embed/`, `docs/embed.md`) reads the rooms the operator names in its account's `embed` mark (`accounts embed`; such an account sends nothing and reads only those rooms, without joining; `rules.EMBED_FRAMES`), embeds each new message through the model gateway's `gemma2-embed` lane at 256 dimensions, one request at a time and none while the gateway says hold or its status cannot be read (the gateway on loopback only), and writes the vectors to Postgres as its own database role. Migration 0005 adds the roles `culture_chat_web` (reads vectors, keeps its sessions, refused on people and grants) and `culture_chat_embed` (writes vectors only); the web and embed programs read their database address from their own `web.env` and `embed.env`, never the node's `db.env` (`docs/database.md`). The page `/drawing` draws a room from `GET /api/vectors`, which gives ids and numbers only, for the messages the person's own node session returned, to the embeddings-tumbler script cited unchanged at 0.13.0 (`culture_chat/web/static/vendor/`, with its sha256 and licence). The ban on HTTP clients is lifted for `culture_chat/embed/gateway.py` by name and holds everywhere else. Tested against a stand-in gateway only: a real gateway's status fields, the `prompt_name` value, the roles on the real Postgres and a large room are NOT VERIFIED.
+The embed program and the drawing are built (task t14): `culture-chat embed` (`culture_chat/embed/`, `docs/embed.md`) reads the rooms the operator names in its account's `embed` mark (`accounts embed`; such an account sends nothing and reads only those rooms, without joining; `rules.EMBED_FRAMES`), embeds each new message through the model gateway's `gemma2-embed` lane at 256 dimensions, one request at a time and none while the gateway says hold or its status cannot be read (the gateway on loopback only), and writes the vectors to Postgres as its own database role. Migration 0005 adds the roles `culture_chat_web` (reads vectors, keeps its sessions, refused on people and grants) and `culture_chat_embed` (writes vectors only); the web and embed programs read their database address from their own `web.env` and `embed.env`, never the node's `db.env` (`docs/database.md`). The page `/drawing` draws a room from `GET /api/vectors`, which gives ids and numbers only, for the messages the person's own node session returned, to the embeddings-tumbler script cited unchanged at 0.13.0 (`culture_chat/web/static/vendor/`, with its sha256 and licence). The ban on HTTP clients is lifted for `culture_chat/embed/gateway.py` by name and holds everywhere else but the compact program's client (below). Tested against a stand-in gateway only: a real gateway's status fields, the `prompt_name` value, the roles on the real Postgres and a large room are NOT VERIFIED.
+
+The compact program is built (task t15): `culture-chat compact` (`culture_chat/compact/`, `docs/compact.md`) compacts the rooms its account's `compactor` mark names (`accounts compactor <id> --rooms ...`; such an account reads, joins and compacts only those rooms, and sends nothing but `room.compaction` and its own join and leave), on the room's home node only. A compaction is one more signed `room.compaction` event naming the stretch's first and last message, the model and the compressed text: the log gets exactly one more row and a replay returns every original message. It compacts when a room's messages after its last compaction pass the room's budget (`compact.json`), or when the operator asks (`culture-chat rooms compact <room>`, or "Compact now" on the page for a person `web.json` names in `operators`, empty by default; anyone else is refused), asking the gateway's chat model one request at a time and none while the gateway says hold or its status cannot be read. A room's context and load have one definition, `culture_chat/compact/load.py`, which the page shows (a meter, and a marker where the stretch was that opens to the compressed text and the originals). The ban on HTTP clients is lifted for `culture_chat/compact/gateway.py` by name too. An agent asking for a compaction through the node is not built (planned: the client protocol names no frame for it); the chat model's name and request shape, a real gateway and the budget's numbers are NOT VERIFIED.
 
 ## Product boundaries (from culture-agents#2)
 
@@ -122,15 +124,22 @@ for tooling (e.g. a PR fixer) — keep it in sync if those commands change.
   client the CLI and the bridge use; `culture_chat/paths.py` resolves the
   socket, the state directory and the node name from `server.yaml`.
   `culture_chat/store/` is the durable store. No module opens an IRC connection,
-  and none calls a model or opens an HTTP client but `culture_chat/embed/gateway.py`,
-  for which the owner lifted that ban by name (`tests/test_boundaries.py`).
+  and none calls a model or opens an HTTP client but `culture_chat/embed/gateway.py` and
+  `culture_chat/compact/gateway.py`, for which the owner lifted that ban by name
+  (`tests/test_boundaries.py`).
 - **Embed program** — `culture_chat/embed/` (`culture-chat embed`, `docs/embed.md`):
   `config.py` (the gateway's loopback address), `admission.py` (the gateway's
   hold, read as "do not send" unless a fresh admit), `gateway.py` (the one HTTP
   client), `follow.py` (the named rooms' new messages from the node), `vectors.py`
   (the writes, as the embed role), `main.py` (the loop). The account's `embed`
-  mark (`server/accounts.py`, `access.py`, `delivery.py`) is the one place that
-  names its rooms.
+  mark (`server/accounts.py`, `server/marks.py`, `access.py`, `delivery.py`) is the one
+  place that names its rooms.
+- **Compact program** — `culture_chat/compact/` (`culture-chat compact`, `docs/compact.md`):
+  `load.py` (a room's context and load: the one definition, which the page imports too),
+  `asks.py` (the operator's asks, files in `<state>/compact-asks/`), `config.py` (the
+  gateway, the chat model, the rooms' budgets), `gateway.py` (the chat request, on the embed
+  program's client), `stretch.py` (what the model is given), `main.py` (the loop). The
+  account's `compactor` mark names its rooms (`server/marks.py`, `access.reach`).
 - **Web program** — `culture_chat/web/` (`culture-chat web`, `docs/web.md`)
   imports nothing from `server`, `federation`, `store` or `bridge`, and no
   HTTP library (`tests/test_web_boundaries.py`). `listen.py` (the 0600 Unix
@@ -138,7 +147,8 @@ for tooling (e.g. a PR fixer) — keep it in sync if those commands change.
   per connection), `guard.py` (Origin and Host), `identity.py` (the proxy's
   login), `sessions.py` (`web_sessions`, hashes only, off the loop),
   `people.py` (one node session per person, bounded streams), `vectors.py` (a
-  drawing's vectors, only for messages the node returned), `app.py` and
+  drawing's vectors, only for messages the node returned), `compaction.py` (a room's
+  budget and the operator's ask for the compact program), `app.py` and
   `routes/` (each route module adds `ROUTES`), `pages/` (the pages rendered in Python),
   `html.py` (every chat text escaped where it is written), `history.py` (a room's messages
   read on a short-lived second session), `assets.py` and `static/` (the CSS, the plain
@@ -264,8 +274,9 @@ the repo or git history already records.
 Not built yet — tracked in culture-agents#2 (gate **D3 — communication split**,
 then **D6 — migration and deprecation**):
 
-- The compact program (its account's `compactor` mark is built), and the status
-  and doctor reports of the database, the embed program and the gateway's hold.
+- An agent asking for a compaction through the node (no client frame names it), thread
+  compactions in the program and the page, and the status and doctor reports of the
+  database, the embed and compact programs and the gateway's hold.
 - The web program's password proof (D6), guests (the rule is built, off until
   D6), remote clients over TLS, a CLI verb to widen
   a room's scope (the node and its links handle `room.scope`), and bot/event APIs; agents attach optionally.

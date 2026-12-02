@@ -1,10 +1,11 @@
 """The model gateway's HTTP API, as the embed program uses it: its status and its embeddings.
 
-The one module of culture-chat that opens an HTTP client (the owner's answer to q1 of the D3 part
-two spec lifts the ban for the embed and compact modules by name; ``tests/test_boundaries.py``
-names this file). It speaks to one loopback address (``config.loopback``; checked again here, so
-no connection is ever made to another host), follows no redirect, and reads at most
-:data:`MAX_BODY` bytes of an answer.
+With ``culture_chat/compact/gateway.py``, which builds on this client, the only modules of
+culture-chat that open an HTTP client (the owner's answer to q1 of the D3 part two spec lifts the
+ban for the embed and compact modules by name; ``tests/test_boundaries.py`` names both files).
+It speaks to one loopback address (``config.loopback``; checked again here, so no connection is
+ever made to another host), follows no redirect, and reads at most :data:`MAX_BODY` bytes of an
+answer.
 
 - ``GET /status``: the admission signal (``admission.read_admission``), under a short deadline.
   Any failure to read it is "do not send".
