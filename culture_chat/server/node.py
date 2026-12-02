@@ -56,10 +56,13 @@ class Node:
         room: str | None = None,
         trace: dict[str, str] | None = None,
         request: tuple[str, str] | None = None,
+        before: Callable[[str], None] | None = None,
     ) -> StoredEvent:
         """Create, sign, store and deliver one event from this node.
 
-        The caller has run the origin's checks (:mod:`.rules`). Size and the
+        The caller has run the origin's checks (:mod:`.rules`). ``before`` is called with the new
+        event's id just before it is stored and delivered (a room creator's grant is added to
+        the registry's copy there, so the creator is sent its own room). Size and the
         canonical-JSON limits are checked here, before an id is drawn, so an event
         refused by a check leaves no gap in this epoch's sequence. A failure after the
         id is drawn (an event that does not validate, which raises ``RuntimeError``, or
@@ -82,6 +85,8 @@ class Node:
         wrong = problems("event.json", event)
         if wrong:  # the checks above should make this impossible; never store such an event
             raise RuntimeError(f"built an event that does not validate: {wrong[0]}")
+        if before is not None:
+            before(event["id"])
         result = self.commit(event, request=request)
         return StoredEvent(result.position, event)
 

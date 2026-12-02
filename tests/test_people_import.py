@@ -23,12 +23,18 @@ def copy(tmp_path: Path) -> Path:
     return lens.build(tmp_path / "irc-lens-copy.sqlite")
 
 
-def _import(dsn: str, path: Path, *, dry: bool = False, overrides=None, listed=False) -> dict:
+#: The rooms the node holds, name to the ids of the rooms of that name (the ``rooms`` query).
+NODE_ROOMS = {"ops": ["thor.E1.7"], "general": ["thor.E1.8"]}
+
+
+def _import(
+    dsn: str, path: Path, *, dry: bool = False, overrides=None, listed=False, rooms=NODE_ROOMS
+) -> dict:
     import psycopg
 
     src = isrc.read_source(isrc.open_source(path))
     with psycopg.connect(dsn) as conn:
-        report = imp.run_import(conn, src, overrides, list_people=listed)
+        report = imp.run_import(conn, src, overrides, rooms, list_people=listed)
         (conn.rollback if dry else conn.commit)()
     return report
 
@@ -173,12 +179,20 @@ def test_the_report_has_no_address_unless_the_list_is_asked_for(copy: Path, pg_c
     assert lens.addr("ann") in json.dumps(listed["people_list"])
 
 
-def test_rooms_map_by_the_protocol_rule_and_a_file_overrides_it() -> None:
-    mapped, problems = isrc.map_rooms({"#Ops", "#general", "#bad name", "#Dev", "#dev"}, {})
-    assert mapped == {"#Ops": "ops", "#general": "general"}
-    assert problems == {"unmappable": ["#bad name"], "conflicts": [["#Dev", "#dev"]]}
-    over, problems = isrc.map_rooms({"#bad name", "#Dev", "#dev"}, {"#bad name": "bad-name"})
-    assert over == {"#bad name": "bad-name"} and problems["conflicts"] == [["#Dev", "#dev"]]
+def test_rooms_map_by_the_protocol_rule_to_the_nodes_room_ids_and_a_file_overrides_it() -> None:
+    channels = {"#Ops", "#general", "#bad name", "#Dev", "#dev", "#Ghost", "#twice"}
+    node = {"ops": ["thor.E1.7"], "general": ["thor.E1.8"], "twice": ["thor.E1.1", "thor.E2.4"]}
+    mapped, problems = isrc.map_rooms(channels, {}, node)
+    assert mapped == {"#Ops": "thor.E1.7", "#general": "thor.E1.8"}  # ids, never names
+    assert problems == {
+        "unmappable": ["#bad name"],
+        "conflicts": [["#Dev", "#dev"]],
+        "no_room": ["ghost"],  # room names, so the operator can create the room
+        "ambiguous": ["twice"],
+    }
+    over, problems = isrc.map_rooms({"#bad name", "#Ops"}, {"#bad name": "id-as-written"}, {})
+    assert over == {"#bad name": "id-as-written"}  # an override is written verbatim
+    assert problems["no_room"] == ["ops"]
 
 
 def test_a_mapping_file_decides_the_room_value_of_a_grant(copy: Path, pg_conn, pg_dsn, tmp_path):
@@ -188,10 +202,31 @@ def test_a_mapping_file_decides_the_room_value_of_a_grant(copy: Path, pg_conn, p
     rooms = {
         r[0] for r in pg_conn.execute("SELECT room FROM grants WHERE email=%s", (lens.addr("ben"),))
     }
-    assert rooms == {"thor.1.7", "general"}
+    assert rooms == {"thor.1.7", "thor.E1.8"}  # the file's id verbatim; #general by the node
     mapping.write_text("[1]", encoding="utf-8")
     with pytest.raises(isrc.SourceError):
         isrc.load_room_map(mapping)
+
+
+def test_a_grant_for_a_room_the_node_lacks_is_listed_and_a_later_run_carries_it(
+    copy: Path, pg_conn, pg_dsn
+) -> None:
+    first = _import(pg_dsn, copy, rooms={"general": ["thor.E1.8"]})  # no room "ops" yet
+    assert first["rooms"]["no_room"] == ["ops"]
+    assert first["grants"]["not_carried_by_reason"]["room_not_mapped"] == 4
+    assert first["grants"]["added"] == 3 and "@" not in json.dumps(first)
+    second = _import(pg_dsn, copy)  # the operator created the room and ran it again
+    assert second["rooms"]["no_room"] == [] and second["grants"]["added"] == 1
+    assert _registry(pg_dsn)["grants"] == 4
+    third = _import(pg_dsn, copy)
+    assert third["grants"]["added"] == 0 and third["grants"]["unchanged"] == 4
+
+
+def test_a_room_name_held_by_two_rooms_is_not_carried(copy: Path, pg_conn, pg_dsn) -> None:
+    report = _import(pg_dsn, copy, rooms={"ops": ["thor.E1.7", "thor.E2.9"], "general": ["g"]})
+    assert report["rooms"]["ambiguous"] == ["ops"] and report["rooms"]["no_room"] == []
+    ids = {r[0] for r in pg_conn.execute("SELECT room FROM grants")}
+    assert ids == {"g"}  # no name and no guess reaches grants.room
 
 
 def test_an_unreadable_copy_is_an_error_not_a_traceback(tmp_path: Path) -> None:
@@ -216,21 +251,27 @@ def _cli(dsn: str, *args: str, env_extra: dict | None = None):
     )
 
 
-def test_the_cli_counts_then_imports_then_counts_again(copy: Path, pg_conn, pg_dsn) -> None:
+def test_the_cli_counts_then_imports_then_counts_again(
+    copy: Path, pg_conn, pg_dsn, tmp_path
+) -> None:
+    every = {c: f"thor.E1.{n}" for n, c in enumerate(lens.CHANNELS)}  # no node is asked then
+    mapping = tmp_path / "every-room.json"
+    mapping.write_text(json.dumps(every), encoding="utf-8")
+    room_map = ("--room-map", str(mapping))
     before = _cli(pg_dsn, "people", "counts", "--from", str(copy), "--json")
     assert before.returncode == 0, before.stderr
     first = json.loads(before.stdout)
     assert first["source"]["people_total"] == lens.PEOPLE_TOTAL
     assert first["registry"]["people_total"] == 0
-    dry = _cli(pg_dsn, "people", "import", "--from", str(copy), "--dry-run", "--json")
+    dry = _cli(pg_dsn, "people", "import", "--from", str(copy), "--dry-run", "--json", *room_map)
     assert dry.returncode == 0 and json.loads(dry.stdout)["dry_run"] is True
     assert "@" not in dry.stdout
-    done = _cli(pg_dsn, "people", "import", "--from", str(copy), "--json")
+    done = _cli(pg_dsn, "people", "import", "--from", str(copy), "--json", *room_map)
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout)["dry_run"] is False
     after = json.loads(_cli(pg_dsn, "people", "counts", "--from", str(copy), "--json").stdout)
     assert after["registry"]["people"] == after["source"]["people"]
-    text = _cli(pg_dsn, "people", "import", "--from", str(copy))
+    text = _cli(pg_dsn, "people", "import", "--from", str(copy), *room_map)
     assert "@" not in text.stdout and "@" not in text.stderr
 
 

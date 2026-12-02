@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 import sys
+from collections.abc import Awaitable
 from typing import TYPE_CHECKING, Any
 
 from culture_chat.protocol.contract import ROOMLESS_TYPES, problems
@@ -218,7 +219,7 @@ class Session:
 
     # -- send ---------------------------------------------------------------
 
-    def on_send(self, frame: dict[str, Any]) -> None:
+    def on_send(self, frame: dict[str, Any]) -> Awaitable[None] | None:
         request = frame.get("request")
         wrong = problems("client.json#/$defs/send", frame)
         if wrong:
@@ -238,8 +239,16 @@ class Session:
                 need = "carries no room" if etype in ROOMLESS_TYPES else "needs a room"
                 raise Refusal("invalid", f"{etype} {need}")
             check(self.store, self.node.name, access.asker(self), etype, room, data)
+            who = access.creator(self) if etype == "room.create" else None
+            registry = self.server.registry
             stored = self.node.originate(
-                etype, self.participant, data, room=room, trace=frame.get("trace"), request=key
+                etype,
+                self.participant,
+                data,
+                room=room,
+                trace=frame.get("trace"),
+                request=key,
+                before=(lambda id_: registry.expect(who, id_)) if who and registry else None,
             )
         except Refusal as refusal:
             self.error(refusal.code, refusal.detail, request)
@@ -249,7 +258,15 @@ class Session:
             detail = "the node could not store the event; send it again with the same request"
             self.error("invalid", detail, request)
             return
+        if who and registry:  # a person's room: say so once the grant is in the registry
+            return self._sent_after_grant(registry, who, request, stored.event["id"])
         self.write(_sent(request, stored.event["id"]))
+        return None
+
+    async def _sent_after_grant(self, registry, who: str, request: str, room: str) -> None:
+        """The registry holds the creator's grant (or the node keeps it, and retries): answer."""
+        await registry.record(who, room)
+        self.write(_sent(request, room))
 
     def is_bridge(self) -> bool:
         if self.person is not None:  # a person is never run output, whatever the account

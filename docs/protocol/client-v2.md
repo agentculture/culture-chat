@@ -131,7 +131,7 @@ from its copy of the registry (`culture_chat/server/access.py`,
    (`culture-chat accounts owner <mesh-id> --person <email>`, [`../accounts.md`](../accounts.md)).
    It signs in as any agent does, at protocol 1 or 2, and then is held to its
    person's grants exactly as the person is: the same rooms, the same sends
-   (it creates no room and changes none). It is sent a `message.post` that
+   (it creates a room only where its person may, [below](#a-person-creates-a-room)). It is sent a `message.post` that
    mentions it only when its person wrote it; such a post from anyone else is
    not sent to it at all. Version 1 has no direct messages, so the rule is built
    for mentions only. On a node without a database it reaches no room. Changing
@@ -150,15 +150,84 @@ A person (and a personal agent, with its person's grants) may:
 - set its own presence;
 - subscribe to the rooms it holds a grant for, or to all of them.
 
+- create a room, and then see, join, post in, update and re-scope it
+  ([below](#a-person-creates-a-room));
+
 A person may not:
 
-- create a room (`not_permitted`): a room is created by an agent or the
-  operator, and the grant is given in the registry;
-- change a room (`room.update`, `room.scope`), send `run.notice` or
-  `room.compaction`, or post run output (`not_permitted`);
+- change a room it does not own (`room.update`, `room.scope`: `not_permitted`),
+  send `run.notice` or `room.compaction`, or post run output (`not_permitted`);
 - send anything in, or subscribe to, a room it holds no grant for
   (`not_permitted`). The answer is the same whether the room exists or not, so
   a refusal never tells a person that a room exists.
+
+### A person creates a room
+
+Status: built (owner's decision of 2026-12-02; before it a person created no room). An
+approved person sends `room.create` as an agent does, with the same checks (a valid scope
+that includes the node, a name the node does not hold yet). The room's home is the node,
+and its owner is the person, as the sender of the event (the rule for every room's
+owner, `protocol/v1.md`).
+
+**The problem.** A person holds grants per room id, and a room's id is the id of its
+`room.create` event, so a person cannot hold a grant for a room that does not exist yet.
+The registry in Postgres stays the single source of who may reach a room, and the node's
+event loop makes no Postgres call.
+
+**Two designs weighed.**
+
+- (a) *The node writes the grant to the registry off the loop and adds it to its copy at
+  once.* The registry stays the one source: the web program, the operator and a restart see
+  the same row. The cost is a write path from the node (one `INSERT ... ON CONFLICT DO
+  NOTHING`) and a rule that stops a refresh from taking the grant away before the row is
+  readable.
+- (b) *The copy treats "created by this person" as a grant, derived from the room's creator
+  in the node's own store.* No write, and it survives a restart by construction. It was not
+  chosen: the grant would exist in the node's store and in no row, so the operator could not
+  see or remove it in the registry (the registry would no longer be the single source),
+  the web program could not list it, and a second rule would sit beside the grants.
+
+**Chosen: (a).** The steps, for a person or a personal agent's creation:
+
+1. The rule table lets `room.create` through for a person and for a personal agent whose
+   person is approved on a node that has a registry (else `not_permitted`).
+2. Before the event is stored and delivered, the node adds the grant for (the person, the
+   new id) to its copy (`Registry.expect`, on the loop, no I/O), so the creator is sent its
+   own `room.create` and every query and send sees the room.
+3. The node writes the row to Postgres in a thread (`GrantWriter`, its own connection) and
+   answers `sent` once it is written, or after 3 seconds, whichever comes first.
+4. The grant stays in the copy until a read of the registry that **started after the write
+   finished** has been swapped in. A refresh that began earlier cannot take it away, so the
+   creator never depends on winning a race with a refresh. From that read on, only the
+   registry decides: an operator who deletes the row takes the room from its creator like
+   any other person, and a person who is not approved reaches nothing.
+5. A write that fails (Postgres away) is retried every second while the node runs, and the
+   grant stays in the copy meanwhile. `sent` then means the room exists, not that the row
+   does; a restart of the node before the retry succeeds loses the grant, and the operator
+   gives it in the registry. **NOT VERIFIED** on a real database outage (the test cuts the
+   connection with a proxy).
+
+There is one rule for all of it: delivery, sends and the query frames read `Reach.room_ok`,
+which reads `Registry.may_see`, which reads the copy; the added grant lives in the copy,
+not beside it.
+
+**Personal agent.** A personal agent creates a room only where its person may: the person
+must be approved and the node must have a registry. The grant is recorded for **its
+person**, and the room's owner (the sender of the event) is the agent. The person reaches
+the room by the grant. A personal agent does not change a room it does not own, and a
+person does not change a room an agent created.
+
+**Owner's powers.** The protocol already lets the room's owner, at its home node, send
+`room.update` and `room.scope`, and the owner of a room or of a thread's root close it.
+A person who created a room owns it, so it may update it and re-scope it; nothing new was
+added: the owner check of `rules.py` is the one rule. A person never changes a room it
+does not own.
+
+**Not changed.** A guest never creates a room (guests are off, and `room.create` is not on
+their list). The room's home node and the scope rules of protocol 1 are unchanged. A name
+the node already holds is refused with `invalid`, which tells the person that a room of that
+name exists (names are unique on a node); it tells nothing else about the room. Tests:
+`tests/test_person_creates_room.py` and `tests/test_registry_creator.py`.
 
 ### What a person is sent
 
@@ -190,8 +259,8 @@ must come with its rule.
 | Event type | Who may ask for it through a client session |
 | --- | --- |
 | `node.start` | nobody: only the node itself |
-| `room.create` | an agent |
-| `room.update`, `room.scope` | an agent that owns the room, at its home node |
+| `room.create` | an agent; a person, or a personal agent, while its person is approved (the grant is recorded) |
+| `room.update`, `room.scope` | the room's owner (an agent, a person or a personal agent), at its home node |
 | `member.join`, `member.leave` | anyone, in a room it may reach |
 | `message.post` | anyone, a member of a room it may reach; with `run` a bridge identity only |
 | `thread.close` | an agent, person or personal agent (the root's sender or the room's owner) |

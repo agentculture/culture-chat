@@ -7,11 +7,13 @@ reads the whole registry in one statement, so people and grants come from one sn
 failure closes the connection (the next call opens a new one) and is raised as a
 :class:`~culture_chat.db.DatabaseError` whose text holds no address or password.
 
-This module never imports psycopg; ``connect`` does.
+This module never imports psycopg; ``connect`` does. :class:`GrantWriter` is the node's one
+write: the grant of a room's creator.
 """
 
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 from culture_chat.db import DatabaseError
@@ -71,6 +73,49 @@ class RegistryReader:
         conn, self._conn = self._conn, None
         if conn is not None:
             # Closing a broken connection may fail; it is gone either way.
+            try:
+                conn.close()
+            except Exception:  # nosec B110
+                pass
+
+
+#: One grant for a room's creator; the row may already be there (a retry, or an operator).
+GRANT_SQL = "INSERT INTO grants (email, room) VALUES (%s, %s) ON CONFLICT DO NOTHING"
+
+
+class GrantWriter:
+    """Write the grant of a room's creator over a connection of its own, off the event loop.
+
+    The node's one write to the registry: a person cannot hold a grant for a room before the
+    room exists, so the node records it (``culture_chat.server.registry``). Called from the
+    threads the registry starts, one call at a time (a lock); the reader's connection is not
+    shared. Any failure closes the connection and is raised as a
+    :class:`~culture_chat.db.DatabaseError` whose text holds no address or password.
+    """
+
+    def __init__(self, dsn: str):
+        self._dsn = dsn
+        self._conn: Any = None
+        self._lock = threading.Lock()
+
+    def __call__(self, email: str, room: str) -> None:
+        from culture_chat.db.connect import connect, describe
+
+        with self._lock:
+            try:
+                if self._conn is None or self._conn.closed:
+                    self._conn = connect(self._dsn, autocommit=True, **KEEPALIVES)
+                self._conn.execute(GRANT_SQL, (email.lower(), room))
+            except DatabaseError:
+                self.close()
+                raise
+            except Exception as exc:  # a lost connection, a person no longer in the table
+                self.close()
+                raise DatabaseError(describe(exc, self._dsn)) from None
+
+    def close(self) -> None:
+        conn, self._conn = self._conn, None
+        if conn is not None:
             try:
                 conn.close()
             except Exception:  # nosec B110

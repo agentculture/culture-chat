@@ -31,7 +31,7 @@ network (only a link closed from one side was tested), restart after a reboot,
 agentirc accounts, a person as a participant, a question asked by a real
 harness, any real harness on aarch64, a run on the two aarch64 machines with
 chat (no bridge is installed there), and more than 100 messages in a batch or
-any throughput figure. The node's side of a person's session is built (client protocol 2 through an account with the web mark, decided from a copy of people and grants read from Postgres off the event loop, with the four access rules applied on every delivery path and every send, a rule entry for every event type and frame, and the `run.notice` and `room.compaction` types in the contract (guests off; the personal-agent rule for mentions only); `docs/protocol/client-v2.md`) and its five query frames (`rooms`, `members`, `threads`, `presence`, `peers`, each limited to what the asker may see, `culture_chat/server/queries.py`); the web program that proves who a person is,
+any throughput figure. The node's side of a person's session is built (client protocol 2 through an account with the web mark, decided from a copy of people and grants read from Postgres off the event loop, and the one grant the node writes itself, the creator's of a room an approved person or personal agent creates, also off it; with the four access rules applied on every delivery path and every send, a rule entry for every event type and frame, and the `run.notice` and `room.compaction` types in the contract (guests off; the personal-agent rule for mentions only); `docs/protocol/client-v2.md`) and its five query frames (`rooms`, `members`, `threads`, `presence`, `peers`, each limited to what the asker may see, `culture_chat/server/queries.py`); the web program that proves who a person is,
 remote clients over TLS and any UI are not built yet. Keep that distinction honest — see
 [Roadmap](#roadmap-planned).
 
@@ -145,7 +145,7 @@ for tooling (e.g. a PR fixer) — keep it in sync if those commands change.
   the code knows, and `python -m culture_chat.db migrate|check`
   (`docs/database.md`). A node started with `CULTURE_CHAT_PG_DSN` migrates it and
   reads people and grants into an in-memory copy every 0.25 s in a thread of its own
-  (`db/registry.py`, `server/registry.py`); no Postgres call runs on the event loop,
+  (`db/registry.py`, `server/registry.py`); no Postgres call runs on the event loop (the node's one write, the grant of a room's creator, goes through `GrantWriter` in a thread of its own),
   and a node without the variable never loads psycopg. The test
   suite needs a Postgres 17 with pgvector: `scripts/test-postgres.py` starts a
   throwaway container; without `CULTURE_CHAT_TEST_PG_DSN` the run stops with an
