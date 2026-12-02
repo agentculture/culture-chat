@@ -81,7 +81,7 @@ def test_an_event_stream_needs_the_pages_origin_and_host(pg_conn, pg_dsn) -> Non
         cookie = sign_in(web, ANN)
         before = len(tap.frames())
         for shape in ({"origin": None}, {"origin": "https://evil.example"}, {"host": "evil"}):
-            raw = build("GET", "/api/events", person_headers(ANN, cookie, **shape))
+            raw = build("POST", "/api/events", person_headers(ANN, cookie, **shape))
             assert exchange(web.socket, raw).status == 403, shape
         assert tap.frames()[before:] == []
         stream = Stream(web, ANN, cookie)

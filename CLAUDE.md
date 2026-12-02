@@ -32,10 +32,10 @@ agentirc accounts, a person as a participant, a question asked by a real
 harness, any real harness on aarch64, a run on the two aarch64 machines with
 chat (no bridge is installed there), and more than 100 messages in a batch or
 any throughput figure. The node's side of a person's session is built (client protocol 2 through an account with the web mark, decided from a copy of people and grants read from Postgres off the event loop, and the one grant the node writes itself, the creator's of a room an approved person or personal agent creates, also off it; with the four access rules applied on every delivery path and every send, and a grant's level (`read` sees a room and sends nothing into it, `write` is everything a grant allows; one rule, `access.Reach.send_ok`), a rule entry for every event type and frame, and the `run.notice` and `room.compaction` types in the contract (guests off; the personal-agent rule for mentions only); `docs/protocol/client-v2.md`) and its five query frames (`rooms`, `members`, `threads`, `presence`, `peers`, each limited to what the asker may see, `culture_chat/server/queries.py`); the web program that proves who a person is,
-remote clients over TLS and any UI are not built yet. Keep that distinction honest — see
+remote clients over TLS are not built yet (the web pages are, below). Keep that distinction honest — see
 [Roadmap](#roadmap-planned).
 
-The web program's transport and sign-in are built (`culture-chat web`, `docs/web.md`): HTTP on a Unix socket only, the private network proof (off until the operator turns it on), Origin and Host checks on every changing request and every event stream, and one event stream per page. Its pages are not built, and nothing of it ran behind a real proxy or on a real phone (NOT VERIFIED).
+The web program's transport and sign-in are built (`culture-chat web`, `docs/web.md`): HTTP on a Unix socket only, the private network proof (off until the operator turns it on), Origin and Host checks on every changing request and every event stream, and one event stream per page. Its pages are built (`/`, `/room`, `/thread`, `/threads`, `/runs`, rendered on the server with every chat text escaped, plain JavaScript and CSS served from the package, plain forms that work without script, a run as a card whose answer is a reply in its thread; `culture_chat/web/pages/`, `culture_chat/web/static/`) and checked at 390 pixels in a headless Chrome (`tests/test_web_browser.py`, skipped without a browser binary); nothing of it ran behind a real proxy or on a real phone (NOT VERIFIED).
 
 ## Product boundaries (from culture-agents#2)
 
@@ -128,7 +128,10 @@ for tooling (e.g. a PR fixer) — keep it in sync if those commands change.
   per connection), `guard.py` (Origin and Host), `identity.py` (the proxy's
   login), `sessions.py` (`web_sessions`, hashes only, off the loop),
   `people.py` (one node session per person, bounded streams), `app.py` and
-  `routes/` (each route module adds `ROUTES`). Its node client is
+  `routes/` (each route module adds `ROUTES`), `pages/` (the pages rendered in Python),
+  `html.py` (every chat text escaped where it is written), `history.py` (a room's messages
+  read on a short-lived second session), `assets.py` and `static/` (the CSS, the plain
+  JavaScript modules and the icon, in the wheel). Its node client is
   `culture_chat/aio_client.py` (asyncio), beside the blocking `client.py`.
 - **Identity** — `culture.yaml` declares `suffix: culture-chat`,
   `backend: claude`, which makes this file the **mesh-resident prompt**.
@@ -250,7 +253,7 @@ the repo or git history already records.
 Not built yet — tracked in culture-agents#2 (gate **D3 — communication split**,
 then **D6 — migration and deprecation**):
 
-- The web program's pages and its password proof (D6), guests (the rule is built, off until
+- The web program's password proof (D6), guests (the rule is built, off until
   D6), remote clients over TLS, a CLI verb to widen
   a room's scope (the node and its links handle `room.scope`), and bot/event APIs; agents attach optionally.
 - The acceptance items still NOT VERIFIED (see the paragraph at the top of

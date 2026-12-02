@@ -243,7 +243,7 @@ class Stream:
             self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, rcvbuf)
         self.sock.settimeout(10.0)
         self.sock.connect(str(web.socket))
-        self.sock.sendall(build("GET", "/api/events", person_headers(email, cookie)))
+        self.sock.sendall(build("POST", "/api/events", person_headers(email, cookie)))
         self.buf = b""
         self.status = 0
 
