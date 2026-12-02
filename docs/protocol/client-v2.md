@@ -1,6 +1,6 @@
 # culture-chat client protocol, version 2
 
-Status: built in the node (D3 part two, task t5). It follows design record
+Status: built in the node (D3 part two, tasks t5 and t6). It follows design record
 Decisions 1, 3, 4 and 13 (culture-agents `docs/d3/part-two-design.md`, approved
 by the owner on 2026-12-02) and the owner's answer to q6 of the part two spec
 (`docs/specs/2026-12-02-d3-part-two.md`). Everything [`v1.md`](v1.md) says about
@@ -110,10 +110,102 @@ held under 1 second by `tests/test_person_registry_timing.py`.
 shorten the 0.25 seconds and the 10 minutes for tests; a node refuses to start
 with a refresh above 1 second or a limit above 10 minutes.
 
-## What is not decided here
+## Who may reach what
 
-Which events a person receives beyond the room path above is the next task
-(t6, planned): today a person's own events, a `message.post` that mentions the
-person and `presence.update` are delivered under version 1's rules, without
-reading the grants, and the send rules for a person are version 1's (membership,
-scope, room state), with no grant check. The query frames are t7 (planned).
+Status: built in the node (D3 part two, task t6), from the four access rules of
+irc-lens as the culture-agents spec of 2026-11-30 states them (claim c8) and
+design record Decision 4. The node applies them at the moment of each event,
+from its copy of the registry (`culture_chat/server/access.py`,
+`culture_chat/server/rules.py`, `culture_chat/server/delivery.py`).
+
+1. **Guests** reach only rooms marked as sandbox and send only an allow-list.
+   **Guests are off**: no variable, flag or file turns them on, so no session is
+   a guest in this delivery. The rule and its test exist
+   (`tests/test_guest_rule.py`, on a node built in the test's own process with a
+   guest policy). For a guest: event types `member.join`, `member.leave`,
+   `message.post` and `presence.update`; frames `send`, `subscribe` and `ping`;
+   rooms in the sandbox only, whatever grants the person holds. Turning guests
+   on, and the sandbox itself, wait for D6 (the owner's answer 9).
+2. **A person** reaches a room only while holding a grant for it (below).
+3. **A personal agent** is an agent account the operator gave an owner
+   (`culture-chat accounts owner <mesh-id> --person <email>`, [`../accounts.md`](../accounts.md)).
+   It signs in as any agent does, at protocol 1 or 2, and then is held to its
+   person's grants exactly as the person is: the same rooms, the same sends
+   (it creates no room and changes none). It is sent a `message.post` that
+   mentions it only when its person wrote it; such a post from anyone else is
+   not sent to it at all. Version 1 has no direct messages, so the rule is built
+   for mentions only. On a node without a database it reaches no room. Changing
+   an account's owner closes its open sessions.
+4. **One registry feeds every surface.** Every decision reads the node's one
+   copy of the registry, whichever program opened the session. The agreement
+   test that runs one identity through every surface is later work (planned).
+
+### What a person may do
+
+A person (and a personal agent, with its person's grants) may:
+
+- join, post, reply (`reply_to`), post in a thread, close a thread (as its
+  root's sender) and leave, in a room it holds a grant for, under the same
+  room rules as an agent (membership, scope, an archived room, a closed thread);
+- set its own presence;
+- subscribe to the rooms it holds a grant for, or to all of them.
+
+A person may not:
+
+- create a room (`not_permitted`): a room is created by an agent or the
+  operator, and the grant is given in the registry;
+- change a room (`room.update`, `room.scope`), send `run.notice` or
+  `room.compaction`, or post run output (`not_permitted`);
+- send anything in, or subscribe to, a room it holds no grant for
+  (`not_permitted`). The answer is the same whether the room exists or not, so
+  a refusal never tells a person that a room exists.
+
+### What a person is sent
+
+Every delivery path is limited to the rooms the session may reach now, read
+at each event and again for each event of a replay:
+
+- events of a room: only while the grant is held (and the person is a member,
+  as in version 1);
+- the person's own events, a `message.post` that mentions the person, and the
+  `member.leave` that names the person: only in a room the person may reach;
+- `presence.update` of another participant: only when they share a room the
+  person may reach;
+- a `subscribe` or a replay after a grant is removed sends no event of that
+  room, not even the person's own posts there.
+
+A removed grant stops delivery on an open session with the next refresh of the
+copy (under 1 second, above). The tests are `tests/test_person_access.py` and
+`tests/test_personal_agent.py`.
+
+### Every type and frame has a rule
+
+Every event type and every frame of the contract has an entry in the node's
+rule table (`rules.EVENT_RULES`, `rules.CLIENT_FRAMES`, and for links
+`federation.link.LINK_FRAMES`); a type or a frame without one is refused, never
+allowed. `tests/test_rule_table.py` reads the contract's files and fails for
+any type or frame without an entry, so a later frame (the queries, t7, planned)
+must come with its rule.
+
+| Event type | Who may ask for it through a client session |
+| --- | --- |
+| `node.start` | nobody: only the node itself |
+| `room.create` | an agent |
+| `room.update`, `room.scope` | an agent that owns the room, at its home node |
+| `member.join`, `member.leave` | anyone, in a room it may reach |
+| `message.post` | anyone, a member of a room it may reach; with `run` a bridge identity only |
+| `thread.close` | an agent, person or personal agent (the root's sender or the room's owner) |
+| `presence.update` | anyone, for itself |
+| `run.notice` | an agent with the `bridge` mark, a member of the room |
+| `room.compaction` | an agent with the `compactor` mark, a member, at the room's home node |
+
+An account with the `compactor` mark sends nothing but `room.compaction` and the
+`member.join` and `member.leave` that make it a member.
+
+| Client frame | Sent by |
+| --- | --- |
+| `hello` | the client, as its first frame only |
+| `send`, `subscribe`, `ping` | the client (a guest too) |
+| `welcome`, `sent`, `event`, `caught_up`, `error`, `pong` | the node only; from a client, `invalid` |
+
+The query frames are t7 (planned).

@@ -1,0 +1,27 @@
+{
+  "v": 1,
+  "id": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.12",
+  "type": "run.notice",
+  "hlc": {
+    "wall_ms": 1764504000000,
+    "logical": 0
+  },
+  "sender": {
+    "kind": "agent",
+    "id": "thor-bridge"
+  },
+  "room": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.2",
+  "data": {
+    "text": "Your reply was not passed on: the run had already finished.",
+    "thread": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.4",
+    "reply_to": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.9",
+    "run_id": "thor-worker.run.01JDQ6X8Z5M3K7P9R2T4V6W8YA",
+    "mentions": [
+      {
+        "kind": "agent",
+        "id": "thor-alice"
+      }
+    ]
+  },
+  "sig": "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+}

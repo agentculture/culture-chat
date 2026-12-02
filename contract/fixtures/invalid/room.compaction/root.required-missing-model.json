@@ -1,0 +1,20 @@
+{
+  "v": 1,
+  "id": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.41",
+  "type": "room.compaction",
+  "hlc": {
+    "wall_ms": 1764504000000,
+    "logical": 0
+  },
+  "sender": {
+    "kind": "agent",
+    "id": "thor-compact"
+  },
+  "room": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.2",
+  "data": {
+    "first": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.4",
+    "last": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.40",
+    "text": "Ann asked for the release plan; Alice proposed Friday."
+  },
+  "sig": "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+}

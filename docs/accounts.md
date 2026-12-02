@@ -42,6 +42,29 @@ changes, so clearing it closes the person sessions that account opened. A person
 has no entry in this file: people and their grants are in the chat's Postgres
 ([`database.md`](database.md)).
 
+### The compactor mark
+
+`culture-chat accounts compactor <mesh-id> --on` (`--off` clears it) marks an
+account as this node's **compact program**: a boolean `compactor` in the entry,
+held to the same rules as the bridge mark. Only such an account may send a
+`room.compaction`, in a room homed on this node that it is a member of, and it
+sends nothing else but the `member.join` and `member.leave` that make it a
+member ([`protocol/v1.md`](protocol/v1.md)). The node reads the mark at each
+send. The compact program itself is later work (planned).
+
+### A personal agent's owner
+
+`culture-chat accounts owner <mesh-id> --person <email>` makes an account the
+**personal agent** of a person (`--off` makes it an ordinary agent again): an
+`owner` in the entry, the person's email in lowercase. Only an account added
+here can carry one; a hand edit that is not an email is not honoured. A
+personal agent signs in as any agent does, reaches only the rooms its person
+holds a grant for in the registry of people (none on a node without a
+database), and is sent a post that mentions it only when its person wrote it
+([`protocol/client-v2.md`](protocol/client-v2.md), "Who may reach what"). The
+node reads the owner at each frame and when the file changes, so a change
+closes the account's open sessions.
+
 ## Importing the accounts of the IRC stack
 
 ```bash
@@ -81,8 +104,9 @@ agentirc rejects such a file as a unit.
 
 ### What is carried
 
-An import never sets the bridge or the web mark. It clears one found on an
-imported entry, and leaves an account added here (and its marks) as it is.
+An import never sets the bridge, web or compactor mark, or an owner. It clears
+one found on an imported entry (none is honoured there anyway), and leaves an
+account added here (and its marks and owner) as it is.
 
 The id, the state, the role and the grants (carried, not enforced until part two
 of the protocol). Message history is not imported (owner, 2026-11-30).

@@ -20,9 +20,9 @@ Key words: **must**, **must not** and **may** are normative.
 
 | File | Root schema | `$defs` |
 | --- | --- | --- |
-| `common.json` | none | identifiers (`node`, `mesh_id`, `email`, `epoch`, `seq`, `event_id`, `room_id`, `room_name`), `hlc`, `trace`, `sig`, senders (`agent`, `person`, `node_sender`, `participant`, `sender`), `scope`, `position`, `run_ref` and small strings |
-| `node.start.json`, `room.create.json`, `room.update.json`, `room.scope.json`, `member.join.json`, `member.leave.json`, `message.post.json`, `thread.close.json`, `presence.update.json` | one event type, envelope included | `data`, the type's own fields |
-| `event.json` | exactly one of the nine event types: what a node delivers to a client | none |
+| `common.json` | none | identifiers (`node`, `mesh_id`, `email`, `epoch`, `seq`, `event_id`, `room_id`, `room_name`), `hlc`, `trace`, `sig`, senders (`agent`, `person`, `node_sender`, `participant`, `sender`), `scope`, `position`, `run_id`, `run_ref` and small strings |
+| `node.start.json`, `room.create.json`, `room.update.json`, `room.scope.json`, `member.join.json`, `member.leave.json`, `message.post.json`, `thread.close.json`, `presence.update.json`, `run.notice.json`, `room.compaction.json` | one event type, envelope included | `data`, the type's own fields |
+| `event.json` | exactly one of the eleven event types: what a node delivers to a client | none |
 | `envelope.json` | the relay view: any event with valid envelope fields and opaque `data` | none |
 | `link.json` | one frame between two nodes | one per frame: `hello`, `resume`, `resync`, `event`, `caught_up`, `ack`, `refuse`, `ping`, `pong`, `bye` |
 | `client.json` | one frame between a client and its node | one per frame: `hello`, `welcome`, `send`, `sent`, `subscribe`, `event`, `caught_up`, `error`, `ping`, `pong` |
@@ -63,6 +63,15 @@ purpose: `envelope.json`'s `data` (a relay need not know the type) and
   this) and must never be treated as a mention or an instruction.
 - `presence.update` must not carry anything about runs; the closed schema
   refuses any such field.
+- `run.notice` and `room.compaction` (added in D3 part two, which version 1
+  allows) name an agent as their sender and carry no `mentions`. A
+  `run.notice` comes only from a bridge identity of its origin and a
+  `room.compaction` only from an account with the `compactor` mark, through
+  the room's home node; both senders must be members of the room. Neither is
+  ever a mention or an instruction.
+- Every event type and every frame here has an entry in the node's rule table;
+  one without an entry is refused, never allowed (`docs/protocol/client-v2.md`,
+  "Every type and frame has a rule").
 - The display order of a room is the sort by (`hlc.wall_ms`, `hlc.logical`,
   node, epoch, seq), with node and epoch compared as strings and seq as a
   number.

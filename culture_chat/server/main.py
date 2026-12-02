@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Any
 
 from culture_chat.protocol.framing import MAX_LINE
+from culture_chat.server import access
+from culture_chat.server.access import Guests
 from culture_chat.server.accounts import Accounts, AccountsFileError
 from culture_chat.server.keys import NodeKey
 from culture_chat.server.node import Node
@@ -59,9 +61,17 @@ class Config:
 class Server:
     """The live node: its sessions, by participant, and the hooks the node calls."""
 
-    def __init__(self, node: Node, accounts: Accounts, registry: Registry | None = None):
+    def __init__(
+        self,
+        node: Node,
+        accounts: Accounts,
+        registry: Registry | None = None,
+        guests: Guests | None = None,
+    ):
         self.node = node
         self.accounts = accounts
+        #: Rule 1's policy. Guests are off: no configuration passes one (``access.Guests``).
+        self.guests = guests
         #: The copy of people and grants; ``None`` on a node with no database.
         self.registry = registry
         if registry is not None:
@@ -125,6 +135,8 @@ class Server:
             return "suspended", "the account is no longer active"
         email = session.person
         if email is None:
+            if access.owner(session, session.agent) != session.owner:
+                return "not_permitted", "the account's owner changed; sign in again"
             return None
         try:
             web = self.accounts.is_web(session.agent)

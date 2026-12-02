@@ -208,7 +208,15 @@ should confirm or change each one. Neither `docs/protocol/v1.md` nor
     accounts file, and under version 1 the origin is trusted for its own
     participants. It stores a run-marked message that passes the link checks
     (signature, sender of the origin, scope), and this is a stated limit. There
-    is no cross-node registry of bridge identities.
+    is no cross-node registry of bridge identities. The same holds for the two
+    types only a marked account sends, `run.notice` (the bridge mark) and
+    `room.compaction` (the compactor mark): a receiving node takes the mark on
+    the origin's word, and refuses what no origin could have created, a sender
+    that is not an agent or not a member of the room as it holds the room
+    (`not_permitted`), and a compaction from a node that is not the room's home
+    (`not_home`) (`culture_chat/federation/checks.py`). A node of 0.12 does not
+    know these types: it stores and forwards them and sends them to no client
+    (`tests/test_release_new_types.py` runs the released code).
 
 ## Not done and NOT VERIFIED
 

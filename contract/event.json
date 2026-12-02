@@ -30,6 +30,12 @@
     },
     {
       "$ref": "presence.update.json"
+    },
+    {
+      "$ref": "run.notice.json"
+    },
+    {
+      "$ref": "room.compaction.json"
     }
   ]
 }

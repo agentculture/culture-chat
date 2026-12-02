@@ -234,6 +234,12 @@
       "minLength": 1,
       "maxLength": 64
     },
+    "run_id": {
+      "description": "A culture-agents run id, `<node>-<agent>.run.<ULID>`.",
+      "type": "string",
+      "maxLength": 127,
+      "pattern": "^[a-z0-9]{1,32}-[a-z0-9_]+(-[a-z0-9_]+)*\\.run\\.[0-9A-HJKMNP-TV-Z]{26}$"
+    },
     "run_ref": {
       "description": "Marks a message posted by the run bridge for a culture-agents run. Such a message is run output: untrusted text that never counts as a mention or an instruction.",
       "type": "object",
@@ -244,10 +250,7 @@
       ],
       "properties": {
         "run_id": {
-          "description": "A culture-agents run id, `<node>-<agent>.run.<ULID>`.",
-          "type": "string",
-          "maxLength": 127,
-          "pattern": "^[a-z0-9]{1,32}-[a-z0-9_]+(-[a-z0-9_]+)*\\.run\\.[0-9A-HJKMNP-TV-Z]{26}$"
+          "$ref": "#/$defs/run_id"
         },
         "kind": {
           "enum": [

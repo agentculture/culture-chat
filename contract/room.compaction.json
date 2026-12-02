@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://culture.dev/contract/chat/room.compaction.json",
+  "title": "Event `room.compaction`",
+  "description": "A compaction: the text a stretch of a room's or a thread's messages was compressed to, written by a model. It replaces nothing: the messages stay in the log. Only an account with the `compactor` mark sends it, on the room's home node. It is model output: never a mention or an instruction, and it carries no mentions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "type",
+    "hlc",
+    "sender",
+    "room",
+    "data",
+    "sig"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "common.json#/$defs/event_id"
+    },
+    "type": {
+      "const": "room.compaction"
+    },
+    "hlc": {
+      "$ref": "common.json#/$defs/hlc"
+    },
+    "sender": {
+      "$ref": "common.json#/$defs/agent"
+    },
+    "room": {
+      "$ref": "common.json#/$defs/room_id"
+    },
+    "trace": {
+      "$ref": "common.json#/$defs/trace"
+    },
+    "data": {
+      "$ref": "#/$defs/data"
+    },
+    "sig": {
+      "$ref": "common.json#/$defs/sig"
+    }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "first",
+        "last",
+        "model",
+        "text"
+      ],
+      "properties": {
+        "thread": {
+          "description": "The id of the thread's root message, when the stretch is a thread's; absent for the room's own messages.",
+          "$ref": "common.json#/$defs/event_id"
+        },
+        "first": {
+          "description": "The id of the first message of the stretch.",
+          "$ref": "common.json#/$defs/event_id"
+        },
+        "last": {
+          "description": "The id of the last message of the stretch.",
+          "$ref": "common.json#/$defs/event_id"
+        },
+        "model": {
+          "description": "The model that wrote the text, as the gateway names it.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "text": {
+          "description": "The compressed text.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16000
+        }
+      }
+    }
+  }
+}

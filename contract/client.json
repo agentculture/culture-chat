@@ -166,7 +166,9 @@
             "member.leave",
             "message.post",
             "thread.close",
-            "presence.update"
+            "presence.update",
+            "run.notice",
+            "room.compaction"
           ]
         },
         "room": {
