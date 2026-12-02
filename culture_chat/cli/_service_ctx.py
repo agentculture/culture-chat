@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import argparse
-import os
 from dataclasses import dataclass
 from pathlib import Path
 
 from culture_chat.cli._errors import EXIT_ENV_ERROR, EXIT_USER_ERROR, CliError
+from culture_chat.cli._service_units import default_unit_dir
 from culture_chat.paths import read_node_name, server_yaml_path, socket_path, state_dir
 from culture_chat.service import releases, units
 
@@ -55,8 +55,6 @@ def make_context(args: argparse.Namespace) -> Ctx:
         )
     if not NODE_RE.match(node):
         raise CliError(EXIT_USER_ERROR, f"not a node name: {node!r}", "use [a-z0-9]{1,32}")
-    config = os.environ.get("XDG_CONFIG_HOME", "")
-    base = Path(config) if config.startswith("/") else Path.home() / ".config"
     root = Path(args.root) if args.root else releases.default_root()
     if not args.allow_dev_root:
         try:
@@ -67,7 +65,7 @@ def make_context(args: argparse.Namespace) -> Ctx:
             ) from None
     return Ctx(
         node=node,
-        unit_dir=Path(args.unit_dir) if args.unit_dir else base / "systemd" / "user",
+        unit_dir=Path(args.unit_dir) if args.unit_dir else default_unit_dir(),
         root=root.absolute(),
         state=(Path(args.state_dir) if args.state_dir else state_dir()).absolute(),
         socket=(Path(args.socket) if args.socket else socket_path()).absolute(),

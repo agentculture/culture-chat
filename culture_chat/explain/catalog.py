@@ -103,7 +103,17 @@ people and grants, with the copy's age, which grows while it is down), `embed_ru
 last seen, how many messages waited and whether the gateway said hold) and `last_compactions`.
 A failure of these is an environment error: exit 2. They are read from state files in the state
 directory and the node's store, never from Postgres or the gateway, so they answer at once even
-when either is stopped. A program never run on this node is not a failure.
+when either is stopped. A program never run on this node is not a failure, nor one stopped on
+purpose: it stopped cleanly and its unit is not installed, or is installed and inactive
+(`systemctl --user is-active`, as `service status` reads it). An installed unit that should run
+and does not (failed, activating, or active while its program does not answer) is a failure.
+
+When an identity check and a part two check both fail, the exit is 1 and the text's first line
+says both kinds failed.
+
+`--state-dir` reads another state directory (default: `$CULTURE_CHAT_STATE_DIR`, else
+`${XDG_STATE_HOME:-~/.local/state}/culture-chat`); `--node` and `--unit-dir` name the units
+(default: `server.name` in `server.yaml`, and `~/.config/systemd/user`).
 
 prompt-file-present requires the *resident* prompt the declared backend
 actually reads. Other harness prompt files recognized under the same backend
@@ -115,6 +125,7 @@ reported by the informational harness-prompts check and never substituted.
 
     culture-chat doctor
     culture-chat doctor --json
+    culture-chat doctor --state-dir DIR [--node NAME] [--unit-dir DIR]
 """
 
 _CLI = """\

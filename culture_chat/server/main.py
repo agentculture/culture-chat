@@ -321,6 +321,8 @@ async def _listen(config: Config, node: Node, on_ready: Callable[[dict[str, Any]
     refresher = asyncio.create_task(registry.run()) if registry is not None else None
     reporter = Reporter(config.state, NODE_FILE)
     reporting = asyncio.create_task(report_registry(registry, reporter)) if registry else None
+    if registry is None:  # no database: a report left by an earlier run with one is not true now
+        (config.state / NODE_FILE).unlink(missing_ok=True)
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)

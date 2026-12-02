@@ -288,8 +288,23 @@ while the node or Postgres is down; the report says which of the two.
 Neither verb connects to Postgres or to the gateway, so each answers at once, in well under 10
 seconds, with either stopped or hanging (`tests/test_part_two_status.py`). Exit codes: `status`
 exits 0 (it reports); `doctor` exits 1 when an identity check fails and 2 when only the part two
-state is unhealthy (Postgres not answering, a program that ran here and is not running now). A
-program never run on this node is not a failure. Not verified: on a real machine with the real
+state is unhealthy (Postgres not answering, a program that ran here and is not running now). When
+both kinds fail the exit is 1, and the text output's first line says that both an identity check
+and a part two state check failed. A program never run on this node is not a failure.
+
+A program **stopped on purpose** is not a failure either: its last write says it stopped cleanly,
+and its unit is not installed or is installed and inactive (what `systemctl --user is-active`
+says, as `service status` reads it; a unit that failed or is restarting is not inactive). It is
+shown as "not running (stopped on purpose)". So a state file left by `service stop`, by one
+manual run, or by a program whose unit was removed does not keep `doctor` unhealthy. An installed
+unit that should run and does not is a failure: failed, activating, active while its program
+does not answer, or a program that did not stop cleanly. `doctor` reads the units of `--node`
+(default `server.name` in `server.yaml`) in `--unit-dir` (default `~/.config/systemd/user`), and
+the state directory `--state-dir` (default `$CULTURE_CHAT_STATE_DIR`, else the default); without
+a node name it reads no unit and counts every unit as not installed. `service uninstall` removes
+the state files of the programs whose units it removes (`registry-status.json` with the server
+unit, `embed-status.json`, `compact-status.json`), and a node started without a database removes
+a `registry-status.json` left by an earlier run with one, so its old report is not shown. Not verified: on a real machine with the real
 units, and a gateway's real hold (the stand-in's hold was used).
 
 ## Where part two is recorded

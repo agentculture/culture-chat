@@ -207,10 +207,14 @@ def test_with_the_embed_unit_stopped_status_and_doctor_say_so_within_10_seconds_
         assert second["embed"]["seen_s_ago"] > first["seen_s_ago"]
         code, checks, took = _doctor(node.state, base)
         assert took < LIMIT
-        assert code == 2
-        assert checks["embed_running"]["passed"] is False
         assert "not running" in checks["embed_running"]["message"]
         assert "last seen" in checks["embed_running"]["message"]
+        # A clean stop (SIGTERM) with no unit installed was on purpose and is not a failure;
+        # a kill is (tests/test_state_files_intent.py covers an installed unit).
+        assert code == (0 if how == signal.SIGTERM else 2)
+        assert checks["embed_running"]["passed"] is (how == signal.SIGTERM)
+        on_purpose = "stopped on purpose" in checks["embed_running"]["message"]
+        assert on_purpose is (how == signal.SIGTERM)
 
 
 # -- the other reported items ---------------------------------------------------------

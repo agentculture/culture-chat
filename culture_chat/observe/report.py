@@ -9,6 +9,7 @@ or Postgres is down, and the report says which of the two it is.
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -19,8 +20,21 @@ from culture_chat.observe import compactions, files
 #: chosen, not measured, so that a read that hangs shows before its own timeout.
 READ_STALE = 5.0
 
+#: What ``systemctl --user is-active`` says of a unit stopped, not failed, and the state of a unit
+#: whose file is not there: with a clean stop of the program, it was stopped on purpose.
+QUIET_UNIT = frozenset({"not installed", "inactive"})
+NOT_INSTALLED = "not installed"
+#: The unit of each program that keeps a state file, by its key in :func:`collect`'s ``units``.
+UNIT_OF_FILE = {files.NODE_FILE: "server", files.EMBED_FILE: "embed", files.COMPACT_FILE: "compact"}
 
-def _postgres(state: Path, now: float) -> dict[str, Any]:
+
+def _on_purpose(seen: dict[str, Any], unit: str) -> bool:
+    """A program that stopped cleanly (its last write says so) and whose unit is not installed,
+    or is installed and inactive (stopped, not failed): it was stopped on purpose, not lost."""
+    return seen.get("why_not") == "stopped" and unit in QUIET_UNIT
+
+
+def _postgres(state: Path, now: float, unit: str = NOT_INSTALLED) -> dict[str, Any]:
     seen = files.view(state, files.NODE_FILE, now)
     if not seen["configured"]:
         return {"configured": False}
@@ -34,6 +48,8 @@ def _postgres(state: Path, now: float) -> dict[str, Any]:
         "node_running": seen["running"],
         "node_why_not": seen["why_not"],
         "node_seen_s_ago": seen["seen_s_ago"],
+        "node_unit": unit,
+        "node_stopped_on_purpose": _on_purpose(seen, unit),
         "answers": answers,
         "why": failing if isinstance(failing, str) else None,
         "copy_age_s": age,
@@ -41,7 +57,7 @@ def _postgres(state: Path, now: float) -> dict[str, Any]:
     }
 
 
-def _program(state: Path, name: str, now: float) -> dict[str, Any]:
+def _program(state: Path, name: str, now: float, unit: str = NOT_INSTALLED) -> dict[str, Any]:
     seen = files.view(state, name, now)
     if not seen["configured"]:
         return {"configured": False}
@@ -52,6 +68,8 @@ def _program(state: Path, name: str, now: float) -> dict[str, Any]:
         "why_not": seen["why_not"],
         "seen_s_ago": seen["seen_s_ago"],
         "values_s_ago": seen["values_s_ago"],
+        "unit": unit,
+        "stopped_on_purpose": _on_purpose(seen, unit),
         "gateway_hold": bool(fields.get("holding")),
         "hold_reason": fields.get("hold_reason") if fields.get("holding") else None,
         "failing": fields.get("failing") if isinstance(fields.get("failing"), str) else None,
@@ -62,12 +80,18 @@ def _program(state: Path, name: str, now: float) -> dict[str, Any]:
     return out
 
 
-def collect(state: Path, now: float | None = None) -> dict[str, Any]:
+def collect(
+    state: Path, now: float | None = None, units: Mapping[str, str] | None = None
+) -> dict[str, Any]:
+    """The part two state. ``units`` is what systemd says of the ``server``, ``embed`` and
+    ``compact`` units (``systemctl --user is-active``, or ``not installed``), as ``service
+    status`` reads it; a unit it does not name counts as not installed."""
     clock = time.time() if now is None else now
+    unit = dict(units or {})
     return {
-        "postgres": _postgres(state, clock),
-        "embed": _program(state, files.EMBED_FILE, clock),
-        "compact": _program(state, files.COMPACT_FILE, clock),
+        "postgres": _postgres(state, clock, unit.get("server", NOT_INSTALLED)),
+        "embed": _program(state, files.EMBED_FILE, clock, unit.get("embed", NOT_INSTALLED)),
+        "compact": _program(state, files.COMPACT_FILE, clock, unit.get("compact", NOT_INSTALLED)),
         "compactions": compactions.last_per_room(state / "node.db", clock),
     }
 
@@ -81,9 +105,10 @@ def _postgres_line(pg: dict[str, Any]) -> str:
         return "postgres: the node has reported no database here"
     age = "no read yet" if pg["copy_age_s"] is None else f"copy {_ago(pg['copy_age_s'])} old"
     if not pg["node_running"]:
+        why = "stopped on purpose" if pg["node_stopped_on_purpose"] else pg["node_why_not"]
         return (
-            f"postgres: unknown, the node is not running ({pg['node_why_not']}, last seen "
-            f"{_ago(pg['node_seen_s_ago'])} ago); {age} at that time and growing"
+            f"postgres: unknown, the node is not running ({why}{_unit(pg['node_unit'])}, last "
+            f"seen {_ago(pg['node_seen_s_ago'])} ago); {age} at that time and growing"
         )
     if pg["answers"]:
         return f"postgres: answers; {age}"
@@ -98,8 +123,9 @@ def _program_line(name: str, program: dict[str, Any]) -> str:
     if not program["running"]:
         waiting = program.get("waiting")
         last = "" if waiting is None else f", {waiting} waiting then"
+        why = "stopped on purpose" if program["stopped_on_purpose"] else program["why_not"]
         return (
-            f"{name}: not running ({program['why_not']}), last seen "
+            f"{name}: not running ({why}{_unit(program['unit'])}), last seen "
             f"{_ago(program['seen_s_ago'])} ago; its values are old, from "
             f"{_ago(program['values_s_ago'])} ago{last}"
         )
@@ -114,6 +140,10 @@ def _program_line(name: str, program: dict[str, Any]) -> str:
     if program["failing"]:
         bits.append(f"failing: {program['failing']}")
     return f"{name}: " + "; ".join(bits)
+
+
+def _unit(unit: str) -> str:
+    return "" if unit == NOT_INSTALLED else f"; its unit is {unit}"
 
 
 def lines(report: dict[str, Any]) -> list[str]:
@@ -145,13 +175,15 @@ def _check(ident: str, passed: bool, message: str, fix: str = "") -> dict[str, A
 
 
 def checks(report: dict[str, Any]) -> list[dict[str, Any]]:
-    """The doctor's checks for the part two state. A program never run here is not a failure;
-    one that was run and is not running now is, and so is a Postgres that does not answer."""
+    """The doctor's checks for the part two state. A program never run here is not a failure, nor
+    one stopped on purpose (a clean stop, its unit not installed or inactive); one that was run
+    and is not running now otherwise is, and so is a Postgres that does not answer while the node
+    runs or should run."""
     pg = report["postgres"]
     found = [
         _check(
             "postgres_answers",
-            not pg["configured"] or pg["answers"],
+            not pg["configured"] or pg["answers"] or pg["node_stopped_on_purpose"],
             _postgres_line(pg),
             "start Postgres, or the node (culture-chat service start); see docs/database.md",
         )
@@ -161,7 +193,7 @@ def checks(report: dict[str, Any]) -> list[dict[str, Any]]:
         found.append(
             _check(
                 f"{name}_running",
-                not program["configured"] or program["running"],
+                not program["configured"] or program["running"] or program["stopped_on_purpose"],
                 _program_line(name, program),
                 f"start it: culture-chat service start (the {name} unit), then check its log",
             )

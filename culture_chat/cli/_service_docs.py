@@ -88,9 +88,11 @@ reads or prints a file's content. The web unit listens on a Unix socket
     ("service", "uninstall"): f"""\
 # culture-chat service uninstall
 
-Stops (bridge, then server), disables and removes the units whose files exist. The state
-directory and the releases are kept. With no units installed it does nothing
-and exits 0.
+Stops (bridge, then server), disables and removes the units whose files exist, and removes
+the state files of the programs whose units it removed (`registry-status.json` with the server
+unit, `embed-status.json`, `compact-status.json`), so `status` and `doctor` do not report a
+removed program as stopped. The rest of the state directory and the releases are kept. With no
+units installed it does nothing and exits 0.
 
 {_COMMON}
     culture-chat service uninstall [--apply]
@@ -156,7 +158,8 @@ the last compaction of each room. All of it is read from small state files in th
 directory (`registry-status.json`, `embed-status.json`, `compact-status.json`) and from the
 node's store, read only: nothing connects to Postgres or the gateway, so it answers at once. A
 program that is not running is reported as not running with when it was last seen, never as its
-old values current. See `docs/service.md`.
+old values current, and as "stopped on purpose" when it stopped cleanly and its unit is not
+installed or is inactive. See `docs/service.md`.
 
     culture-chat service status [--json]
 """,
