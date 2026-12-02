@@ -28,6 +28,7 @@ from culture_chat.embed.follow import Follower, Message
 from culture_chat.embed.gateway import EMBED_SECONDS, MODEL, Gateway, GatewayError
 from culture_chat.embed.vectors import Vectors
 from culture_chat.observe.files import EMBED_FILE, Reporter
+from culture_chat.service.failures import logged_reason
 
 #: The most messages held waiting for the gateway; more are read once these are done.
 QUEUE = 1000
@@ -76,7 +77,7 @@ class Embedder:
         except (ChatError, OSError) as err:  # OSError: no node, a lost one, a timeout
             return self._failed(f"the node could not be read: {type(err).__name__}")
         except DatabaseError as err:
-            return self._failed(str(err))
+            return self._failed(logged_reason(err, self.log))
         except GatewayError as err:
             return self._failed(f"a message was not embedded and will be tried again: {err}")
         if self.failing is not None:

@@ -106,8 +106,14 @@ into `ClassName: text` with every URL, `USER:PASSWORD@HOST` pair and
 `password=...`-style value replaced, and any secret the caller knows removed
 wherever it appears. `service` prints every apply failure through it, and so
 do the database connection code and the node's log line when it cannot read the
-registry of people (`culture_chat/db/connect.py`). `doctor` reports on the
-database as the node saw it (below).
+registry of people (`culture_chat/db/connect.py`). That text still keeps
+libpq's last line, which can name a host, an address or a role, so it goes to
+the log only: a state file (and so `status` and `doctor`) holds one fixed
+reason, `cannot resolve the host`, `connection refused`, `authentication
+refused`, `timed out`, `schema not usable` or `other`, with the exception's
+class name (`culture_chat/service/failures.py`, whose table of libpq shapes
+`db/backup.py` uses too). `doctor` reports on the database as the node saw it
+(below).
 
 Both units name `<root>/current/bin/culture-chat`. `current` is a symlink onto a
 release, so an upgrade changes what the units run without rewriting them, unless the
@@ -323,7 +329,7 @@ on real machines); reboot and check again (NOT VERIFIED).
 
 | Item | Where it comes from |
 | --- | --- |
-| Whether Postgres answers, and the age of the node's copy of people and grants | the node's `registry-status.json`, written once a second from `registry_report` in `culture_chat/server/report.py` (the wall time of its last successful read, why the last read failed, whether the copy is expired); Postgres answers when the node is running, its last read did not fail and succeeded within the last 5 seconds (a number chosen, not measured) |
+| Whether Postgres answers, and the age of the node's copy of people and grants | the node's `registry-status.json`, written once a second from `registry_report` in `culture_chat/server/report.py` (the wall time of its last successful read, why the last read failed as a fixed reason and a class name, whether the copy is expired); Postgres answers when the node is running, its last read did not fail and succeeded within the last 5 seconds (a number chosen, not measured) |
 | Messages waiting to be embedded, whether the gateway said hold | the embed program's `embed-status.json`: the length of its queue (`at least` when it holds the most it keeps, 1000), and the hold it last read from the gateway with the gateway's reason |
 | Whether the gateway said hold | the compact program's `compact-status.json`, the same way |
 | The last compaction per room | the node's store, opened read only (`culture_chat/observe/compactions.py`): the room, its name, the count and the age of the last room-level compaction; never its text |

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from culture_chat.observe import compactions, files
+from culture_chat.service import failures
 
 #: Seconds without a successful read after which Postgres counts as not answering. The node reads
 #: at least once a second and gives a read 10 seconds at most (``db.connect``): five seconds is
@@ -41,7 +42,7 @@ def _postgres(state: Path, now: float, unit: str = NOT_INSTALLED) -> dict[str, A
     fields = seen["fields"]
     last_ok = fields.get("last_ok_at")
     age = None if not isinstance(last_ok, (int, float)) else round(max(0.0, now - last_ok), 1)
-    failing = fields.get("failing")
+    failing = _db_reason(fields.get("failing"), always=True)
     answers = bool(seen["running"] and failing is None and age is not None and age <= READ_STALE)
     return {
         "configured": True,
@@ -55,6 +56,23 @@ def _postgres(state: Path, now: float, unit: str = NOT_INSTALLED) -> dict[str, A
         "copy_age_s": age,
         "expired": bool(fields.get("expired")),
     }
+
+
+def _db_reason(text: Any, always: bool) -> str | None:
+    """A failure as a state file may show it. A file written by an earlier build may hold the
+    chat database's own failure text (libpq's, which names hosts and roles): it is shown only as
+    a fixed reason. ``always`` for the node's file, whose failures are all the database's."""
+    if not isinstance(text, str):
+        return None
+    if failures.is_state_reason(text):
+        return text
+    if always or text.startswith(_DB_TEXTS):
+        return failures.state_reason(text, "DatabaseError")
+    return text
+
+
+#: How the chat database's own failure texts begin (``db.connect``).
+_DB_TEXTS = ("the chat database failed", "could not connect to the chat database")
 
 
 def _program(state: Path, name: str, now: float, unit: str = NOT_INSTALLED) -> dict[str, Any]:
@@ -72,7 +90,7 @@ def _program(state: Path, name: str, now: float, unit: str = NOT_INSTALLED) -> d
         "stopped_on_purpose": _on_purpose(seen, unit),
         "gateway_hold": bool(fields.get("holding")),
         "hold_reason": fields.get("hold_reason") if fields.get("holding") else None,
-        "failing": fields.get("failing") if isinstance(fields.get("failing"), str) else None,
+        "failing": _db_reason(fields.get("failing"), always=False),
     }
     if "waiting" in fields:
         out["waiting"] = fields["waiting"]

@@ -1,9 +1,9 @@
 """The node's state file for ``status`` and ``doctor``: how old its copy of people and grants is.
 
 Once a second, on the loop, :func:`report_registry` writes what `registry_report` says (a
-few numbers and the last read's failure; nothing about a person) to ``registry-status.json``. The
-write is a few hundred bytes. A node whose loop is blocked stops writing, and a reader then counts
-it as not running (``culture_chat.observe.files``).
+few numbers and the last read's failure as a fixed reason; nothing about a person or a host) to
+``registry-status.json``. The write is a few hundred bytes. A node whose loop is blocked stops
+writing, and a reader then counts it as not running (``culture_chat.observe.files``).
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from typing import Any
 
 from culture_chat.observe.files import BEAT, Reporter
 from culture_chat.server.registry import Registry
+from culture_chat.service.failures import state_reason
 
 
 def registry_report(registry: Registry) -> dict[str, Any]:
@@ -23,7 +24,12 @@ def registry_report(registry: Registry) -> dict[str, Any]:
     age = registry.age()
     return {
         "last_ok_at": None if age is None else time.time() - age,
-        "failing": None if registry.failing is None else registry.failing[:200],
+        # a fixed reason and the class name: libpq's own text names hosts and roles (log only)
+        "failing": (
+            None
+            if registry.failing is None
+            else state_reason(registry.failing, registry.failing_class)
+        ),
         "expired": registry.expired,
         "max_stale_s": registry.max_stale,
     }
