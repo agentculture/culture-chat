@@ -49,11 +49,15 @@ def check_env_file(path: Path) -> bool:
     if not stat.S_ISREG(info.st_mode):
         raise EnvFileError(f"{path} must be a plain file, not a link or directory")
     if info.st_uid != os.getuid():
-        raise EnvFileError(f"{path} belongs to another user; it must be this user's own")
+        raise _not_yours(path)
     mode = stat.S_IMODE(info.st_mode)
     if mode & ~0o600:
         raise EnvFileError(f"{path} has mode {mode:04o}; it must be 0600 or narrower")
     return True
+
+
+def _not_yours(path: Path) -> EnvFileError:
+    return EnvFileError(f"{path} belongs to another user; it must be this user's own")
 
 
 def _check_parent(directory: Path) -> None:
@@ -62,7 +66,7 @@ def _check_parent(directory: Path) -> None:
     except FileNotFoundError:
         return
     if info.st_uid not in (os.getuid(), 0):
-        raise EnvFileError(f"{directory} belongs to another user; it must be this user's own")
+        raise _not_yours(directory)
     mode = stat.S_IMODE(info.st_mode)
     if mode & 0o022:
         raise EnvFileError(
@@ -85,7 +89,7 @@ def check_private_directory(directory: Path) -> bool:
     if not stat.S_ISDIR(info.st_mode):
         raise EnvFileError(f"{directory} must be a directory, not a link or a file")
     if info.st_uid != os.getuid():
-        raise EnvFileError(f"{directory} belongs to another user; it must be this user's own")
+        raise _not_yours(directory)
     mode = stat.S_IMODE(info.st_mode)
     if mode & 0o077:
         raise EnvFileError(
