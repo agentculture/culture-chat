@@ -5,8 +5,9 @@ Sign-in: the proxy's statement of the user names the person; the node decides at
 is a session made: a random id in the cookie, its hash in ``web_sessions``. A cookie the request
 already carried is ended first. A person holds at most 20 live sessions: a new one past it ends
 the oldest (its row and its streams). One login may try to sign in at most 10 times a minute
-(``limits.py``); past it the attempt is refused 429 before the node is asked. Sign-out removes the session's row and ends the streams opened
-under it; the person's node session is closed when no page of theirs still reads it.
+(``limits.py``); past it the attempt is refused 429 before the node is asked. Sign-out removes
+the session's row and ends the streams opened under it; the person's node session is closed
+when no page of theirs still reads it.
 """
 
 from __future__ import annotations

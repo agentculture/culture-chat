@@ -11,10 +11,10 @@ to its page. A stream past its limit is closed at once (its connection is aborte
 what it held), so memory stays bounded and the node session goes on reading. Every other end of a
 stream (replaced, sign-out, the node session closed, the browser session's end) aborts its
 connection too, and every write of a stream has a deadline (``routes/events.py``), so a reader
-that stopped reading never holds a connection. What the browser
-sees: its event stream ends; the page's script opens it again after a growing wait
-(``static/js/stream.js``), and the new stream starts with a ``ready`` event, after which the page reloads what
-it shows. Events between the two streams are not replayed (planned: replay by position).
+that stopped reading never holds a connection. What the browser sees: its event stream ends;
+the page's script opens it again after a growing wait (``static/js/stream.js``), and the new
+stream starts with a ``ready`` event, after which the page reloads what it shows.
+Events between the two streams are not replayed (planned: replay by position).
 """
 
 from __future__ import annotations

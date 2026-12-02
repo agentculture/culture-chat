@@ -8,8 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from culture_chat.service import units
-from culture_chat.service import envfiles
+from culture_chat.service import envfiles, units
 from culture_chat.service.envfiles import EnvFileError, check_env_file
 from culture_chat.service.redact import describe_failure, redact
 from tests.service_support import calls, cli, listening, plant_systemctl
