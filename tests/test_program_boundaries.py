@@ -16,6 +16,7 @@ from tests.test_node_boundaries import (
     with_line,
 )
 
+RUNS = "runs curl or wget"
 NODE_SAMPLES = [f"{package}__init__.py" for package in NODE_PACKAGES] + sorted(NODE_MODULES)
 
 
@@ -93,10 +94,10 @@ def test_the_web_program_may_import_the_three_pure_modules_by_name_only() -> Non
         ("import grpc", "grpc"),
         (
             "import subprocess\nsubprocess.run(['curl', 'http://127.0.0.1:4000/v1/x'])",
-            "runs curl or wget",
+            RUNS,
         ),
-        ("import subprocess\nsubprocess.Popen(['/usr/bin/wget', '-q', 'x'])", "runs curl or wget"),
-        ("import os\nos.system('curl -s x')", "runs curl or wget"),
+        ("import subprocess\nsubprocess.Popen(['/usr/bin/wget', '-q', 'x'])", RUNS),
+        ("import os\nos.system('curl -s x')", RUNS),
         ("m = __import__('http' + '.client')", "imports a module named at run time"),
         (
             "import importlib\nname = 'ht' + 'tpx'\nm = importlib.import_module(name)",

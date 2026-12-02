@@ -4,10 +4,10 @@ from __future__ import annotations
 
 COMMANDS = [
     (("service", "install"), "write the server and bridge units; web, embed, compact on request"),
-    (("service", "uninstall"), "remove both units; state and releases stay"),
+    (("service", "uninstall"), "remove the units and their state files; the rest stays"),
     (("service", "start"), "start the server, then the bridge"),
     (("service", "stop"), "stop the bridge, then the server"),
-    (("service", "upgrade"), "install a newer build and switch to it"),
+    (("service", "upgrade"), "install a newer build, rewrite changed units, switch to it"),
     (("service", "rollback"), "return to the previous build"),
     (("service", "status"), "show the builds and the units' states (read-only)"),
 ]

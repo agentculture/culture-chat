@@ -103,8 +103,9 @@ def test_with_postgres_stopped_status_and_doctor_say_so_within_10_seconds_and_th
             # the node's own reason, a fixed one: no address, port or role in it
             assert failures.is_state_reason(first["why"])
             role = str(conninfo_to_dict(pg_dsn).get("user") or "")
-            for word in ("127.0.0.1", str(proxy.port), *upstream_of(pg_dsn)[:1], role):
-                assert not word or word not in first["why"], word
+            hidden = ("127.0.0.1", str(proxy.port), *upstream_of(pg_dsn)[:1], role)
+            for word in (w for w in hidden if w):
+                assert word not in first["why"], word
             time.sleep(1.5)
             second, _ = _status(node.state, base)
             assert second["postgres"]["answers"] is False

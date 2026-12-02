@@ -14,6 +14,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+_NO_HOST = "the host name could not be resolved"
+_NO_SERVER = "the connection was refused: no server answers at the address"
+_TIMED_OUT = "the connection timed out"
+
 #: What the tools' and the driver's messages say, in the order to look for it, and what is said
 #: instead. A libpq message names the host, the address, the port and the user, so the text
 #: itself is never shown: only a fixed message for a shape known to be safe, else none.
@@ -21,18 +25,18 @@ KNOWN_FAILURES = (
     ("password authentication failed", "the server refused the password"),
     ("no pg_hba.conf entry", "the server has no entry that lets this client in"),
     ("no password supplied", "the server asked for a password and none was supplied"),
-    ("connection refused", "the connection was refused: no server answers at the address"),
+    ("connection refused", _NO_SERVER),
     # libpq's last line when nothing listens (the line before it says "Connection refused")
     (
         "is the server running on that host",
-        "the connection was refused: no server answers at the address",
+        _NO_SERVER,
     ),
-    ("could not translate host name", "the host name could not be resolved"),
-    ("failed to resolve host", "the host name could not be resolved"),
-    ("name or service not known", "the host name could not be resolved"),
-    ("temporary failure in name resolution", "the host name could not be resolved"),
-    ("timeout expired", "the connection timed out"),
-    ("timed out", "the connection timed out"),
+    ("could not translate host name", _NO_HOST),
+    ("failed to resolve host", _NO_HOST),
+    ("name or service not known", _NO_HOST),
+    ("temporary failure in name resolution", _NO_HOST),
+    ("timeout expired", _TIMED_OUT),
+    ("timed out", _TIMED_OUT),
     ('role "', "the role does not exist"),  # only with "does not exist": see known_failure
     ('database "', "the database does not exist"),
     ("server version mismatch", "the tool's version differs from the server's: use PostgreSQL 17"),
@@ -60,13 +64,13 @@ OTHER = "other"
 REASONS = (RESOLVE, REFUSED, AUTH, TIMEOUT, SCHEMA, OTHER)
 #: The fixed messages of :data:`KNOWN_FAILURES`, by the reason a state file gives for them.
 _BY_MESSAGE = {
-    "the host name could not be resolved": RESOLVE,
-    "the connection was refused: no server answers at the address": REFUSED,
+    _NO_HOST: RESOLVE,
+    _NO_SERVER: REFUSED,
     "the server refused the password": AUTH,
     "the server has no entry that lets this client in": AUTH,
     "the server asked for a password and none was supplied": AUTH,
     "the role does not exist": AUTH,
-    "the connection timed out": TIMEOUT,
+    _TIMED_OUT: TIMEOUT,
 }
 #: How a state file's text begins: what a reader may show as it is.
 PREFIX = "the chat database: "

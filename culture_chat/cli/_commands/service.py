@@ -202,7 +202,14 @@ def register(sub: argparse._SubParsersAction) -> None:
     )
     wheel(install, required=False)
     install_options(install)
-    common(verb(verbs, "uninstall", "Remove both units; state and releases stay.", cmd_uninstall))
+    common(
+        verb(
+            verbs,
+            "uninstall",
+            "Remove the units and their state files; the rest stays.",
+            cmd_uninstall,
+        )
+    )
     settle(common(verb(verbs, "start", "Start the server, then the bridge.", cmd_start)))
     common(verb(verbs, "stop", "Stop the bridge, then the server.", cmd_stop))
     wheel(

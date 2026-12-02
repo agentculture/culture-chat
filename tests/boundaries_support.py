@@ -120,19 +120,17 @@ def process_faults(path: str, tree: ast.AST) -> list[str]:
     """``curl`` or ``wget`` run as a process, and a dynamic import of a name not constant."""
     if not is_node_module(path):
         return []
-    hits = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        if _loader(node) and not _constant(node):
-            if not (path == "culture_chat/web/app.py" and _route_loader(node)):
-                hits.append("imports a module named at run time")
-            continue
-        func = node.func
-        name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
-        if name in RUNNERS and _names_tool(node):
-            hits.append("runs curl or wget")
-    return hits
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+    return [hit for node in calls if (hit := _call_fault(path, node))]
+
+
+def _call_fault(path: str, node: ast.Call) -> str:
+    if _loader(node):
+        allowed = _constant(node) or (path == "culture_chat/web/app.py" and _route_loader(node))
+        return "" if allowed else "imports a module named at run time"
+    func = node.func
+    name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+    return "runs curl or wget" if name in RUNNERS and _names_tool(node) else ""
 
 
 def _names_tool(node: ast.Call) -> bool:

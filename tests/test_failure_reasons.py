@@ -24,23 +24,25 @@ from tests.embed_support import stand_in
 from tests.person_support import person_node
 from tests.server_support import connect, running_node, short_dir
 
+SAID = failures.PREFIX  # how a state file's reason begins
+FAILED = "the chat database failed: "  # how db.connect.describe begins
 HOST = "db-" + "x7q2" + ".invalid"
 ADDRESS = ".".join(("192", "0", "2", "10"))
 ROLE = "chat" + "_role_" + "k9"
 EMAIL = "ann" + "@" + "example.org"
 WHERE = f'connection to server at "{ADDRESS}" ({HOST}), port 5432 failed'
 SHAPES = [
-    (f"could not connect to the chat database: failed to resolve host '{HOST}'", "DatabaseError",
+    (f"could not connect to {SAID}failed to resolve host '{HOST}'", "DatabaseError",
      failures.RESOLVE),
-    (f"the chat database failed: {WHERE}: Connection refused", "DatabaseError", failures.REFUSED),
-    (f'the chat database failed: {WHERE}: FATAL:  password authentication failed for user "{ROLE}"',
+    (f"{FAILED}{WHERE}: Connection refused", "DatabaseError", failures.REFUSED),
+    (f'{FAILED}{WHERE}: FATAL:  password authentication failed for user "{ROLE}"',
      "DatabaseError", failures.AUTH),
-    (f'the chat database failed: {WHERE}: FATAL:  role "{ROLE}" does not exist', "DatabaseError",
+    (f'{FAILED}{WHERE}: FATAL:  role "{ROLE}" does not exist', "DatabaseError",
      failures.AUTH),
-    (f"the chat database failed: {WHERE}: timeout expired", "DatabaseError", failures.TIMEOUT),
+    (f"{FAILED}{WHERE}: timeout expired", "DatabaseError", failures.TIMEOUT),
     (f"the schema of {ROLE} at {HOST} is newer than this build ({EMAIL})", "SchemaError",
      failures.SCHEMA),
-    (f"the chat database failed: {EMAIL} at {ADDRESS} as {ROLE}", "DatabaseError", failures.OTHER),
+    (f"{FAILED}{EMAIL} at {ADDRESS} as {ROLE}", "DatabaseError", failures.OTHER),
 ]  # fmt: skip
 SECRETS = (HOST, ADDRESS, ROLE, EMAIL)
 
@@ -53,7 +55,7 @@ def _clean(text: str, *more: str) -> None:
 @pytest.mark.parametrize(("text", "kind", "reason"), SHAPES)
 def test_each_failure_shape_is_a_fixed_reason_and_a_class_name(text, kind, reason) -> None:
     said = failures.state_reason(text, kind)
-    assert said == f"the chat database: {reason} ({kind})"
+    assert said == f"{SAID}{reason} ({kind})"
     assert failures.is_state_reason(said)
     _clean(said)
 
@@ -62,7 +64,7 @@ def test_each_failure_shape_is_a_fixed_reason_and_a_class_name(text, kind, reaso
 def test_the_reader_reduces_a_file_written_with_libpq_text(tmp_path, text, kind, reason) -> None:
     files.write(tmp_path, files.NODE_FILE, {"failing": text, "last_ok_at": time.time()})
     found = report.collect(tmp_path)
-    assert found["postgres"]["why"].startswith(f"the chat database: {reason} (")
+    assert found["postgres"]["why"].startswith(f"{SAID}{reason} (")
     _clean(json.dumps(found))
     _clean("\n".join(report.lines(found)))
 
@@ -71,7 +73,7 @@ def test_the_reader_reduces_a_file_written_with_libpq_text(tmp_path, text, kind,
 def test_the_reader_reduces_an_embed_file_with_the_databases_text(tmp_path, text, kind, reason):
     files.write(tmp_path, files.EMBED_FILE, {"failing": text})
     found = report.collect(tmp_path)
-    assert found["embed"]["failing"].startswith(f"the chat database: {reason} (")
+    assert found["embed"]["failing"].startswith(f"{SAID}{reason} (")
     _clean(json.dumps(found))
 
 
@@ -80,7 +82,7 @@ def test_the_full_text_goes_to_the_log_once(tmp_path) -> None:
     err = DatabaseError(SHAPES[0][0])
     said = [failures.logged_reason(err, lines.append) for _ in range(3)]
     assert lines == [SHAPES[0][0]]
-    assert said[0] == "the chat database: cannot resolve the host (DatabaseError)"
+    assert said[0] == SAID + "cannot resolve the host (DatabaseError)"
     assert failures.logged_reason(SchemaError("x"), lines.append).endswith("(SchemaError)")
 
 
@@ -135,7 +137,7 @@ def test_the_node_writes_no_host_address_or_role(pg_dsn, shape) -> None:
         written = _failing_file(node.state)
         shown = _status(node.state)
     for text in (written, shown):
-        assert "the chat database: " in text
+        assert SAID in text
         _clean(text, *hidden)
 
 
@@ -166,11 +168,8 @@ def test_the_embed_program_writes_no_address_or_role(pg_dsn, shape) -> None:
             embedder.reporter = files.Reporter(base, files.EMBED_FILE)
             assert embedder.step() == "failed"
         written = (base / files.EMBED_FILE).read_text()
-    assert '"failing": "the chat database: ' in written
+    assert '"failing": "' + SAID in written
     _clean(written, *hidden)
-    assert (
-        "the chat database: "
-        + ("connection refused" if shape == "refused" else "authentication refused")
-        in written
-    )
+    reason = failures.REFUSED if shape == "refused" else failures.AUTH
+    assert SAID + reason in written
     assert any(line.startswith("could not connect to the chat database") for line in lines)
