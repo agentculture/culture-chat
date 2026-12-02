@@ -1,9 +1,11 @@
 """The node's boundaries, proved to fail on a violation (spec claims c34 and c36, honesty h32).
 
-- no module imports an HTTP client, except the two gateway modules of the embed and compact
-  programs, by name (``tests.test_boundaries.HTTP_ALLOWED``);
-- no module outside the embed and compact packages names a model endpoint, and none imports an
-  AI SDK;
+- no module imports an HTTP client (or XML-RPC, WebSocket, gRPC), except the two gateway modules
+  of the embed and compact programs, by name (``tests.test_boundaries.HTTP_ALLOWED``); the
+  gateways are imported only by their programs, the node imports nothing of either program but
+  the web program's pure modules, and no node module runs ``curl`` or ``wget`` or imports a
+  module named at run time (``tests/boundaries_support.py``);
+- no module but the two gateway modules names a model endpoint, and none imports an AI SDK;
 - no code path connects to the IRC server or irc-lens: no IRC library, no IRC port, no address
   of irc-lens; the people import reads a local copy of irc-lens' SQLite file only, in
   ``culture_chat/db/irclens_source.py``.
@@ -20,6 +22,7 @@ import re
 import subprocess
 import sys
 
+from tests.boundaries_support import program_faults
 from tests.test_boundaries import (
     HTTP_ALLOWED,
     HTTP_CLIENTS,
@@ -42,7 +45,8 @@ IRC_SOURCE = "culture_chat/db/irclens_source.py"
 IRC_SOURCE_USERS = frozenset(
     {"culture_chat/db/people_import.py", "culture_chat/cli/_commands/people.py"}
 )
-MODEL_HOMES = ("culture_chat/embed/", "culture_chat/compact/")
+#: The only modules that may name a model endpoint: the two gateway clients.
+MODEL_HOMES = frozenset({"culture_chat/embed/gateway.py", "culture_chat/compact/gateway.py"})
 MODEL_ENDPOINT = re.compile(
     r"/v1/(?:chat/completions|completions|embeddings|responses|messages)"
     r"|api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis"
@@ -106,15 +110,18 @@ def strings(tree: ast.AST) -> list[str]:
 
 
 def http_client_faults(sources: dict[str, str]) -> dict[str, list[str]]:
+    """Network clients outside the two gateways, and the program checks of
+    ``tests/boundaries_support.py`` (a gateway imported where it may not be, the embed or compact
+    program imported into the node, ``curl`` or ``wget`` run, a module named at run time)."""
     found = {}
     for path, source in sources.items():
-        if path in HTTP_ALLOWED:
-            continue
         tree = ast.parse(source)
-        names = imported_names(tree) + dynamic_imports(tree)
-        hits = sorted({n for n in names if HTTP_CLIENTS.search(n)})
+        hits = set(program_faults(path, tree))
+        if path not in HTTP_ALLOWED:
+            names = imported_names(tree) + dynamic_imports(tree)
+            hits |= {n for n in names if HTTP_CLIENTS.search(n)}
         if hits:
-            found[path] = hits
+            found[path] = sorted(hits)
     return found
 
 
@@ -168,7 +175,7 @@ def test_no_node_module_loads_an_http_client_in_a_fresh_process() -> None:
     assert done.stdout.split() == []
 
 
-# -- no model call outside the embed and compact packages --------------------------------
+# -- no model call outside the two gateway modules --------------------------------
 
 
 def _is_sdk(name: str) -> bool:
@@ -182,7 +189,7 @@ def model_faults(sources: dict[str, str]) -> dict[str, list[str]]:
     for path, source in sources.items():
         tree = ast.parse(source)
         hits = [f"{IMPORTS}{n}" for n in imported_names(tree) + dynamic_imports(tree) if _is_sdk(n)]
-        if not path.startswith(MODEL_HOMES):
+        if path not in MODEL_HOMES:
             hits += [
                 f"names {m.group(0)}" for s in strings(tree) if (m := MODEL_ENDPOINT.search(s))
             ]
@@ -191,7 +198,7 @@ def model_faults(sources: dict[str, str]) -> dict[str, list[str]]:
     return found
 
 
-def test_no_module_calls_or_names_a_model_outside_the_embed_and_compact_packages() -> None:
+def test_no_module_calls_or_names_a_model_outside_the_two_gateway_modules() -> None:
     assert model_faults(package_sources()) == {}
     named = {
         path
@@ -201,7 +208,7 @@ def test_no_module_calls_or_names_a_model_outside_the_embed_and_compact_packages
     assert named == {EMBED_GATEWAY, COMPACT_GATEWAY}  # the endpoints are named, in those two only
 
 
-def test_the_model_check_fails_on_an_endpoint_or_an_sdk_outside_those_packages() -> None:
+def test_the_model_check_fails_on_an_endpoint_or_an_sdk_outside_the_gateways() -> None:
     for path in (SERVER_NODE, WEB_APP, "culture_chat/client.py"):
         endpoint = model_faults(package_sources(with_line(path, "URL = '/v1/chat/completions'")))
         assert endpoint == {path: ["names /v1/chat/completions"]}
@@ -211,8 +218,11 @@ def test_the_model_check_fails_on_an_endpoint_or_an_sdk_outside_those_packages()
         assert sdk == {path: [IMPORTS + "openai"]}
         library = model_faults(package_sources(with_line(path, "from anthropic import Anthropic")))
         assert library == {path: [IMPORTS + "anthropic", IMPORTS + "anthropic.Anthropic"]}
-    inside = package_sources(with_line(EMBED_MAIN, "URL = '/v1/embeddings'"))
-    assert model_faults(inside) == {}  # a name is allowed in the two packages
+    inside = package_sources(with_line(EMBED_GATEWAY, "URL = '/v1/embeddings'"))
+    assert model_faults(inside) == {}  # a name is allowed in the two gateway modules only
+    for path in (EMBED_MAIN, "culture_chat/compact/load.py"):  # not elsewhere in the packages
+        planted = "URL = 'https://api.openai.com/v1/chat/completions'"
+        assert list(model_faults(package_sources(with_line(path, planted)))) == [path]
     assert model_faults(package_sources(with_line(EMBED_MAIN, "import openai"))) == {
         EMBED_MAIN: [IMPORTS + "openai"]  # an SDK is allowed nowhere
     }
