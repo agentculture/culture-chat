@@ -142,8 +142,11 @@ def running_node(
     bridges: tuple[str, ...] = (),
     webs: tuple[str, ...] = (),
     env: dict[str, str] | None = None,
+    compactors: tuple[str, ...] = (),
+    owners: dict[str, str] | None = None,
 ) -> Iterator[Node]:
-    """A node process with these accounts; ``bridges`` and ``webs`` carry those marks.
+    """A node process with these accounts; ``bridges``, ``webs`` and ``compactors`` carry
+    those marks, and ``owners`` makes an account the personal agent of a person (an email).
 
     ``env`` is added to the node's environment (``start_node``), for example its database.
     """
@@ -155,6 +158,10 @@ def running_node(
             accounts.set_bridge(agent, True)
         for agent in webs:
             accounts.set_web(agent, True)
+        for agent in compactors:
+            accounts.set_compactor(agent, True)
+        for agent, email in (owners or {}).items():
+            accounts.set_owner(agent, email)
         err = base / "node.err"
         proc = start_node(name, socket, state, err, env)
         try:

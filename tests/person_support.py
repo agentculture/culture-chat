@@ -48,12 +48,16 @@ def person_node(
     agents: tuple[str, ...] = ("thor-alice", "thor-bob", WEB),
     webs: tuple[str, ...] = (WEB,),
     env: dict[str, str] | None = None,
+    owners: dict[str, str] | None = None,
 ) -> Iterator[Node]:
-    """A node whose database is ``dsn`` (none when ``None``), with a web-marked account."""
+    """A node whose database is ``dsn`` (none when ``None``), with a web-marked account.
+
+    ``owners`` makes an account the personal agent of a person (``accounts owner``).
+    """
     full = dict(env or {})
     if dsn is not None:
         full["CULTURE_CHAT_PG_DSN"] = dsn
-    with running_node(agents=agents, webs=webs, env=full) as node:
+    with running_node(agents=agents, webs=webs, env=full, owners=owners) as node:
         yield node
 
 
@@ -80,7 +84,7 @@ def room_with(node: Node, name: str = "general") -> tuple[Client, str]:
     return alice, room
 
 
-def received_before_barrier(person: PersonClient, wanted: str) -> bool:
+def received_before_barrier(person: Client, wanted: str) -> bool:
     """Whether the event ``wanted`` reached ``person`` before its own barrier event.
 
     The person sets its own presence and reads until that event comes back. The node delivers
