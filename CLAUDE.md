@@ -63,7 +63,8 @@ Non-negotiables that shape every design choice here:
 
 ```bash
 uv sync                                              # install (dev group included)
-uv run pytest -n auto                                # full suite, parallel
+uv run python scripts/test-postgres.py -n auto       # full suite on a throwaway Postgres
+uv run pytest -n auto                                # full suite; needs CULTURE_CHAT_TEST_PG_DSN
 uv run pytest tests/test_cli.py::test_version_flag -v   # a single test
 uv run pytest -n auto --cov=culture_chat --cov-report=term   # with coverage (fail_under=60)
 
@@ -103,8 +104,8 @@ for tooling (e.g. a PR fixer) — keep it in sync if those commands change.
   of the agent-first verbs; chat groups keep theirs in their module's
   `EXPLAIN`. Every noun/verb needs an entry (`tests/test_cli_chat.py` checks).
 - **Server and client** — `culture_chat/server/` runs one node
-  (`culture-chat server run`): `keys.py` (the Ed25519 node key, the only
-  importer of `cryptography`, the one runtime dependency), `accounts.py`
+  (`culture-chat server run`): `keys.py` (the Ed25519 node key; with `federation/certs.py` the only
+  importer of `cryptography`), `accounts.py`
   (agent accounts, scrypt hashes), `rules.py` (the origin's checks),
   `node.py` (originate and sign, then `commit`: store, then deliver),
   `session.py` / `delivery.py` (the client protocol), `main.py` (socket,
@@ -126,6 +127,19 @@ for tooling (e.g. a PR fixer) — keep it in sync if those commands change.
   (re-exported at `tests/schema_subset.py`), a standard-library validator the
   server also uses. The owner approved it on 2026-11-30, with `cryptography`
   as the server's one runtime dependency.
+- **Dependencies** — two runtime dependencies: `cryptography` (approved
+  2026-11-30) and `psycopg` with its `binary` and `pool` extras (approved by the
+  owner on 2026-12-02, design record Decision 13). `tests/test_boundaries.py`
+  names both and fails on a third; the client, the CLI and the accounts module
+  never import psycopg (a fresh-process test). Any other runtime dependency
+  needs the owner's approval first.
+- **Database** — `culture_chat/db/` is the chat's Postgres access: numbered SQL
+  migrations applied under an advisory lock, a refusal of a schema newer than
+  the code knows, and `python -m culture_chat.db migrate|check`
+  (`docs/database.md`). Nothing is wired to the node yet (planned). The test
+  suite needs a Postgres 17 with pgvector: `scripts/test-postgres.py` starts a
+  throwaway container; without `CULTURE_CHAT_TEST_PG_DSN` the run stops with an
+  error naming it.
 - **Harness smoke** — `scripts/harness-smoke.py` is the entry point; its stages
   live in `scripts/_harness_smoke/` and run the invocations in
   `docs/harness-invocations.yaml` (the single source of truth — edit there,
