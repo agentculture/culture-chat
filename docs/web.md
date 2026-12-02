@@ -1,6 +1,6 @@
 # The web program (`culture-chat web`)
 
-Status: the transport and sign-in are built (D3 part two, task t8): the
+Status: the drawing of a room is built (task t14, [below](#the-drawing)). The transport and sign-in are built (D3 part two, task t8): the
 program, its Unix socket, the private network proof, sessions, the
 Origin and Host guard, the security headers, and the routes that prove the
 transport. The pages are built (task t9, [below](#the-pages)), checked in a
@@ -116,7 +116,8 @@ no-referrer`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy` and
 | `GET /api/rooms` | the node's `rooms` query on the person's session: `{"rooms": [...]}`; each room carries `writable`, whether the person may post in it (false for a read-only grant), so a page can hide the composer |
 | `POST /api/messages` | JSON `{"room", "text", "thread"?, "reply_to"?}`; `{"id"}`; into a room the person may only read, 403 `{"error": "not_permitted", "detail": ...}` with a fixed text of the web program's (never the node's own detail) |
 | `POST /api/events` | the page's one event stream (`GET` is `405`) |
-| `GET /`, `/room?id=`, `/thread?room=&root=`, `/threads?room=`, `/runs?room=` | the pages ([below](#the-pages)) |
+| `GET /api/vectors?room=<id>[&since=<cursor>]` | the vectors of the room's messages the person's node session returned: ids and numbers, no text ([below](#the-drawing)) |
+| `GET /`, `/room?id=`, `/thread?room=&root=`, `/threads?room=`, `/runs?room=`, `/drawing?room=` | the pages ([below](#the-pages)) |
 | `POST /sign-in`, `/post`, `/join` | the pages' plain forms; `303` back to a page |
 | `GET /static/<version>/<name>` | the stylesheet, scripts and icon; not personal |
 
@@ -192,6 +193,8 @@ entity passed through, no other scheme). Run output (a message with `run`, a
   in the thread (none once the thread is closed).
 - `/threads?room=`, `/runs?room=`: the phone's other two tabs: the threads with
   a reply, and each run of the room by its latest post.
+- `/drawing?room=`: the room's messages drawn from their vectors
+  ([below](#the-drawing)), linked from a joined room's header.
 - A run is a card (the run's id, its state, its text). A question has one
   control: a form that posts an ordinary reply in the run's thread, `reply_to`
   the question. Whether it reaches the run is the run bridge's decision; the page
@@ -241,7 +244,7 @@ column with the room's name, the conversation, the composer and the tabs
 pixels, no fixed element, and the viewport resizing for an on-screen keyboard
 (`interactive-widget=resizes-content`). The design's two web fonts are named
 but not shipped (the system's fonts show). Left out, as not built: the mesh
-and peers panel, the drawing of a conversation, compaction and load, direct
+and peers panel, compaction and load, direct
 messages, guests, the voice view, search, a members list, the run's owner,
 harness and branch, the choices of a question as buttons, steer, log and
 cancel, and the path a message travelled.
@@ -251,11 +254,57 @@ the DevTools pipe (no browser library), through a stand-in for the HTTPS proxy
 (`tests/browser_support.py`); without one those tests are skipped and the
 layout is NOT VERIFIED.
 
+## The drawing
+
+Design record Decisions 6 and 10. `/drawing?room=` shows a joined room's messages
+as points placed by meaning, drawn by the embeddings-tumbler script, version
+0.13.0, cited unchanged into `culture_chat/web/static/vendor/` with its licence
+(Apache 2.0) and a provenance record (`embeddings-tumbler.PROVENANCE`: source,
+commit, sha256; `tests/test_web_tumbler.py` fails when the file differs). It is
+not installed as a dependency, makes no request of its own, and runs under the
+page's content security policy (no violation in headless Chrome). The approved
+design does not place the drawing; it is a page of its own, linked from the room's
+header (one column at 390 pixels, every control at least 44 pixels: the page's
+stylesheet raises the script's own 32-pixel controls).
+
+- **The vectors.** The page's script (`static/js/drawing.js`) asks
+  `GET /api/vectors?room=<id>`. The web program replays the room on a second,
+  short-lived node session of the person, as a page's history is read; the node
+  applies the grants and membership. Only the ids of the `message.post` events it
+  returned are looked up in `vectors` (`message_id = ANY(...)`, the model
+  `gemma2-embed`), so a room without a grant gives none (the node's refusal,
+  `403 not_permitted`, is passed on) and neither does a vector filed under a room
+  for a message the node did not return. The answer is
+  `{"room", "model", "dimension": 256, "count", "messages", "ids", "vectors",
+  "cursor", "more"}`: `vectors` is the rows as little-endian float32, base64;
+  `messages` the number of messages the person may see in the room; at most 4000
+  rows per answer (`more`). `since=<cursor>` gives the rows written from that
+  cursor on, inclusive (the page drops ids it holds). No message text is in it.
+- **What the drawing is given.** A data set with `text_included: false`, the ids,
+  the vectors, and an empty label for every point; no search panel (there is no
+  text to search). The page reads the full set, then every 15 seconds while it is
+  shown appends what the embed program wrote since ([`embed.md`](embed.md)).
+- **What the page says.** The cited script's mode switch and provenance block are
+  hidden by the page's stylesheet, as the approved design does; the page says in
+  its own words the model, the dimensions, how many of the room's messages are
+  drawn, and that the gateway may embed on another machine of the mesh and never
+  outside it.
+- **Cost.** Each answer replays the room's whole log on the node, as a page does;
+  no large room was measured.
+
+`tests/test_web_vectors.py` runs the web program as a login role of
+`culture_chat_web`; `tests/test_web_browser_drawing.py` records, in headless
+Chrome, every request the drawing makes and every data set handed to the script,
+and finds ids and numbers and no message text.
+
 ## Configuration and service
 
-`<state>/web.json` (see `culture-chat explain web`); the account and its secret
-come from `<state>/web.env` (`CULTURE_CHAT_AGENT`, `CULTURE_CHAT_CREDENTIAL`),
-the database from `<state>/db.env`. The unit is in [`service.md`](service.md).
+`<state>/web.json` (see `culture-chat explain web`); the account, its secret and
+the database come from `<state>/web.env` (`CULTURE_CHAT_AGENT`,
+`CULTURE_CHAT_CREDENTIAL`, `CULTURE_CHAT_PG_DSN`). The database address is a login
+role of `culture_chat_web` ([`database.md`](database.md), "The programs' roles"):
+it keeps the program's sessions and reads vectors, and is refused on people,
+grants and consents. The program never connects as the node's role. The unit is in [`service.md`](service.md).
 
 `public_name` must be the whole value, a lower-case host name with an optional
 port (no trailing newline or space). `:443` is refused at start: browsers drop

@@ -348,3 +348,27 @@ An account with the `compactor` mark sends nothing but `room.compaction` and the
 | `welcome`, `sent`, `event`, `caught_up`, `error`, `pong` | the node only; from a client, `invalid` |
 
 The query frames are t7 (planned).
+
+### The embed account
+
+An account with the `embed` mark is the embed program's (`culture-chat accounts
+embed <id> --rooms <room-id>,...`; [`../embed.md`](../embed.md)). The mark's
+value is the list of room ids the operator names for it, and its row in the rule
+table is `rules.EMBED_FRAMES`:
+
+- it sends `subscribe`, `ping` and the `rooms` query, and nothing else: `send`
+  (any event type: no message, no join, no presence) and the other queries are
+  refused `not_permitted`, and the session goes on;
+- it reaches only the rooms its mark names now (read at each frame, so a room
+  dropped from the mark, or the mark cleared, stops delivery on an open session);
+  should the account also carry an owner, only those its person may see too;
+- it follows a named room without being a member: `subscribe` must name its
+  rooms (none named is `invalid`), a room not named is `not_permitted`, and the
+  node sends it the events of those rooms and nothing else: no presence, and no
+  event of another room, a mention of it included;
+- the `rooms` query lists exactly the named rooms;
+- a mark that is there but malformed (a hand edit) names no room: the account
+  then reaches nothing and still sends nothing. An imported account never carries
+  the mark.
+
+Tested in `tests/test_embed_account_node.py` and `tests/test_accounts_embed_mark.py`.
