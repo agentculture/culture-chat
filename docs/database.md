@@ -11,8 +11,9 @@ grants, the database roles of the web and embed programs (below), and the tests 
 The web program keeps its browser sessions in `web_sessions` and reads `vectors` for the
 drawing ([`web.md`](web.md)); the embed program writes `vectors` ([`embed.md`](embed.md)).
 The compact program ([`compact.md`](compact.md)) does not touch the database: it reads
-and writes only through the node, so it has no role. **Not built yet (planned):** the
-status and doctor reports.
+and writes only through the node, so it has no role. The status and doctor
+reports are built ([`service.md`](service.md)): Postgres is reported as the node last saw it,
+never by a connection of their own.
 
 ## The node
 

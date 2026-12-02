@@ -122,8 +122,10 @@ is known only by asking.
 - The time a large room takes: a pass replays each named room from its last
   position, and after a restart from the start (positions are kept in memory
   only), with the replay held in memory. No large room was measured.
-- No `status` or `doctor` report of the embed program yet (how many messages
-  wait, whether the gateway said hold) (planned).
+- The `status` and `doctor` reports of the embed program are built
+  ([`service.md`](service.md)): messages waiting (at most the 1000 it keeps queued, shown "at
+  least" then), whether the gateway said hold, and whether the program runs. Those are the values
+  it last saw; the gateway is never asked.
 
 ## Beside the compact program
 

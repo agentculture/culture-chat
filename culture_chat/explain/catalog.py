@@ -95,7 +95,15 @@ _DOCTOR = """\
 
 Checks the agent-identity invariants `steward doctor` verifies:
 prompt-file-present and backend-consistency (`claude` → `CLAUDE.md`), plus a
-skills-present check. Exits 1 when unhealthy.
+skills-present check. Exits 1 when one of those fails.
+
+It also reports the part two state: `postgres_answers` (the node's own report of its last read of
+people and grants, with the copy's age, which grows while it is down), `embed_running` and
+`compact_running` (a program that has run here and is not running now fails, with when it was
+last seen, how many messages waited and whether the gateway said hold) and `last_compactions`.
+A failure of these is an environment error: exit 2. They are read from state files in the state
+directory and the node's store, never from Postgres or the gateway, so they answer at once even
+when either is stopped. A program never run on this node is not a failure.
 
 prompt-file-present requires the *resident* prompt the declared backend
 actually reads. Other harness prompt files recognized under the same backend

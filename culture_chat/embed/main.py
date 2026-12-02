@@ -27,6 +27,7 @@ from culture_chat.db import DatabaseError
 from culture_chat.embed.follow import Follower, Message
 from culture_chat.embed.gateway import MODEL, Gateway, GatewayError
 from culture_chat.embed.vectors import Vectors
+from culture_chat.observe.files import EMBED_FILE, Reporter
 
 #: The most messages held waiting for the gateway; more are read once these are done.
 QUEUE = 1000
@@ -41,6 +42,8 @@ class Settings:
     key: str = field(repr=False)
     gateway: tuple[str, int] = ("127.0.0.1", 0)
     interval_s: float = 5.0
+    #: The state directory, where the program tells ``status`` and ``doctor`` how it stands.
+    state: Path | None = None
 
 
 class Embedder:
@@ -52,6 +55,8 @@ class Embedder:
         self.queue: collections.deque[Message] = collections.deque()
         self.holding = False
         self.failing: str | None = None
+        self.reason = ""  # why the gateway said hold, while it does
+        self.reporter: Reporter | None = None
 
     def __enter__(self) -> Embedder:
         return self
@@ -66,6 +71,7 @@ class Embedder:
         """One pass; returns ``done``, ``hold`` or ``failed``."""
         try:
             self._fill()
+            self._report()
             outcome = self._drain()
         except (NodeUnavailable, ChatError, TimeoutError, OSError) as err:
             return self._failed(f"the node could not be read: {type(err).__name__}")
@@ -76,12 +82,27 @@ class Embedder:
         if self.failing is not None:
             self.log("working again")
             self.failing = None
+        self._report()
         return outcome
+
+    def _report(self) -> None:
+        """Tell ``status`` and ``doctor`` how many wait and whether the gateway said hold."""
+        if self.reporter is not None:
+            self.reporter.put(
+                {
+                    "waiting": len(self.queue),
+                    "waiting_at_least": len(self.queue) >= self.limit,
+                    "holding": self.holding,
+                    "hold_reason": self.reason[:200] if self.holding else None,
+                    "failing": None if self.failing is None else self.failing[:200],
+                }
+            )
 
     def _failed(self, why: str) -> str:
         if why != self.failing:  # once per kind of failure, not every pass
             self.log(why)
         self.failing = why
+        self._report()
         return "failed"
 
     def _fill(self) -> None:
@@ -100,12 +121,15 @@ class Embedder:
                 if not self.holding:
                     self.log(f"not sending: {admission.reason}; {len(self.queue)} waiting")
                 self.holding = True
+                self.reason = admission.reason
+                self._report()
                 return "hold"
             if self.holding:
                 self.log("the gateway's hold ended")
                 self.holding = False
             self._embed(self.queue[0])
             self.queue.popleft()
+            self._report()
         return "done"
 
     def _embed(self, message: Message) -> None:
@@ -122,6 +146,14 @@ class Embedder:
 def run(settings: Settings, log: Callable[[str], None], stop: threading.Event) -> None:
     """Passes until ``stop`` is set, ``interval_s`` apart."""
     with Embedder(settings, log) as embedder:
-        while not stop.is_set():
-            embedder.step()
-            stop.wait(settings.interval_s)
+        reporter = None if settings.state is None else Reporter(settings.state, EMBED_FILE)
+        embedder.reporter = reporter
+        if reporter is not None:
+            reporter.start()
+        try:
+            while not stop.is_set():
+                embedder.step()
+                stop.wait(settings.interval_s)
+        finally:
+            if reporter is not None:
+                reporter.stop()

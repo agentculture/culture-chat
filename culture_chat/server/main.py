@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from culture_chat.observe.files import NODE_FILE, Reporter
 from culture_chat.protocol.framing import MAX_LINE
 from culture_chat.server import access, peers
 from culture_chat.server.access import Guests
@@ -25,6 +26,7 @@ from culture_chat.server.accounts import Accounts, AccountsFileError
 from culture_chat.server.keys import NodeKey
 from culture_chat.server.node import Node
 from culture_chat.server.registry import Registry
+from culture_chat.server.report import report_registry
 from culture_chat.server.session import Session
 from culture_chat.store import Store, StoredEvent
 from culture_chat.store.projection import pkey
@@ -312,6 +314,8 @@ async def _listen(config: Config, node: Node, on_ready: Callable[[dict[str, Any]
     stop = asyncio.Event()
     watcher = asyncio.create_task(server.watch_accounts())
     refresher = asyncio.create_task(registry.run()) if registry is not None else None
+    reporter = Reporter(config.state, NODE_FILE)
+    reporting = asyncio.create_task(report_registry(registry, reporter)) if registry else None
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
@@ -330,6 +334,9 @@ async def _listen(config: Config, node: Node, on_ready: Callable[[dict[str, Any]
         watcher.cancel()
         if refresher is not None:
             refresher.cancel()
+        if reporting is not None:
+            reporting.cancel()
+            reporter.stop()
         if registry is not None:
             registry.close()
         listener.close()

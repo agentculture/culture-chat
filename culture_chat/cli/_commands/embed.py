@@ -82,6 +82,7 @@ def cmd_embed(args: argparse.Namespace) -> int:
         dsn=required(DSN_ENV, OWN_ENV),
         gateway=config.gateway,
         interval_s=config.interval_s,
+        state=state_dir(),
     )
     vectors = Vectors(settings.dsn)
     try:

@@ -72,6 +72,8 @@ CREATE INDEX IF NOT EXISTS log_scopes ON log (room, okey) WHERE type = 'room.sco
 -- A room's joins and leaves in display order: membership at a place (federation checks).
 CREATE INDEX IF NOT EXISTS log_members ON log (room, okey)
     WHERE type IN ('member.join', 'member.leave');
+-- A room's compactions in display order: the last one of each room (status and doctor read it).
+CREATE INDEX IF NOT EXISTS log_compactions ON log (room, okey) WHERE type = 'room.compaction';
 -- Projections: rebuilt from the log by Store.rebuild_projections.
 CREATE TABLE IF NOT EXISTS rooms (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, home TEXT NOT NULL, owner TEXT NOT NULL,
