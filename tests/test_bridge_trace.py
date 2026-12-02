@@ -70,6 +70,7 @@ def test_a_notice_about_a_reply_is_in_the_runs_trace_too():
         steps(bridge)
         notice = [e for e in r.history() if e["data"].get("reply_to") == reply]
         assert len(notice) == 1
+        assert notice[0]["type"] == "run.notice"
         assert _parts(notice[0])[0] == r.core.traceparent(run_id).split("-")[1]
 
 

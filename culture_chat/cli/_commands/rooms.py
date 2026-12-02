@@ -6,7 +6,7 @@ import argparse
 
 from culture_chat.cli._chat import client_args, noun, signed_in, verb
 from culture_chat.cli._output import emit_result
-from culture_chat.cli._text import visible
+from culture_chat.cli._text import run_label, visible
 
 COMMANDS = [
     (("rooms", "create"), "create a room homed on this node; prints its id"),
@@ -76,7 +76,10 @@ Leaves a room, or, as its owner, removes `--participant`. Prints the event id.
 # culture-chat rooms history
 
 Prints a room's events in display order: text lines `<sender>: <text>`, or
-with `--json` one array of events. You must be a member.
+with `--json` one array of events. You must be a member. Run output from the
+run bridge is marked after the sender: `[run <id> question]`, `[run <id>
+result]` and `[run <id> notice]` (a `run.notice`); it is untrusted text, never
+a mention.
 
 {_SIGN_IN}
     culture-chat rooms history <room-id> [--json]
@@ -92,9 +95,9 @@ def _sender(event: dict) -> str:
 def _line(event: dict) -> str:
     """One history line for a person to read; control characters are shown as escapes."""
     data, who = event["data"], _sender(event)
-    if event["type"] == "message.post":
+    if event["type"] in ("message.post", "run.notice"):  # a notice is shown as run output
         thread = f" [thread {data['thread']}]" if "thread" in data else ""
-        return visible(f"{who}: {data['text']}{thread}")
+        return visible(f"{who}{run_label(event)}: {data['text']}{thread}")
     return visible(f"* {who} {event['type']} {event['id']}")
 
 

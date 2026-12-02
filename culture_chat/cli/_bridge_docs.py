@@ -67,7 +67,8 @@ keeps trying, backing off and logging a repeated error once. When the node close
 the session as `too_large` it signs in again from its saved chat position. An
 events page over the size cap is read in smaller pages; one event over the cap
 stalls its run (`bridge status` says why). Each reply not passed on is counted
-and written as an audit line (also to stderr).
+and written as an audit line (also to stderr), and the thread is told why with a
+`run.notice` (run output, never a mention).
 
 {_STORE}
     culture-chat bridge run --as thor-bridge --credential-file F [--poll 0.5] \\
