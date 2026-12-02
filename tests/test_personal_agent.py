@@ -100,7 +100,7 @@ def test_giving_an_open_session_an_owner_closes_it(pg_conn, pg_dsn) -> None:
         with agent(node, BOT) as bot:
             bot.subscribe()
             Accounts(node.state / "accounts.json").set_owner(BOT, ANN)
-            with pytest.raises((ChatError, ConnectionError)) as caught:
+            with pytest.raises(ChatError) as caught:  # the error frame comes before the close
                 bot.next_event(timeout=10)
-            if isinstance(caught.value, ChatError):
-                assert caught.value.code == "not_permitted"
+            assert caught.value.code == "not_permitted"
+            assert "owner" in caught.value.detail

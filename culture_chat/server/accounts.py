@@ -24,6 +24,10 @@ from typing import Any
 
 MESH_ID = re.compile(r"^[a-z0-9]{1,32}-[a-z0-9_]+(-[a-z0-9_]+)*\Z")
 STATES = ("active", "suspended", "revoked")
+#: What :meth:`Accounts.owner_entry` says of an ``owner`` that is present but not a lowercase
+#: email (a hand edit): never "no owner", which would make the account an unrestricted agent.
+#: Such an account opens no session (``signin.py``) and reaches nothing (``access.py``).
+UNUSABLE_OWNER = "(unusable)"
 _SCRYPT = {"n": 2**14, "r": 8, "p": 1}
 
 
@@ -131,6 +135,25 @@ class Accounts:
         if isinstance(cached[1], AccountsFileError):  # a fresh one, so no traceback piles up
             raise AccountsFileError(str(cached[1]), cached[1].key)
         return cached[1]
+
+    def load(self) -> tuple[Any, dict[str, Any] | AccountsFileError] | None:
+        """Read the file now into what :meth:`adopt` installs; changes nothing here.
+
+        Safe in a thread while the loop reads the cache: it writes no attribute. ``None`` when
+        the file cannot even be stat'ed (then :meth:`agents` reports it on the loop)."""
+        try:
+            key = self._file_key()
+        except AccountsFileError:
+            return None
+        try:
+            return key, self._read()["agents"]
+        except AccountsFileError as err:
+            return key, AccountsFileError(str(err), key)
+
+    def adopt(self, loaded: tuple[Any, dict[str, Any] | AccountsFileError] | None) -> None:
+        """Install a :meth:`load` as the cache (on the thread that owns this object)."""
+        if loaded is not None:
+            self._cache = loaded
 
     def _write(self, data: dict[str, Any]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -261,7 +284,8 @@ class Accounts:
         return entry is not None and self.is_compactor_entry(entry)
 
     def owner_of(self, agent: str) -> str | None:
-        """The person (email) whose personal agent the account is, or ``None``."""
+        """The person (email) whose personal agent the account is, ``None``, or
+        :data:`UNUSABLE_OWNER`."""
         entry = self.agents().get(agent)
         return None if entry is None else self.owner_entry(entry)
 
@@ -327,8 +351,10 @@ class Accounts:
 
     @staticmethod
     def owner_entry(entry: dict[str, Any]) -> str | None:
-        """The owner's email when the entry names a valid one; a hand edit to else is not one."""
-        owner = entry.get("owner")
-        if "imported" in entry or not isinstance(owner, str) or not _is_email(owner):
+        """The owner's email when the entry names a valid one; ``None`` when it names none (or
+        was imported: an imported account carries no mark); :data:`UNUSABLE_OWNER` when an
+        ``owner`` is there but is not a lowercase email (a hand edit), which fails closed."""
+        if "imported" in entry or "owner" not in entry:
             return None
-        return owner
+        owner = entry["owner"]
+        return owner if isinstance(owner, str) and _is_email(owner) else UNUSABLE_OWNER

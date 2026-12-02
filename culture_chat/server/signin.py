@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from culture_chat.protocol.contract import problems
 from culture_chat.server import access
-from culture_chat.server.accounts import AccountsFileError
+from culture_chat.server.accounts import UNUSABLE_OWNER, AccountsFileError
 
 if TYPE_CHECKING:
     from culture_chat.server.session import Session
@@ -29,6 +29,7 @@ NO_DATABASE = (
     "check a person against the registry and opens no session for a person"
 )
 NO_REGISTRY = "the node cannot read the registry of people now; try again later"
+NO_ACCOUNTS = "the node cannot check accounts now; try again later"
 
 
 class Refused(Exception):
@@ -51,6 +52,7 @@ async def sign_in(session: Session) -> bool:
         protocol = _protocol(hello)
         agent = await _account(session, hello)
         person = hello.get("person")
+        owner = _owner(session, agent) if person is None else None
         if person is not None:
             await _person(session, agent, person)
     except Refused as refused:
@@ -60,7 +62,7 @@ async def sign_in(session: Session) -> bool:
     session.agent, session.protocol = agent, protocol
     if person is None:
         session.participant = {"kind": "agent", "id": agent}
-        session.owner = access.owner(session, agent)
+        session.owner = owner
         session.compactor = _compactor(session, agent)
     else:
         email = person["email"].lower()
@@ -116,7 +118,7 @@ async def _account(session: Session, hello: dict[str, Any]) -> str:
         session.server.accounts_unusable(err)
         raise Refused(
             "unauthenticated",
-            "the node cannot check accounts now; try again later",
+            NO_ACCOUNTS,
             f"unauthenticated: the accounts file is not usable, {agent} not checked",
         ) from None
     if state is None:
@@ -130,6 +132,27 @@ async def _account(session: Session, hello: dict[str, Any]) -> str:
             "suspended", f"the account is {state}", f"suspended: the account of {agent} is {state}"
         )
     return agent
+
+
+def _owner(session: Session, agent: str) -> str | None:
+    """The account's owner, read now; a sign-in is refused when it cannot be read (the file
+    became unusable after ``verify``) or names no one, never opened as an agent with no owner."""
+    try:
+        owner = session.server.accounts.owner_of(agent)
+    except AccountsFileError as err:
+        session.server.accounts_unusable(err)
+        raise Refused(
+            "unauthenticated",
+            NO_ACCOUNTS,
+            f"unauthenticated: the accounts file is not usable, the owner of {agent} not read",
+        ) from None
+    if owner == UNUSABLE_OWNER:
+        raise Refused(
+            "not_permitted",
+            "the account's owner mark is not a valid email; an operator sets it again",
+            f"not_permitted: the owner mark of {agent} is not a lowercase email",
+        )
+    return owner
 
 
 async def _person(session: Session, agent: str, person: dict[str, Any]) -> None:

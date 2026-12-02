@@ -102,10 +102,18 @@ def test_a_person_the_registry_does_not_list_at_all_is_refused(pg_conn, pg_dsn) 
         assert _refused(node, BEN).code == "unauthenticated"
 
 
-def test_an_email_is_lowercased_before_it_is_looked_up(pg_conn, pg_dsn) -> None:
+def test_an_email_not_in_lowercase_never_reaches_the_lookup(pg_conn, pg_dsn) -> None:
+    """The hellos are written here, not by a client that lowercases first: the node itself
+    refuses an email that is not lowercase (the contract's pattern), so no second spelling of
+    a person is ever looked up; the client lowercases before it sends."""
     add_person(pg_conn, ANN)
     with person_node(pg_dsn) as node:
-        with open_person(node, ANN.upper()) as ann:
+        upper = _hello(node, WEB, 2, {"email": ANN.upper(), "proof": "private_network"})
+        assert upper["frame"] == "error"
+        assert upper["code"] == "invalid"
+        welcome = _hello(node, WEB, 2, {"email": ANN, "proof": "private_network"})
+        assert welcome["participant"] == {"kind": "person", "email": ANN}
+        with open_person(node, ANN.upper()) as ann:  # the client lowercases it
             assert ann.welcome["participant"]["email"] == ANN
 
 

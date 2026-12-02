@@ -66,11 +66,51 @@ never load it: a test imports them in a fresh process and finds no psycopg modul
   null, default `write`, so every grant that existed keeps what it allowed). `read` sees a room and
   sends nothing into it (`protocol/client-v2.md`, "A grant's level"). The node reads it with
   the rest of the registry; a change of level reaches open sessions within one refresh.
+- `0004_lowercase_email.sql` adds a check that every email in `people` and `grants` is
+  lowercase (`people_email_lowercase`, `grants_email_lowercase`). See "Emails are lowercase"
+  below for what it does on a database that already holds one that is not.
 - `0002_consents.sql` adds `consents`: the terms and privacy versions a person accepted, the
   training choice and the time, written by the import ([`people-import.md`](people-import.md)).
 - The first migration runs `CREATE EXTENSION IF NOT EXISTS vector`. Where the chat's
   role may not create extensions, the operator runs that statement once as the
   superuser in the chat's database before the first start.
+
+## Emails are lowercase
+
+The node compares emails in lowercase. Two rows that differ only in case would name one
+person twice, and which of them decided that person's state (approved or banned) would depend
+on the order the rows were read in. So:
+
+- **Migration 0004** refuses, from then on, any row of `people` or `grants` whose email is not
+  lowercase (a check constraint on each). Every writer of culture-chat already lowercases.
+- **A database that already holds such a row is not changed.** The migration fails, nothing of
+  it is applied (the runner's transaction rolls back), and the node logs one line such as
+  `migration 0004_lowercase_email: 2 row(s) of people and 1 row(s) of grants have an email
+  that is not lowercase; fix them by hand ...`; until it is fixed the node cannot read the
+  registry and refuses every person (agents are not affected). Rows are never merged or
+  deleted by the migration, because only the operator can say which of two spellings holds
+  the right state and grants. To fix it, find them with
+  `SELECT email, state FROM people WHERE email <> lower(email)` (and the same on `grants`).
+  For each, decide which state is right, make sure a lowercase row of that person exists in
+  `people` with it, point the rows of `grants`, `web_sessions` and `consents` that should stay
+  at the lowercase email (their foreign keys do not follow an update of `people.email`), and
+  delete the other spelling. Then start the node again.
+- **The node's copy** skips any row whose email is not lowercase (a database the migration
+  has not reached) and logs the number of such rows once, without the addresses: that
+  spelling decides nothing. Should two rows still name one person with different states, the
+  more restrictive wins (`approved`, `invited`, `removed`, `deleted`, `banned`, in that
+  order; an unknown state is the most restrictive).
+
+## The node's connections
+
+The node keeps two connections: one reads the registry, one writes a creator's grant. Each
+carries `statement_timeout` (10 seconds) and `lock_timeout` (5 seconds), set by
+`culture_chat/db/connect.py` (`limit_waits`) once the connection is open (for the reader, after
+the migrations, which may wait for another program's). A read or a write that would hang fails
+instead; the reader opens a new connection on its next read, and the writer is tried again by
+the node, which never starts a second write while one is running. A write the database
+refuses for good (an integrity error, `GrantRefused`) is not tried again. The grant is written
+only while the person is approved, in one statement (`INSERT ... SELECT ... FROM people`).
 
 ## The program
 

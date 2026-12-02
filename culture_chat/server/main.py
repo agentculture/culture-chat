@@ -173,19 +173,20 @@ class Server:
                 f"accepted until it is valid again: {err}"
             )
 
-    def _inactive(self) -> list[Session]:
-        """Sessions signed in as an account that is not active; one not signed in has none."""
-        return [
-            s
-            # A snapshot: this runs in an executor thread while the loop edits the set.
-            for s in tuple(self.sessions)
-            if s.participant is not None and self.why_stop(s) is not None
-        ]
-
     async def enforce_accounts(self) -> None:
-        """End the open session of every account no longer active, or no longer web-marked."""
+        """End the open session of every account no longer active, or no longer web-marked.
+
+        Only the read of the file (which may be slow, and is parsed in full) runs in the
+        executor, and it writes nothing shared (``Accounts.load``). Installing what it read
+        in the shared cache, and every decision, which may write ``_unusable`` and the cache
+        again, run here on the loop, like every other reader of them. No lock is needed, and
+        the loop never waits for a thread that holds one.
+        """
         loop = asyncio.get_running_loop()
-        for session in await loop.run_in_executor(None, self._inactive):
+        self.accounts.adopt(await loop.run_in_executor(None, self.accounts.load))
+        for session in tuple(self.sessions):  # a snapshot: ending a session edits the set
+            if session.participant is None:  # not signed in: it has no account yet
+                continue
             stop = self.why_stop(session)
             if stop is not None:
                 _close(session, *stop)

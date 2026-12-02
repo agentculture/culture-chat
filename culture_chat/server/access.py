@@ -33,7 +33,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from culture_chat.server.accounts import AccountsFileError
+from culture_chat.server.accounts import UNUSABLE_OWNER, AccountsFileError
 from culture_chat.server.rules import AGENT, GUEST, PERSON, PERSONAL, Asker
 
 if TYPE_CHECKING:
@@ -91,8 +91,8 @@ def reach(session: Session) -> Reach | None:
         return None
     mention_from = {"kind": "person", "email": email} if session.person is None else None
     registry = server.registry
-    if registry is None:  # no registry, no grants: a personal agent reaches no room
-        return Reach(lambda room: False, mention_from)
+    if registry is None or email == UNUSABLE_OWNER:  # no registry, or an owner mark that
+        return Reach(_nowhere, mention_from, _nowhere)  # names no one: no room at all
     return Reach(
         lambda room: registry.may_see(email, room),
         mention_from,
@@ -105,6 +105,22 @@ def may_see(session: Session, room: str | None) -> bool:
     and the send rules (``Reach.room_ok``). An agent with no owner has no reach: every room."""
     limit = session.reach
     return True if limit is None else limit.room_ok(room)
+
+
+def granted(session: Session) -> set[str] | None:
+    """Every room a person or personal agent may see by its grants now (a superset of none:
+    exactly the rooms ``may_see`` admits, read from the same copy); ``None`` for a session
+    not limited by grants (an agent with no owner, a guest), which ``may_see`` alone decides.
+    The ``rooms`` query walks this set instead of every room when it is the smaller."""
+    if session.guest:
+        return None
+    email = session.person or session.owner
+    if email is None:
+        return None
+    registry = session.server.registry
+    if registry is None or email == UNUSABLE_OWNER:
+        return set()
+    return registry.rooms(email)
 
 
 def may_send(session: Session, room: str | None) -> bool:
@@ -136,12 +152,16 @@ def creator(session: Session) -> str | None:
     hold the grant; else ``None``. An agent with no owner creates by the rooms' own rules."""
     email = session.person or session.owner
     registry = session.server.registry
-    if email is None or registry is None or not registry.approved(email):
+    if email in (None, UNUSABLE_OWNER) or registry is None or not registry.approved(email):
         return None
     return email
 
 
 def _no() -> bool:
+    return False
+
+
+def _nowhere(_room: str | None) -> bool:
     return False
 
 
@@ -155,7 +175,9 @@ def _compactor(session: Session) -> bool:
 
 
 def owner(session: Session, agent: str) -> str | None:
-    """The account's owner as the file says now; while it cannot be read, the session's."""
+    """The account's owner as the file says now; while it cannot be read, the session's (for
+    an open session only: a sign-in reads the owner itself and is refused when it cannot,
+    ``signin._owner``)."""
     try:
         return session.server.accounts.owner_of(agent)
     except AccountsFileError as err:

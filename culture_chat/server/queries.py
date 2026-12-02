@@ -17,8 +17,10 @@ second copy of the rule:
 Cost. Every read is a synchronous SQLite read on the event loop, one indexed range read of at
 most ``limit + 1`` rows (a room's members, a room's thread roots, a window of the presence
 table) or a scan of the rooms' keys in chunks of :data:`CHUNK` that yields to the loop between
-chunks. A page is trimmed so that its line stays under :data:`ANSWER_BYTES` (the frame limit is
-1 MiB), and a client cannot make the node build a larger answer.
+chunks. A person or personal agent with at most :data:`CHUNK` granted rooms is answered from
+those rooms instead (a few reads of each), never a scan of every room on the node. A page is
+trimmed so that its line stays under :data:`ANSWER_BYTES` (the frame limit is 1 MiB), and a
+client cannot make the node build a larger answer.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 
 from culture_chat.server import access, delivery
 from culture_chat.server.rules import Refusal
+from culture_chat.store.ids import order_key
 
 if TYPE_CHECKING:
     from culture_chat.server.session import Session
@@ -151,7 +154,41 @@ async def _rooms(session: Session, after: str | None, limit: int) -> tuple[list[
                 item[field] = room[field]
         return item, okey
 
+    mine = access.granted(session)
+    if mine is not None and len(mine) <= CHUNK:  # fewer than one chunk of the scan reads
+        return _granted_rooms(session, mine, take, after, limit)
     return await _scan(lambda cursor: store.room_keys(cursor, CHUNK), take, after, limit)
+
+
+def _granted_rooms(
+    session: Session,
+    mine: set[str],
+    take: Callable[[tuple[str, str]], Item | None],
+    after: str | None,
+    limit: int,
+) -> tuple[list[Item], bool]:
+    """The ``rooms`` page from the asker's granted rooms: the same rows as the scan of every
+    room (``room_keys``: id and display-order key, after ``after``, in that order), each kept
+    or not by the same ``take``, so the answer and its cursor are the scan's. A grant for a
+    room this node does not hold is skipped, as the scan never meets it."""
+    rows = []
+    for room_id in mine:
+        held = session.store.get(room_id)
+        if held is None or session.store.room(room_id) is None:
+            continue
+        okey = order_key(held.event)
+        if okey > (after or ""):
+            rows.append((room_id, okey))
+    rows.sort(key=lambda row: row[1])
+    kept: list[Item] = []
+    for row in rows:
+        item = take(row)
+        if item is None:
+            continue
+        if len(kept) == limit:
+            return kept, True
+        kept.append(item)
+    return kept, False
 
 
 def _members(session: Session, room: str, after: str | None, limit: int) -> tuple[list[Item], bool]:

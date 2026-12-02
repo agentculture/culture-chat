@@ -20,6 +20,11 @@ from culture_chat.service.redact import redact
 
 CONNECT_TIMEOUT = 10  # seconds, for one connection attempt
 POOL_TIMEOUT = 10.0  # seconds to wait for a free pooled connection
+#: The node's kept connections (its read of the registry, its write of a creator's grant):
+#: the longest one statement may run, and the longest it may wait for a lock, in milliseconds.
+#: A read or a write that would hang fails instead, and the next attempt starts afresh.
+STATEMENT_TIMEOUT_MS = 10_000
+LOCK_TIMEOUT_MS = 5_000
 
 
 def dsn_from_env(environ: Mapping[str, str] | None = None) -> str:
@@ -44,6 +49,22 @@ def connect(dsn: str, *, autocommit: bool = False, **params: Any) -> psycopg.Con
     except psycopg.OperationalError as exc:
         why = redact(_reason(exc), _secrets(dsn))
         raise DatabaseError(f"could not connect to the chat database: {why}") from None
+
+
+def limit_waits(conn: psycopg.Connection) -> None:
+    """Set the session's ``statement_timeout`` and ``lock_timeout`` on ``conn`` to
+    :data:`STATEMENT_TIMEOUT_MS` and :data:`LOCK_TIMEOUT_MS` (for the rest of the session; in
+    autocommit mode at once, else when the open transaction commits)."""
+    conn.execute(
+        "SELECT set_config('statement_timeout', %s, false), set_config('lock_timeout', %s, false)",
+        (f"{int(STATEMENT_TIMEOUT_MS)}ms", f"{int(LOCK_TIMEOUT_MS)}ms"),
+    )
+
+
+def is_permanent(exc: BaseException) -> bool:
+    """Whether a failed statement would fail the same way again: an integrity error (a foreign
+    key whose row is gone, a check, a unique key). A lost connection or a timeout is not."""
+    return isinstance(exc, psycopg.errors.IntegrityError)
 
 
 def split_dsn(dsn: str) -> tuple[str, dict[str, str]]:
@@ -77,7 +98,13 @@ def _secrets(dsn: str) -> list[str]:
 
 
 def _reason(exc: BaseException) -> str:
-    """The last line libpq gave, which says why (refused, timed out, auth) without the DSN."""
+    """The server's primary message when it sent one (a statement's error, without its CONTEXT
+    lines); else the last line libpq gave, which says why (refused, timed out, auth) without
+    the DSN."""
+    diag = getattr(exc, "diag", None)
+    primary = getattr(diag, "message_primary", None) if isinstance(exc, psycopg.Error) else None
+    if isinstance(primary, str) and primary.strip():
+        return " ".join(primary.split())
     lines = [line.strip() for line in str(exc).splitlines() if line.strip()]
     return lines[-1] if lines else type(exc).__name__
 
