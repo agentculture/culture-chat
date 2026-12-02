@@ -57,7 +57,10 @@ send. The compact program itself is later work (planned).
 `culture-chat accounts owner <mesh-id> --person <email>` makes an account the
 **personal agent** of a person (`--off` makes it an ordinary agent again): an
 `owner` in the entry, the person's email in lowercase. Only an account added
-here can carry one; a hand edit that is not an email is not honoured. A
+here can carry one (an imported account's is dropped). An `owner` that a hand
+edit left as anything but a lowercase email fails closed: the account opens no
+session (`not_permitted`) and reaches no room, and `accounts list` shows it as
+`owner=(unusable)`; it is never read as "no owner". A
 personal agent signs in as any agent does, reaches only the rooms its person
 holds a grant for in the registry of people (none on a node without a
 database), and is sent a post that mentions it only when its person wrote it

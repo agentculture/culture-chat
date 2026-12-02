@@ -11,7 +11,7 @@ import os
 
 import pytest
 
-from culture_chat.server.accounts import Accounts
+from culture_chat.server.accounts import UNUSABLE_OWNER, Accounts
 from tests.service_support import cli
 
 
@@ -42,7 +42,7 @@ def test_an_owner_is_set_lowercased_read_listed_and_cleared(tmp_path) -> None:
         accounts.set_owner("thor-annbot", "not an address")
 
 
-def test_an_imported_account_carries_neither_and_a_hand_edit_is_not_honoured(tmp_path) -> None:
+def test_an_imported_account_carries_neither_and_a_hand_edit_fails_closed(tmp_path) -> None:
     path = tmp_path / "accounts.json"
     accounts = Accounts(path)
     accounts.add("thor-x")
@@ -53,7 +53,7 @@ def test_an_imported_account_carries_neither_and_a_hand_edit_is_not_honoured(tmp
     data["agents"]["thor-imp"] = dict(imported, imported="irc")
     path.write_text(json.dumps(data))
     assert not accounts.is_compactor("thor-x")
-    assert accounts.owner_of("thor-x") is None
+    assert accounts.owner_of("thor-x") == UNUSABLE_OWNER  # an owner, but naming no one
     assert not accounts.is_compactor("thor-imp")
     assert accounts.owner_of("thor-imp") is None
     with pytest.raises(ValueError, match="imported"):
@@ -82,3 +82,16 @@ def test_the_cli_sets_the_compactor_mark_and_an_owner(tmp_path) -> None:
     assert cli("accounts", "owner", "thor-annbot", "--person", "nope", env=env).returncode == 1
     for path in (("accounts", "compactor"), ("accounts", "owner")):
         assert cli("explain", *path, env=env).returncode == 0
+
+
+@pytest.mark.parametrize("owner", ["Ann@Example.com", "not an address", 7, None, False, ""])
+def test_an_owner_present_but_not_a_lowercase_email_is_unusable_not_absent(tmp_path, owner) -> None:
+    path = tmp_path / "accounts.json"
+    accounts = Accounts(path)
+    accounts.add("thor-annbot")
+    data = json.loads(path.read_text())
+    data["agents"]["thor-annbot"]["owner"] = owner
+    path.write_text(json.dumps(data))
+    assert accounts.owner_of("thor-annbot") == UNUSABLE_OWNER
+    assert Accounts.owner_entry({"owner": "ann@example.com"}) == "ann@example.com"
+    assert Accounts.owner_entry({}) is None

@@ -60,9 +60,14 @@ it does not check the proof itself. The node checks, in this order:
    within 5 seconds, else `unauthenticated` ("the node cannot read the registry
    of people now"). So a new person session is never accepted while Postgres
    cannot be read;
-5. the registry lists the email (lowercased), else `unauthenticated`, and lists
+5. the registry lists the email, else `unauthenticated`, and lists
    it as `approved`, else `suspended` (`invited`, `removed`, `banned` and
    `deleted` are refused).
+
+An email is lowercase everywhere: the hello's pattern refuses any other (`invalid`), the
+registry's tables refuse any other (migration 0004, [`../database.md`](../database.md)), and
+the node's copy skips a row that is not lowercase, so no second spelling of a person decides
+that person's state.
 
 The `welcome` then names the participant `{"kind": "person", "email": ...}`.
 Every event the session sends is signed by the node with that person as its
@@ -136,7 +141,11 @@ from its copy of the registry (`culture_chat/server/access.py`,
    mentions it only when its person wrote it; such a post from anyone else is
    not sent to it at all. Version 1 has no direct messages, so the rule is built
    for mentions only. On a node without a database it reaches no room. Changing
-   an account's owner closes its open sessions.
+   an account's owner closes its open sessions. An `owner` that is in the accounts file but
+   is not a lowercase email (a hand edit) never makes the account an agent with no owner:
+   the account opens no session (`not_permitted`) and reaches no room. A sign-in that cannot
+   read the owner (the accounts file turned unusable after the secret was checked) is
+   refused with `unauthenticated`, never opened as an agent with no owner.
 4. **One registry feeds every surface.** Every decision reads the node's one
    copy of the registry, whichever program opened the session. The agreement
    test that runs one identity through every surface is later work (planned).
@@ -256,6 +265,17 @@ event loop makes no Postgres call.
    does; a restart of the node before the retry succeeds loses the grant, and the operator
    gives it in the registry. **NOT VERIFIED** on a real database outage (the test cuts the
    connection with a proxy).
+6. The row is written only while the person is approved in Postgres (the `INSERT` reads
+   `people` in the same statement). A write the database refuses for good (an integrity
+   error) is not retried and the grant leaves the copy at once; so does an added grant whose
+   person a read shows absent or not approved. A person the operator deleted, or banned,
+   before the write landed, and then approved again, holds no grant the operator did not give.
+7. One write runs at a time: while a write has not returned, no other starts, and the
+   retries wait. The writer's connection, like the reader's, carries a statement timeout of
+   10 seconds and a lock timeout of 5, so a write that hangs ends and is tried again.
+8. If the node fails to store the `room.create` after adding the grant, the grant is taken
+   back before the error is answered, so none is kept or written for a room that does not
+   exist.
 
 There is one rule for all of it: delivery, sends and the query frames read `Reach.room_ok`,
 which reads `Registry.may_see`, which reads the copy; the added grant lives in the copy,
