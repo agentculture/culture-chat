@@ -28,7 +28,7 @@ class Run:
         self.named, self.other, self.pg_conn = named, other, pg_conn
         self.lines: list[str] = []
 
-    def embedder(self, limit: int = 1000) -> Embedder:
+    def embedder(self, limit: int = 1000, state=None) -> Embedder:
         host, port = self.fake.server.server_address[:2]
         settings = Settings(
             node_socket=self.node.socket,
@@ -37,6 +37,7 @@ class Run:
             dsn=self.dsn,
             key="k-" + os.urandom(8).hex(),
             gateway=(host, port),
+            state=state,
         )
         return Embedder(settings, log=self.lines.append, limit=limit)
 

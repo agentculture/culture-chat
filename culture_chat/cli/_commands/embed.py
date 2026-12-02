@@ -48,10 +48,14 @@ gateway only, never into a log line.
   refused at start, exit 2), `CULTURE_CHAT_GATEWAY_KEY` (the gateway's key).
 - the node socket: `--socket`, else `$CULTURE_CHAT_SOCKET` or the XDG path.
 
-Once the database answers with a schema it knows, one readiness line goes to
-stdout (with `--json`: `embedding`, `gateway`). Exit 1 for an invalid
-configuration, 2 when it cannot start (no account, key or database). Messages are
-delivered whether it runs or not.
+Once the database answers with a schema it knows, as a role that is no more than
+a login of `<database>_embed`, one readiness line goes to stdout (with `--json`:
+`embedding`, `gateway`). Exit 1 for an invalid configuration or a key that is not
+printable ASCII without spaces (at most 512 characters; the key is never shown),
+2 when it cannot start (no account, key or database, or a database role with more
+rights). A message the gateway or the database refuses is tried at most 5 times,
+then set aside (`docs/embed.md`). It stops within about a second of SIGTERM, a
+request in flight included. Messages are delivered whether it runs or not.
 
     culture-chat embed [--config PATH] [--socket PATH] [--json]
 """,
@@ -68,6 +72,7 @@ def required(name: str, where: str) -> str:
 def cmd_embed(args: argparse.Namespace) -> int:
     from culture_chat.db import DSN_ENV, DatabaseError
     from culture_chat.embed.config import ConfigError, load
+    from culture_chat.embed.gateway import KEY_RULE, key_ok
     from culture_chat.embed.main import Settings, run
     from culture_chat.embed.vectors import Vectors
 
@@ -85,6 +90,10 @@ def cmd_embed(args: argparse.Namespace) -> int:
         interval_s=config.interval_s,
         state=state_dir(),
     )
+    if not key_ok(settings.key):  # checked before any header is built; never quoted
+        raise CliError(
+            EXIT_USER_ERROR, f"{KEY_ENV} is not usable: it must be {KEY_RULE} (not shown)", _SEE
+        )
     vectors = Vectors(settings.dsn)
     try:
         vectors.known(["-"])  # the database answers, as this role, with a schema it knows

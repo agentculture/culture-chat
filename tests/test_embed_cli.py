@@ -97,3 +97,47 @@ def test_it_says_why_it_cannot_start(missing: str, code: int) -> None:
         _out, err = done.communicate(timeout=30)
     assert done.returncode == code
     assert json.loads(err)["code"] == code
+
+
+def test_a_key_the_header_cannot_hold_is_refused_at_start_and_never_shown() -> None:
+    key = "k-" + os.urandom(8).hex() + "\x01" + os.urandom(4).hex()
+    with running_node(agents=("thor-alice", EMBED)) as node, short_dir() as base:
+        conf = base / "embed.json"
+        conf.write_text(json.dumps({"gateway": "://".join(("http", "127.0.0.1:9"))}))
+        done = _cli("--config", str(conf), "--json", env=_env(node, "dbname=none", key))
+        _out, err = done.communicate(timeout=30)
+    assert done.returncode == 1
+    assert key.split("\x01")[0].encode() not in err
+    assert "not usable" in json.loads(err)["message"]
+
+
+def test_sigterm_during_a_request_stops_the_program_at_once(pg_admin_dsn, pg_dsn, pg_conn):
+    with (
+        running_node(agents=("thor-alice", EMBED)) as node,
+        stand_in() as fake,
+        login_as(pg_admin_dsn, pg_dsn, EMBED_ROLE) as dsn,
+        connect(node, "thor-alice") as alice,
+        short_dir() as base,
+    ):
+        room = alice.create_room("named")
+        alice.join(room)
+        alice.post(room, "a slow one")
+        Accounts(node.state / "accounts.json").set_embed(EMBED, [room])
+        fake.delay = 25.0  # the gateway holds the request
+        conf = base / "embed.json"
+        conf.write_text(json.dumps({"gateway": fake.url, "interval_s": 1}))
+        proc = _cli("--config", str(conf), env=_env(node, dsn, "k-" + os.urandom(8).hex()))
+        try:
+            _read_line(proc, 20.0)
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline and fake.counts.in_flight == 0:
+                time.sleep(0.05)
+            in_flight = fake.counts.in_flight
+        finally:
+            began = time.monotonic()
+            proc.send_signal(signal.SIGTERM)
+            proc.communicate(timeout=20)
+            took = time.monotonic() - began
+    assert in_flight == 1
+    assert proc.returncode == 0
+    assert took < 3.0

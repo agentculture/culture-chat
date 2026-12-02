@@ -15,15 +15,28 @@ bridge. It:
    and asks the node which rooms it may read (the `rooms` query lists exactly the
    rooms the mark names; [`protocol/client-v2.md`](protocol/client-v2.md), "The
    embed account");
-2. replays each of those rooms after the last position it read, until the node
-   says `caught_up`, and queues each new `message.post` with text (at most 1000
-   waiting; a room cut short is read on from the last message taken);
+2. replays each of those rooms after the last position it read, reading the
+   replay as a stream (never held whole), and queues each new `message.post` with
+   text (at most 1000 waiting; a room cut short is read on, the next pass, from
+   the last event taken, never from the start). The node has 30 seconds for each
+   batch of 500 events of a replay (a deadline per batch of progress, not per
+   replay). A room that cannot be read (a refusal, a timeout, a broken session) is
+   logged once and left for the next pass; the rooms after it are still read;
 3. drops from the queue the messages that already have a vector;
-4. for the message at the head of the queue: reads the gateway's status, and
-   unless it says a fresh `admit: true`, sends nothing and ends the pass; else
-   sends one embedding request, writes the vector, and takes the next message.
-   There is never more than one request in flight;
-5. waits `interval_s` (default 5 seconds) and starts the next pass.
+4. for each message in the queue whose wait is over, in order: reads the
+   gateway's status, and unless it says a fresh `admit: true`, sends nothing and
+   ends the pass; else sends one embedding request and writes the vector. There
+   is never more than one request in flight;
+5. saves each room's position (below), waits `interval_s` (default 5 seconds)
+   and starts the next pass.
+
+**Positions.** Each room's position is kept in `<state>/embed-positions.json`
+(room ids and numbers only, mode 0600, written atomically when it changed), so
+a restart reads on from where the last run was. A room's saved position is held
+back to just before its earliest message not embedded yet (waiting or set
+aside), so such a message is read again after a restart; the messages that
+already have a vector are skipped then. A file that cannot be read is logged
+and the rooms are read from the start.
 
 Messages are delivered whether it runs or not: the node never waits for it.
 
@@ -36,8 +49,19 @@ Messages are delivered whether it runs or not: the node never waits for it.
   connection. It follows no redirect and reads at most 1 MiB of an answer.
 - **The key.** `CULTURE_CHAT_GATEWAY_KEY`, from `<state>/gateway.env` (mode 0600),
   sent as `Authorization: Bearer` with both requests; never in a unit, a command
-  line or a log.
-- **The admission signal.** `GET /status`, within 1 second. Its four top-level
+  line or a log. It must be printable ASCII without spaces or control characters,
+  at most 512 characters: another key is refused at start (exit 1, the message
+  does not quote it), and the client checks it again before it builds a header.
+  Every failure of the HTTP library is reported as fixed words and the
+  exception's type only, so no library message can carry the key.
+- **Deadlines.** Each request has one deadline for the whole of it (connect,
+  send, the answer read in full): 1 second for the status, 30 seconds for an
+  embedding. A gateway that trickles its answer is cut at the deadline, not only
+  after a silent read. SIGTERM is seen within about 0.1 seconds during a request
+  to the gateway and within about 0.25 seconds during a replay from the node; the
+  program then exits 0. A node's hello or rooms query (at most 30 seconds) or a
+  database statement (at most 10 seconds) in flight finishes first.
+- **The admission signal.** `GET /status`, within 1 second in all. Its four top-level
   fields (lobes-cli 0.99.0, issue 346; the same reading as culture-agents
   `core/src/runs/gateway.ts`): `admit` (boolean), `at` (RFC 3339),
   `stale_after_s` (a finite number above 0 and at most 600 seconds: a window of
@@ -56,10 +80,34 @@ Messages are delivered whether it runs or not: the node never waits for it.
   `docs/embeddinggemma-2.md` documents `prompt_name`; the name `document` was not
   checked against a live gateway). The answer must hold one vector of 256 finite
   numbers (`data[0].embedding`).
-- **Failures.** A 4xx other than 429 is the gateway refusing that message: it is
-  dropped, with one log line naming its id and room. Anything else (429, 5xx, no
-  answer, a malformed answer) ends the pass and the message is tried again on the
-  next one.
+- **Failures.** A failure of the gateway as a whole is told apart from a failure
+  of one message:
+  - the gateway as a whole (unreachable, a hold, a status that cannot be read, a
+    429, a redirect): nothing is counted against any message; the pass ends and
+    the next one tries again;
+  - one message (an answer that is not 256 finite numbers within float32's range,
+    which pgvector stores; an answer over 1 MiB; the database refusing that one
+    vector for its data): one attempt is counted against it, it waits 30 seconds
+    (doubled after each attempt, at most 30 minutes) while the queue moves on to
+    the next message, and after 5 attempts it is set aside. A 4xx other than 429
+    (the gateway refusing that message) sets it aside at once;
+  - a 5xx, a deadline passed or an answer broken off may be either: it counts as
+    that message's failure, unless 3 different messages in a row ended that way,
+    which reads as the gateway failing: their attempts are forgotten and nothing
+    more is counted until a message gets an answer again. Three different messages
+    that each fail with a 5xx of their own, in a row, are therefore taken for a
+    failing gateway and are not set aside (not told apart).
+- **Set aside.** A set-aside message is kept in a list of at most 1000 (with its
+  id, its room and the reason; past 1000 the oldest leaves the list, with a log
+  line, and is not tried again), counted as `set_aside` in the status document,
+  and tried again 6 hours after it was set aside, or after a restart (its room's
+  saved position is held back before it). Each failure is logged with the
+  message's id and room, never its text.
+- **Any other error in a pass** (for example a malformed frame from the node) is
+  counted as a failed pass (`failed_passes` in the status document), its type
+  logged once, and the next pass runs as usual: it never ends the program. A
+  crash that does end it is written to the status document as `crashed` (the
+  exception's type) before the program exits, so it never reads as a clean stop.
 
 Where the gateway forwards the lane to another machine of the owner's mesh, the
 message's text goes there (Decision 10, approved): never outside the mesh. The
@@ -73,7 +121,15 @@ Written to the `vectors` table (`message_id`, `room`, `embedding vector(256)`,
 program connects as a login role of `<database>_embed`, named after the chat's database
 ([`database.md`](database.md), "The programs' roles"), which may only insert
 vectors and read their message ids; it never migrates and refuses a schema it does
-not know. Vectors are not events and are not sent over links.
+not know, and refuses to start (exit 2) as a role with more rights (one that can
+read people, a superuser, a member of another role; `database.md`). Vectors are
+not events and are not sent over links.
+
+**No vector is ever deleted (planned).** Nothing deletes a vector: not when its
+room leaves the account's `embed` mark, not when the room or the message is
+gone. A room taken off the mark is no longer read, and its vectors stay in the
+table, still drawn on the page for the messages a person's node session returns.
+Deleting them is not built.
 
 The page draws them ([`web.md`](web.md), "The drawing").
 
@@ -107,8 +163,11 @@ to stderr, prefixed `culture-chat embed:`. The unit (`service install
 | a status that cannot be read sends nothing | `tests/test_embed_program.py::test_a_status_that_cannot_be_read_sends_nothing` |
 | one request at a time, each named message once, a restart embeds nothing twice | `tests/test_embed_program.py::test_on_admit_each_named_message_is_embedded_once_one_at_a_time` |
 | no message text in a log line | `tests/test_embed_program.py::test_no_message_text_reaches_a_log_line` |
+| one failing message holds nothing; attempts, waits, set aside, retried after the long wait and after a restart; the gateway as a whole counts nothing; an unexpected error fails a pass; a crash is written | `tests/test_embed_failures.py` |
+| a replay as a stream with a deadline per batch, read on from the last event, one room's failure, positions in a 0600 file | `tests/test_embed_follow.py` |
+| the key never sent or quoted, the deadline of a whole request, a stop during a request, float32's range, an answer over 1 MiB | `tests/test_embed_gateway_failures.py` |
 | the admission rules, the loopback rule, the request's shape | `tests/test_embed_gateway.py` |
-| the process: readiness, SIGTERM, exit codes | `tests/test_embed_cli.py` |
+| the process: readiness, SIGTERM (during a request too), exit codes, a key refused at start | `tests/test_embed_cli.py` |
 | the account sends nothing and reads only the named rooms | `tests/test_embed_account_node.py` |
 
 The counts are the stand-in's own (`tests/embed_support.py`), never the program's
@@ -121,9 +180,11 @@ is known only by asking.
   (design record, "Before part two": the gateway on the x86_64 acceptance machine
   did not serve them), the `prompt_name` value, the key's header, and the shape of
   a real answer.
-- The time a large room takes: a pass replays each named room from its last
-  position, and after a restart from the start (positions are kept in memory
-  only), with the replay held in memory. No large room was measured.
+- The time a large room takes: a replay is read as a stream in passes of at most
+  1000 messages, read on from the last event taken, and positions survive a
+  restart; but the node scans its whole log after the position asked for, and a
+  scan that sends no event of the room for 30 seconds still times out. No large
+  room was measured.
 - The `status` and `doctor` reports of the embed program are built
   ([`service.md`](service.md)): messages waiting (at most the 1000 it keeps queued, shown "at
   least" then), whether the gateway said hold, and whether the program runs. Those are the values
