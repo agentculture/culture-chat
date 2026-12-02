@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import argparse
 
+from culture_chat.cli import _service_units as service_units
+from culture_chat.cli import _service_upgrade as service_upgrade
 from culture_chat.cli._chat import noun, verb
 from culture_chat.cli._errors import EXIT_USER_ERROR, CliError
 from culture_chat.cli._output import emit_diagnostic, emit_result
@@ -72,10 +74,21 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
             plan.add(f"systemctl --user disable {name}", lambda n=name: systemctl("disable", n))
             plan.add(f"remove {ctx.unit_dir / name}", lambda n=name: (ctx.unit_dir / n).unlink())
         plan.add("systemctl --user daemon-reload", lambda: systemctl("daemon-reload"))
+        state_file_steps(plan, ctx, present)
     else:
         emit_diagnostic("culture-chat: no units installed; nothing to remove")
     emit_diagnostic(f"culture-chat: state {ctx.state} and releases {ctx.root} are kept")
     return finish(args, ctx, plan)
+
+
+def state_file_steps(plan: Plan, ctx, present: list[str]) -> None:
+    """Remove the state files of the programs whose units go (status and doctor would show a
+    removed program as stopped forever); a file already gone is fine."""
+    for kind, name in service_units.names(ctx.node).items():
+        state_file = service_units.STATE_FILES.get(kind)
+        if name in present and state_file is not None:
+            path = ctx.state / state_file
+            plan.add(f"remove {path}", lambda p=path: p.unlink(missing_ok=True))
 
 
 def cmd_start(args: argparse.Namespace) -> int:
@@ -109,8 +122,22 @@ def cmd_upgrade(args: argparse.Namespace) -> int:
         raise CliError(
             EXIT_USER_ERROR, f"release {label} is already current", "pass a newer wheel or --label"
         )
-    switch_steps(plan, ctx, label, old, keep_previous=True, settle=args.settle)
+    found = service_upgrade.changes(ctx)
+    service_upgrade.require_env_files(found)
+    switch_steps(
+        plan, ctx, label, old, keep_previous=True, settle=args.settle,
+        units_change=_units_change(plan, ctx, found, old),
+    )  # fmt: skip
     return finish(args, ctx, plan, {"from": old, "to": label})
+
+
+def _units_change(plan: Plan, ctx, found: list, record: str | None) -> tuple:
+    """Rewrite the units whose text differs (recording the old texts for release ``record``),
+    and put them back when a start fails (``switch_steps``)."""
+    return (
+        lambda: service_upgrade.rewrite_steps(plan, ctx, found, record),
+        lambda: service_upgrade.restore(found),
+    )
 
 
 def cmd_rollback(args: argparse.Namespace) -> int:
@@ -128,25 +155,30 @@ def cmd_rollback(args: argparse.Namespace) -> int:
             EXIT_USER_ERROR, f"no release {target!r}", "see: culture-chat service status"
         )
     plan = Plan()
-    switch_steps(plan, ctx, target, old, keep_previous=True, settle=args.settle)
+    found = service_upgrade.recorded(ctx, target)  # the texts the upgrade from it replaced
+    service_upgrade.require_env_files(found)
+    switch_steps(
+        plan, ctx, target, old, keep_previous=True, settle=args.settle,
+        units_change=_units_change(plan, ctx, found, old),
+    )  # fmt: skip
     return finish(args, ctx, plan, {"from": old, "to": target})
 
 
 def cmd_status(args: argparse.Namespace) -> int:
     ctx = make_context(args)
+    by_kind = service_units.states(ctx.node, ctx.unit_dir)
     state = {}
-    for name in ctx.all_names:
-        if (ctx.unit_dir / name).exists():
-            state[name] = systemctl("is-active", name, check=False).stdout.strip() or "unknown"
-        elif name in ctx.names:  # an optional unit that was never asked for is not listed
-            state[name] = "not installed"
+    for kind, name in service_units.names(ctx.node).items():
+        # an optional unit that was never asked for is not listed
+        if by_kind[kind] != part_two.NOT_INSTALLED or name in ctx.names:
+            state[name] = by_kind[kind]
     report = {
         "node": ctx.node,
         "current": releases.read_link(ctx.root, "current"),
         "previous": releases.read_link(ctx.root, "previous"),
         "releases": releases.labels(ctx.root),
         "units": state,
-        "part_two": part_two.collect(ctx.state),
+        "part_two": part_two.collect(ctx.state, units=by_kind),
     }
     if args.json:
         emit_result(report, json_mode=True)
@@ -170,7 +202,14 @@ def register(sub: argparse._SubParsersAction) -> None:
     )
     wheel(install, required=False)
     install_options(install)
-    common(verb(verbs, "uninstall", "Remove both units; state and releases stay.", cmd_uninstall))
+    common(
+        verb(
+            verbs,
+            "uninstall",
+            "Remove the units and their state files; the rest stays.",
+            cmd_uninstall,
+        )
+    )
     settle(common(verb(verbs, "start", "Start the server, then the bridge.", cmd_start)))
     common(verb(verbs, "stop", "Stop the bridge, then the server.", cmd_stop))
     wheel(

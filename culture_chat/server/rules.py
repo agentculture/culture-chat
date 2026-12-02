@@ -100,6 +100,9 @@ class Asker:
     #: Whether a person, personal agent or guest may send into a room now: its grant is at level
     #: ``write`` (``access.Reach.send_ok``, the one rule); ``None`` for an agent.
     may_send: Callable[[str | None], bool] | None = None
+    #: The embed mark, read now: such an account sends no event (``EMBED_FRAMES``), also when the
+    #: mark was set after its session opened.
+    is_embed: Callable[[], bool] = _no
 
 
 def check(
@@ -121,6 +124,8 @@ def check(
         raise Refusal("not_permitted", f"no rule of this node allows {etype}")
     if asker.role not in rule.roles:
         raise Refusal("not_permitted", f"a {_NAMES[asker.role]} may not send {etype}")
+    if asker.role == AGENT and asker.is_embed():
+        raise Refusal("not_permitted", "an embed account sends no event")
     if asker.role == AGENT and etype not in COMPACTOR_TYPES and asker.is_compactor():
         raise Refusal("not_permitted", "a compactor account sends only room.compaction")
     if rule.mark == "bridge" and not asker.is_bridge():

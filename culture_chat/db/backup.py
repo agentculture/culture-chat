@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from culture_chat.db import DatabaseError
+from culture_chat.service.failures import known_failure
 
 HOW_TO_RUN = (
     "install the PostgreSQL 17 client tools, or run them in the Postgres container: "
@@ -80,33 +81,10 @@ def _env(dsn: str, tool_dsn: str | None) -> tuple[str, dict[str, str]]:
     return shown, {**os.environ, **extra}
 
 
-#: What the tools' messages say, in the order to look for it, and what is said instead. A
-#: libpq message names the host, the address, the port and the user, so the tool's own text is
-#: never shown: only a fixed message for a shape known to be safe, else none.
-_KNOWN_FAILURES = (
-    ("password authentication failed", "the server refused the password"),
-    ("no pg_hba.conf entry", "the server has no entry that lets this client in"),
-    ("no password supplied", "the server asked for a password and none was supplied"),
-    ("connection refused", "the connection was refused: no server answers at the address"),
-    ("could not translate host name", "the host name could not be resolved"),
-    ("name or service not known", "the host name could not be resolved"),
-    ("timeout expired", "the connection timed out"),
-    ("timed out", "the connection timed out"),
-    ('role "', "the role does not exist"),  # only with "does not exist": see _why
-    ('database "', "the database does not exist"),
-    ("server version mismatch", "the tool's version differs from the server's: use PostgreSQL 17"),
-    ("permission denied", "the role lacks a permission the tool needs"),
-    ("already exists", "an object already exists in the target database"),
-)
-
-
-def _why(stderr: str) -> str:
-    """A fixed message for the failure the tool reported, or an empty string."""
-    low = " ".join(stderr.lower().split())
-    for needle, message in _KNOWN_FAILURES:
-        if needle in low and (needle[-1] != '"' or "does not exist" in low):
-            return message
-    return ""
+#: The tools' messages name the host, the address, the port and the user, so the tool's own text
+#: is never shown: only a fixed message for a shape known to be safe, else none (the mapping is
+#: shared with the state files, ``culture_chat/service/failures.py``).
+_why = known_failure
 
 
 def _with_password_by_name(command: list[str], env: dict[str, str]) -> list[str]:

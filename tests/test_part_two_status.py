@@ -17,9 +17,11 @@ import time
 from pathlib import Path
 
 import pytest
+from psycopg.conninfo import conninfo_to_dict
 
 from culture_chat.observe import compactions, files, report
 from culture_chat.server.accounts import Accounts
+from culture_chat.service import failures
 from tests.compact_support import compact_run, post_many
 from tests.db_roles_support import EMBED_ROLE, login_as
 from tests.embed_support import stand_in
@@ -98,7 +100,12 @@ def test_with_postgres_stopped_status_and_doctor_say_so_within_10_seconds_and_th
             assert said_after < LIMIT
             assert took < LIMIT
             assert first["node_running"] is True
-            assert first["why"]  # the node's own reason, with no address in it
+            # the node's own reason, a fixed one: no address, port or role in it
+            assert failures.is_state_reason(first["why"])
+            role = str(conninfo_to_dict(pg_dsn).get("user") or "")
+            hidden = ("127.0.0.1", str(proxy.port), *upstream_of(pg_dsn)[:1], role)
+            for word in (w for w in hidden if w):
+                assert word not in first["why"], word
             time.sleep(1.5)
             second, _ = _status(node.state, base)
             assert second["postgres"]["answers"] is False
@@ -207,10 +214,14 @@ def test_with_the_embed_unit_stopped_status_and_doctor_say_so_within_10_seconds_
         assert second["embed"]["seen_s_ago"] > first["seen_s_ago"]
         code, checks, took = _doctor(node.state, base)
         assert took < LIMIT
-        assert code == 2
-        assert checks["embed_running"]["passed"] is False
         assert "not running" in checks["embed_running"]["message"]
         assert "last seen" in checks["embed_running"]["message"]
+        # A clean stop (SIGTERM) with no unit installed was on purpose and is not a failure;
+        # a kill is (tests/test_state_files_intent.py covers an installed unit).
+        assert code == (0 if how == signal.SIGTERM else 2)
+        assert checks["embed_running"]["passed"] is (how == signal.SIGTERM)
+        on_purpose = "stopped on purpose" in checks["embed_running"]["message"]
+        assert on_purpose is (how == signal.SIGTERM)
 
 
 # -- the other reported items ---------------------------------------------------------
@@ -237,7 +248,9 @@ def test_the_gateways_hold_and_the_last_compaction_of_a_room_are_shown() -> None
         assert room["count"] == 1
         assert 0 <= room["last_s_ago"] < 30
         assert any("compaction: room" in line for line in report.lines(found))
-        assert "text" not in json.dumps(found["compactions"])  # no content, ids and ages only
+        # no content, ids and ages only: the compaction's own text is nowhere in the report
+        assert run.fake.chat_text not in json.dumps(found)
+        assert run.fake.chat_text not in "\n".join(report.lines(found))
 
 
 def test_a_file_whose_writer_is_silent_or_gone_is_not_running(tmp_path: Path) -> None:

@@ -149,7 +149,12 @@ def test_the_dependency_check_finds_a_planted_model_client() -> None:
 IRC_MODULES = re.compile(r"(^|\.)(irc|pydle|bottom|miniirc|ircrobots|irc3)(\.|$)|twisted\.words")
 IRC_LINE = re.compile(r"^(NICK|USER|PASS|PRIVMSG|NOTICE|JOIN|CAP|SASL|AUTHENTICATE)\s")
 IRC_PORTS = {6667, 6697, 7000, 6660, 6668, 6669}
-HTTP_CLIENTS = re.compile(r"^(urllib\.request|http\.client|requests|httpx|aiohttp|urllib3)(\.|$)")
+#: Network clients no module but the two gateways imports: HTTP (and XML-RPC over it), WebSocket
+#: and gRPC.
+HTTP_CLIENTS = re.compile(
+    r"^(urllib\.request|http\.client|requests|httpx|aiohttp|urllib3|xmlrpc\.client|websockets"
+    r"|grpc)(\.|$)"
+)
 
 
 #: The two modules allowed an HTTP client: the embed and compact programs' gateway clients, which

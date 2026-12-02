@@ -30,6 +30,7 @@ exits 0 — there is nothing to diagnose.
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 
 from culture_chat.cli._commands.whoami import find_culture_yaml, read_agent_fields
 from culture_chat.cli._output import emit_result
@@ -85,13 +86,24 @@ _RESIDENT_PROMPT = {
 }
 
 
-def _diagnose() -> dict[str, object]:
-    """The identity checks, then the part two state (never connects to Postgres or the gateway)."""
+def _diagnose(
+    state_path: Path | None = None, node: str | None = None, unit_dir: Path | None = None
+) -> dict[str, object]:
+    """The identity checks, then the part two state (never connects to Postgres or the gateway).
+
+    The state directory is ``state_path``, else ``CULTURE_CHAT_STATE_DIR``, else the default; the
+    units are this node's (``node``, else ``server.name`` in ``server.yaml``) in ``unit_dir``
+    (else ``service install``'s default), read as ``service status`` reads them, so a program
+    stopped on purpose is told from one that should run and does not."""
+    from culture_chat.cli import _service_units as service_units
     from culture_chat.observe import report
-    from culture_chat.paths import state_dir
+    from culture_chat.paths import read_node_name, state_dir
 
     found = _identity()
-    state = report.collect(state_dir())
+    units = service_units.states(
+        node or read_node_name(), unit_dir or service_units.default_unit_dir()
+    )
+    state = report.collect(state_path or state_dir(), units=units)
     found["checks"] += report.checks(state)
     found["part_two"] = state
     found["healthy"] = all(c["passed"] for c in found["checks"])
@@ -190,7 +202,11 @@ def _identity() -> dict[str, object]:
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
-    report = _diagnose()
+    report = _diagnose(
+        Path(args.state_dir).absolute() if getattr(args, "state_dir", None) else None,
+        getattr(args, "node", None),
+        Path(args.unit_dir) if getattr(args, "unit_dir", None) else None,
+    )
     json_mode = bool(getattr(args, "json", False))
     emit_result(report if json_mode else _text(report), json_mode=json_mode)
     return _exit_code(report)
@@ -198,6 +214,12 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 def _text(report: dict) -> str:
     status = "healthy" if report["healthy"] else "unhealthy"
+    identity, environment = _failed_kinds(report)
+    if identity and environment:  # the exit is 1 (identity), so the first line names both
+        status += (
+            ": both an identity check and a part two state check failed (exit 1 names the "
+            "identity failure only)"
+        )
     lines = [f"culture-chat doctor: {status}", ""]
     for check in report["checks"]:
         mark = "ok" if check["passed"] else "FAIL"
@@ -207,14 +229,21 @@ def _text(report: dict) -> str:
     return "\n".join(lines)
 
 
+def _failed_kinds(report: dict) -> tuple[bool, bool]:
+    """Whether an identity check failed, and whether a part two state check failed."""
+    failed = [c["id"] for c in report["checks"] if not c["passed"]]
+    return (
+        any(ident not in _STATE_CHECKS for ident in failed),
+        any(ident in _STATE_CHECKS for ident in failed),
+    )
+
+
 def _exit_code(report: dict) -> int:
     if report["healthy"]:
         return 0
-    # a failed identity check is the checkout's (1); a stopped Postgres or program is the
-    # environment's (2)
-    identity_failed = any(
-        not c["passed"] and c["id"] not in _STATE_CHECKS for c in report["checks"]
-    )
+    # a failed identity check is the checkout's (1), and wins when both kinds fail (the text's
+    # first line then says both); a stopped Postgres or program is the environment's (2)
+    identity_failed, _ = _failed_kinds(report)
     return 1 if identity_failed else 2
 
 
@@ -224,4 +253,10 @@ def register(sub: argparse._SubParsersAction) -> None:
         help="Check the agent-identity invariants (prompt-file-present, backend-consistency).",
     )
     p.add_argument("--json", action="store_true", help="Emit structured JSON.")
+    p.add_argument(
+        "--state-dir",
+        help="Node state directory to read (default: $CULTURE_CHAT_STATE_DIR, else the default).",
+    )
+    p.add_argument("--node", help="Node name of the units (default: server.name in server.yaml).")
+    p.add_argument("--unit-dir", help="Where the units are (default: ~/.config/systemd/user).")
     p.set_defaults(func=cmd_doctor)

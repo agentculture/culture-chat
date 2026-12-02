@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from culture_chat.client import ChatError
+from culture_chat.client import ChatError, NodeUnavailable
 from culture_chat.query_client import QueryClient
 from culture_chat.server.accounts import Accounts
 from tests.server_support import Node, connect, running_node
@@ -93,4 +93,6 @@ def test_clearing_the_mark_stops_delivery_on_the_open_session(named) -> None:
     marker = alice.post(first, "barrier")
     with pytest.raises((TimeoutError, ChatError)):
         embed.wait_for(lambda f: f["event"]["id"] == marker, timeout=1.0)
-    assert _code(lambda: embed.post(first, "still nothing")) == "not_permitted"
+    # The mark changed while the session was open: the node closed it (sign in again).
+    with pytest.raises((ChatError, NodeUnavailable)):
+        embed.post(first, "still nothing")

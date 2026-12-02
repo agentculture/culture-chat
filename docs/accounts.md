@@ -54,7 +54,10 @@ and it sends nothing else but the `member.join` and `member.leave` that make it
 a member ([`protocol/v1.md`](protocol/v1.md)). It is sent nothing of a room the
 mark does not name, a mention of it included, and may not join one
 ([`protocol/client-v2.md`](protocol/client-v2.md), "The compact account"). The
-node reads the mark at each frame. A mark that is there but is not a list of
+node reads the mark at each frame and when the file changes. A session's rooms are
+decided when it signs in, so the compactor or the embed mark set on, or cleared
+from, an account with a session open closes that session (sign in again); naming
+other rooms in a mark that stays does not. A mark that is there but is not a list of
 room ids (a hand edit, or the `true` an earlier build wrote) still marks the
 account and names no room: it fails closed.
 

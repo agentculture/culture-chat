@@ -106,11 +106,18 @@ into `ClassName: text` with every URL, `USER:PASSWORD@HOST` pair and
 `password=...`-style value replaced, and any secret the caller knows removed
 wherever it appears. `service` prints every apply failure through it, and so
 do the database connection code and the node's log line when it cannot read the
-registry of people (`culture_chat/db/connect.py`). `doctor` reports on the
-database as the node saw it (below).
+registry of people (`culture_chat/db/connect.py`). That text still keeps
+libpq's last line, which can name a host, an address or a role, so it goes to
+the log only: a state file (and so `status` and `doctor`) holds one fixed
+reason, `cannot resolve the host`, `connection refused`, `authentication
+refused`, `timed out`, `schema not usable` or `other`, with the exception's
+class name (`culture_chat/service/failures.py`, whose table of libpq shapes
+`db/backup.py` uses too). `doctor` reports on the database as the node saw it
+(below).
 
 Both units name `<root>/current/bin/culture-chat`. `current` is a symlink onto a
-release, so an upgrade changes what the units run without rewriting them. The
+release, so an upgrade changes what the units run without rewriting them, unless the
+new build renders a unit differently (below, "Upgrading from 0.13.0"). The
 default root is `$HOME/.local/share/culture-chat`; a root inside a `.venv` or a
 `.worktrees*` directory is refused (the 2026-07-03 outage in `durable-mesh.md`),
 unless `--allow-dev-root` is given.
@@ -146,6 +153,21 @@ the bridge and the server, flips `current` (and `previous`), starts the server a
 the bridge. If a start fails, `current` goes back, the units start again and the
 exit is 2.
 
+**Units the new build renders differently.** Before the flip, `upgrade` reads each
+installed unit's options back from its text (the root, the socket, the state
+directory, `--listen`, `db.env` on the server, the bridge's account, the web socket)
+and renders the unit as the culture-chat that runs the verb does. Each unit whose
+text differs is a `rewrite <path> (-<old line>; +<new line>)` step, in the dry run
+and with `--apply`, followed by `systemctl --user daemon-reload`; with `--apply` the
+old text is first recorded as `<root>/releases/<old>/units/<unit>`. A unit whose
+options cannot be read back (a hand edit) is left as it is, with a warning. When a
+unit to rewrite names an env file that does not exist, the verb stops before
+changing anything (exit 1), naming the file and the variables it must hold (names
+only). `rollback` restores the texts recorded for the release it returns to (and
+records the current ones), with the same check. A failed start puts the old texts
+back with `current`. The units are rendered by the culture-chat that runs the verb,
+so run `upgrade` with the new build's command (below).
+
 With `Type=simple`, `systemctl start` returns as soon as the process is forked,
 before it has proved anything. So `start`, `upgrade` and `rollback` then wait
 `--settle` seconds (default 3), ask `systemctl --user is-active` for each unit,
@@ -180,6 +202,49 @@ restart. The wait in `bridge run` is the fix for that: the bridge's wait for its
 node was seen once on one real machine at the first build of this change; of the fixes made since, the socket check was seen passing once on that machine (`service start` and an upgrade to the fixed build); its failing case, a stop during the wait and the retry rules are NOT VERIFIED on a real machine. `service install` and `service rollback` as verbs were not run on
 a real machine (NOT VERIFIED). Rooms and messages live in the state directory
 (`node.db`, `node.key`, `accounts.json`), which no verb here touches.
+
+## Upgrading from 0.13.0
+
+0.14.0 renders three optional units differently from 0.13.0: the web unit names
+`web.env` alone (0.13.0 also named `db.env`, so the web program read the node's
+database address and ran as its owner role), the embed unit names `embed.env` and
+`gateway.env` (0.13.0: `db.env` and `gateway.env`), and the compact unit names
+`compact.env` and `gateway.env` (0.13.0: `gateway.env`). The steps:
+
+1. Make the programs' database roles ([`database.md`](database.md), "The programs'
+   roles"): the group roles `culture_chat_web` and `culture_chat_embed` (run the two
+   `CREATE ROLE ... NOLOGIN` there as the superuser when the node's role may not
+   create roles; else the 0.14.0 node's migration 0005 creates them), then one login
+   role in each group for the web and embed programs.
+2. Create the env files the new units name, each mode 0600 in the state directory
+   (only the names of their variables are given here):
+   - `web.env`: `CULTURE_CHAT_AGENT`, `CULTURE_CHAT_CREDENTIAL`, `CULTURE_CHAT_PG_DSN`,
+     where `CULTURE_CHAT_PG_DSN` is the web program's login role (`culture_chat_web`),
+     never the node's role;
+   - `embed.env`: the same three, the embed program's login role (`culture_chat_embed`);
+   - `compact.env`: `CULTURE_CHAT_AGENT`, `CULTURE_CHAT_CREDENTIAL`.
+3. Run the upgrade with the 0.14.0 command, first without `--apply`, and read the
+   `rewrite` steps (each names the lines that go and come); the node applies
+   migration 0005 when it starts on 0.14.0:
+
+   ```bash
+   python3 -m venv ./cc-0.14.0 && ./cc-0.14.0/bin/pip install culture_chat-0.14.0-py3-none-any.whl
+   ./cc-0.14.0/bin/culture-chat service upgrade --node thor \
+     --wheel culture_chat-0.14.0-py3-none-any.whl
+   ./cc-0.14.0/bin/culture-chat service upgrade --node thor \
+     --wheel culture_chat-0.14.0-py3-none-any.whl --apply
+   ```
+
+   A missing env file stops it before anything changes (exit 1, the file and its
+   variables named); create it and run again.
+4. Check: `culture-chat service status` and `culture-chat doctor`. The web program
+   refuses at start, exit 2, a database role that can read `people`; if the web unit
+   does not stay active, its log says so, and `web.env` names the wrong role.
+5. To return: `culture-chat service rollback --node thor --apply` puts 0.13.0's unit
+   texts back (recorded under `<root>/releases/0.13.0/units/`) with the build.
+
+Not verified: these steps on a real machine (tested with stand-in releases and a fake
+`systemctl`, `tests/test_service_upgrade_units.py`).
 
 ## The store across an upgrade and a roll back
 
@@ -264,25 +329,47 @@ on real machines); reboot and check again (NOT VERIFIED).
 
 | Item | Where it comes from |
 | --- | --- |
-| Whether Postgres answers, and the age of the node's copy of people and grants | the node's `registry-status.json`, written once a second from `registry_report` in `culture_chat/server/report.py` (the wall time of its last successful read, why the last read failed, whether the copy is expired); Postgres answers when the node is running, its last read did not fail and succeeded within the last 5 seconds (a number chosen, not measured) |
+| Whether Postgres answers, and the age of the node's copy of people and grants | the node's `registry-status.json`, written once a second from `registry_report` in `culture_chat/server/report.py` (the wall time of its last successful read, why the last read failed as a fixed reason and a class name, whether the copy is expired); Postgres answers when the node is running, its last read did not fail and succeeded within the last 5 seconds (a number chosen, not measured) |
 | Messages waiting to be embedded, whether the gateway said hold | the embed program's `embed-status.json`: the length of its queue (`at least` when it holds the most it keeps, 1000), and the hold it last read from the gateway with the gateway's reason |
 | Whether the gateway said hold | the compact program's `compact-status.json`, the same way |
-| The last compaction per room | the node's store, opened read only (`culture_chat/observe/compactions.py`): the room, its name, the count and the age of the last room-level compaction; never its text |
+| The last compaction per room | the node's store, opened read only (`culture_chat/observe/compactions.py`): the room, its name, the count and the age of the last room-level compaction, for the 200 rooms whose last compaction is newest, newest first, and how many rooms were left out; never its text |
 
 Each state file is a few hundred bytes of numbers, ages and yes/no, written atomically with mode
 0600 in the state directory, with the time it was written and the writer's process id. The node
 and each program write one every second while alive (the programs from a heartbeat thread, so a
-long gateway request does not make them look dead). A reader says a program is **not running**
-when its file says it stopped cleanly, its process is gone, or nothing was written for 5 seconds,
-and then shows when it was last seen and the values it last saw, labelled so, never as current.
+long gateway request does not make them look dead). Because the heartbeat writes whether or not
+the program's loop moves, each program's loop also stamps its progress at the start of every pass
+and before each gateway call, with the longest it may take before its next stamp (the wait or the
+gateway call's deadline, 30 seconds for an embedding and 120 for a compaction, plus 60 seconds for
+its bounded node and database calls; `culture_chat/observe/files.py`, `PASS_SECONDS`). A reader
+says a program is **not running** when its file says it stopped cleanly, its process is gone,
+nothing was written for 5 seconds, or its loop made no progress for longer than that bound plus 5
+seconds ("not responding since N seconds": a hung program, whose heartbeat still runs). It then
+shows when it was last seen and the values it last saw, labelled old with their age, never as
+current.
 The age of the copy is counted from the wall time of the node's last successful read, so it grows
 while the node or Postgres is down; the report says which of the two.
 
 Neither verb connects to Postgres or to the gateway, so each answers at once, in well under 10
 seconds, with either stopped or hanging (`tests/test_part_two_status.py`). Exit codes: `status`
 exits 0 (it reports); `doctor` exits 1 when an identity check fails and 2 when only the part two
-state is unhealthy (Postgres not answering, a program that ran here and is not running now). A
-program never run on this node is not a failure. Not verified: on a real machine with the real
+state is unhealthy (Postgres not answering, a program that ran here and is not running now). When
+both kinds fail the exit is 1, and the text output's first line says that both an identity check
+and a part two state check failed. A program never run on this node is not a failure.
+
+A program **stopped on purpose** is not a failure either: its last write says it stopped cleanly,
+and its unit is not installed or is installed and inactive (what `systemctl --user is-active`
+says, as `service status` reads it; a unit that failed or is restarting is not inactive). It is
+shown as "not running (stopped on purpose)". So a state file left by `service stop`, by one
+manual run, or by a program whose unit was removed does not keep `doctor` unhealthy. An installed
+unit that should run and does not is a failure: failed, activating, active while its program
+does not answer, or a program that did not stop cleanly. `doctor` reads the units of `--node`
+(default `server.name` in `server.yaml`) in `--unit-dir` (default `~/.config/systemd/user`), and
+the state directory `--state-dir` (default `$CULTURE_CHAT_STATE_DIR`, else the default); without
+a node name it reads no unit and counts every unit as not installed. `service uninstall` removes
+the state files of the programs whose units it removes (`registry-status.json` with the server
+unit, `embed-status.json`, `compact-status.json`), and a node started without a database removes
+a `registry-status.json` left by an earlier run with one, so its old report is not shown. Not verified: on a real machine with the real
 units, and a gateway's real hold (the stand-in's hold was used).
 
 ## Where part two is recorded

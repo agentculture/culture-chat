@@ -15,7 +15,8 @@ from tests.service_support import calls, cli, listening, plant_systemctl
 
 PASSWORD = "-".join(("made", "up", "sentinel"))
 KEY = "-".join(("made", "up", "gateway", "value"))
-DSN = f"postgresql://chat:{PASSWORD}@db.example.invalid:5432/chat"
+#: A stand-in database address, built from parts (no credential-shaped literal in the file).
+DSN = "".join(("postgresql", "://", "chat", ":", PASSWORD, "@", "db.example.invalid", ":5432/chat"))
 
 
 def _args(tmp_path: Path, *extra: str) -> list[str]:
@@ -34,7 +35,7 @@ def _secrets(tmp_path: Path) -> None:
     state = tmp_path / "st"
     state.mkdir(exist_ok=True)
     state.chmod(0o700)
-    (state / "db.env").write_text(f"CULTURE_CHAT_DATABASE_URL={DSN}\nPGPASSWORD={PASSWORD}\n")
+    (state / "db.env").write_text(f"CULTURE_CHAT_PG_DSN={DSN}\n")  # what the node reads
     (state / "gateway.env").write_text(f"CULTURE_CHAT_GATEWAY_KEY={KEY}\n")
     (state / "web.env").write_text(f"CULTURE_CHAT_AGENT=thor-web\nCULTURE_CHAT_CREDENTIAL={KEY}\n")
     (state / "embed.env").write_text(

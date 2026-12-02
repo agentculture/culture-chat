@@ -32,11 +32,20 @@ from typing import Any
 from culture_chat.client import ChatError
 from culture_chat.db import DatabaseError
 from culture_chat.embed.follow import Follower, Message
-from culture_chat.embed.gateway import MESSAGE, MODEL, SUSPECT, WIDE, Gateway, GatewayError
+from culture_chat.embed.gateway import (
+    EMBED_SECONDS,
+    MESSAGE,
+    MODEL,
+    SUSPECT,
+    WIDE,
+    Gateway,
+    GatewayError,
+)
 from culture_chat.embed.positions import Positions
 from culture_chat.embed.retry import ASIDE_MAX, GATEWAY_STREAK, Ledger
 from culture_chat.embed.vectors import VectorRefused, Vectors
 from culture_chat.observe.files import EMBED_FILE, Reporter
+from culture_chat.service.failures import logged_reason
 
 #: The most messages held waiting for the gateway; more are read once these are done.
 QUEUE = 1000
@@ -103,7 +112,7 @@ class Embedder:
         except (ChatError, OSError) as err:  # OSError: no node, a lost one, a timeout
             return self._failed(f"the node could not be read: {type(err).__name__}")
         except DatabaseError as err:
-            return self._failed(str(err))
+            return self._failed(logged_reason(err, self.log))
         except GatewayError as err:
             return self._failed(f"the gateway failed; no message is blamed: {err}")
         except Exception as err:  # a pass never ends the program: counted, its type logged
@@ -188,6 +197,8 @@ class Embedder:
 
     def _embed(self, message: Message) -> bool:
         """Whether the queue is done with ``message``: written, or set aside."""
+        if self.reporter is not None:  # the loop's progress, before a call bounded at 30 s
+            self.reporter.progress(EMBED_SECONDS + self.settings.interval_s)
         try:
             vector = self.gateway.embed(message.text)
             self.vectors.write(message.id, message.room, vector, MODEL)
@@ -238,6 +249,8 @@ def run(settings: Settings, log: Callable[[str], None], stop: threading.Event) -
         crash: str | None = None
         try:
             while not stop.is_set():
+                if reporter is not None:  # the loop's progress: a pass, then the wait
+                    reporter.progress(settings.interval_s)
                 embedder.step()
                 stop.wait(settings.interval_s)
         except BaseException as err:

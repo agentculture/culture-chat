@@ -7,7 +7,7 @@ be sent a new message) are made through the web program's routes, through a pers
 the Python client, and through an agent account owned by Ann. Each outcome is normalised to
 allowed or refused, the refusal's code, and what was returned (names and texts, never ids), and
 the three are compared item by item: 0 differences. Then a grant is revoked and each surface is
-measured from the commit to the first new message it is not sent: under 1 second.
+measured from the commit to the last new message it is still sent: under 1 second.
 """
 
 from __future__ import annotations
@@ -190,11 +190,14 @@ def test_a_grant_shows_its_level_in_the_room_list_and_in_what_is_delivered(outco
 def test_a_revoked_grant_stops_delivery_on_each_surface_within_1_second(
     pg_conn, pg_dsn, label
 ) -> None:
-    """From the commit of the deletion to the first message not sent; then it stays stopped.
+    """From the commit of the deletion to the last message still delivered; then it stays
+    stopped.
 
     Alice writes in the revoked room and then in a room Ann keeps; both are stored in that order
     and reach one session in that order, so when the second has arrived the first has been
-    sent or never will be. No timeout decides it.
+    sent or never will be. No timeout decides it. The lag is the interval the criterion means:
+    from the commit to the store of the last message of the revoked room that was still
+    delivered (0 when none was), not the test's own posts and barrier waits after it.
     """
     with world(pg_conn, pg_dsn, keep=True) as w:
         surface = SURFACES[label](w)
@@ -204,14 +207,15 @@ def test_a_revoked_grant_stops_delivery_on_each_surface_within_1_second(
                 assert surface.join(room).ok
             follower = surface.follow()
             assert _reached(w, follower, WRITE)  # while the grant stands
-            revoke(pg_conn, ANN, w.ids[WRITE])
+            revoke(pg_conn, ANN, w.ids[WRITE])  # autocommit: committed when it returns
             committed = time.monotonic()
-            lag = None
-            while lag is None:
-                now = time.monotonic()
-                assert now - committed < GIVE_UP, "delivery never stopped"
-                if not _reached(w, follower, WRITE):
-                    lag = now - committed
+            lag = 0.0
+            while True:
+                assert time.monotonic() - committed < GIVE_UP, "delivery never stopped"
+                stored, reached = _probe(w, follower, WRITE)
+                if not reached:
+                    break
+                lag = stored - committed  # this one was still delivered
             print(f"{label}: revocation lag {lag * 1000:.0f} ms")
             assert lag < LIMIT
             for _ in range(5):
@@ -224,6 +228,13 @@ def test_a_revoked_grant_stops_delivery_on_each_surface_within_1_second(
 
 def _reached(w, follower, room: str) -> bool:
     """Whether a new message of alice's in ``room`` reaches the session before the barrier."""
+    return _probe(w, follower, room)[1]
+
+
+def _probe(w, follower, room: str) -> tuple[float, bool]:
+    """When a new message of alice's in ``room`` was stored (the node delivers at its store,
+    before it answers the post), and whether it reached the session before the barrier."""
     sent = w.alice.post(w.ids[room], "after the revocation")
+    stored = time.monotonic()
     barrier = w.alice.post(w.ids[KEEP], "barrier")
-    return sent in follower.until(barrier)
+    return stored, sent in follower.until(barrier)

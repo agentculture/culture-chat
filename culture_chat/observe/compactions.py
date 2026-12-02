@@ -14,41 +14,57 @@ from pathlib import Path
 from typing import Any
 
 COMPACTION = "room.compaction"
-#: The most rooms listed.
+#: The most rooms listed: those whose last compaction is newest.
 LIMIT = 200
-# room-level compactions only (a thread's carries ``data.thread``)
+# room-level compactions only (a thread's carries ``data.thread``). ``okey`` sorts by the event's
+# wall time first (``store.ids.order_key``), so its greatest per room is the room's newest
+# compaction, and the rooms are ordered by it before the limit (one row more says rooms were
+# left out).
 _COUNT = (
-    "SELECT room, COUNT(*) FROM log WHERE type = ? AND json_extract(raw, '$.data.thread') IS NULL "
-    "GROUP BY room LIMIT ?"
+    "SELECT room, COUNT(*), MAX(okey) AS newest FROM log WHERE type = ? "
+    "AND json_extract(raw, '$.data.thread') IS NULL GROUP BY room ORDER BY newest DESC LIMIT ?"
 )
 _LAST = (
     "SELECT json_extract(raw, '$.hlc.wall_ms') FROM log WHERE type = ? AND room = ? "
     "AND json_extract(raw, '$.data.thread') IS NULL ORDER BY okey DESC LIMIT 1"
 )
+_ROOMS = (
+    "SELECT COUNT(DISTINCT room) FROM log WHERE type = ? "
+    "AND json_extract(raw, '$.data.thread') IS NULL"
+)
 
 
 def last_per_room(store: Path, now: float | None = None) -> dict[str, Any]:
-    """``{"rooms": [{room, name, count, last_s_ago}], "error": text or None}``, newest first."""
+    """``{"rooms": [{room, name, count, last_s_ago}], "left_out": n, "error": text or None}``,
+    newest first: at most :data:`LIMIT` rooms, ``left_out`` the number of rooms not listed."""
     if not store.is_file():
-        return {"rooms": [], "error": None}
+        return {"rooms": [], "left_out": 0, "error": None}
     clock = time.time() if now is None else now
     try:
         conn = sqlite3.connect(f"file:{store}?mode=ro", uri=True, timeout=1.0)
     except sqlite3.Error as err:
-        return {"rooms": [], "error": f"the store cannot be opened: {type(err).__name__}"}
+        return {"rooms": [], "left_out": 0, "error": f"the store cannot be opened: {_kind(err)}"}
     try:
-        rooms = _read(conn, clock)
+        rooms, left_out = _read(conn, clock)
     except sqlite3.Error as err:
-        return {"rooms": [], "error": f"the store cannot be read: {type(err).__name__}"}
+        return {"rooms": [], "left_out": 0, "error": f"the store cannot be read: {_kind(err)}"}
     finally:
         conn.close()
-    return {"rooms": rooms, "error": None}
+    return {"rooms": rooms, "left_out": left_out, "error": None}
 
 
-def _read(conn: sqlite3.Connection, clock: float) -> list[dict[str, Any]]:
+def _kind(err: BaseException) -> str:
+    return type(err).__name__
+
+
+def _read(conn: sqlite3.Connection, clock: float) -> tuple[list[dict[str, Any]], int]:
     found = []
-    counted = conn.execute(_COUNT, (COMPACTION, LIMIT)).fetchall()
-    for room, count in counted:
+    counted = conn.execute(_COUNT, (COMPACTION, LIMIT + 1)).fetchall()
+    left_out = 0
+    if len(counted) > LIMIT:
+        counted = counted[:LIMIT]
+        left_out = conn.execute(_ROOMS, (COMPACTION,)).fetchone()[0] - LIMIT
+    for room, count, _newest in counted:
         last = conn.execute(_LAST, (COMPACTION, room)).fetchone()
         named = conn.execute("SELECT name FROM rooms WHERE id = ?", (room,)).fetchone()
         wall = last[0] if last and isinstance(last[0], (int, float)) else None
@@ -60,4 +76,4 @@ def _read(conn: sqlite3.Connection, clock: float) -> list[dict[str, Any]]:
                 "last_s_ago": None if wall is None else round(max(0.0, clock - wall / 1000), 1),
             }
         )
-    return sorted(found, key=lambda r: (r["last_s_ago"] is None, r["last_s_ago"] or 0.0))
+    return found, left_out
