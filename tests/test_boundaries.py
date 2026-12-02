@@ -1,4 +1,4 @@
-"""Acceptance: no model or embedding client among the dependencies, no IRC connection in the code.
+"""Acceptance: approved dependencies only, no model client, no IRC connection, no stray psycopg.
 
 Each check is a function run twice: on the real package, where it must find
 nothing, and on a planted sample, where it must find the fault (so a check that
@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import ast
 import re
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -57,18 +59,26 @@ def model_clients_in(names: set[str]) -> set[str]:
 
 
 def runtime_closure(lock: dict, root: str = "culture-chat") -> set[str]:
-    """Every package the root needs at run time, by walking ``uv.lock`` (dev groups excluded)."""
+    """Every package the root needs at run time, by walking ``uv.lock`` (dev groups excluded).
+
+    A dependency asked for with extras (``psycopg[binary,pool]``) brings in the packages its
+    ``optional-dependencies`` list under each of those extras.
+    """
     packages = {_norm(p["name"]): p for p in lock["package"]}
     seen: set[str] = set()
-    todo = [_norm(root)]
+    todo = [(_norm(root), ())]
     while todo:
-        name = todo.pop()
-        for dep in packages.get(name, {}).get("dependencies", []):
-            dep_name = _norm(dep["name"])
-            if dep_name not in seen:
-                seen.add(dep_name)
-                todo.append(dep_name)
-    return seen
+        name, extras = todo.pop()
+        package = packages.get(name, {})
+        deps = list(package.get("dependencies", []))
+        for extra in extras:
+            deps += package.get("optional-dependencies", {}).get(extra, [])
+        for dep in deps:
+            dep_name, dep_extras = _norm(dep["name"]), tuple(dep.get("extra", ()))
+            if (dep_name, dep_extras) not in seen:
+                seen.add((dep_name, dep_extras))
+                todo.append((dep_name, dep_extras))
+    return {name for name, _ in seen}
 
 
 def declared_dependencies(pyproject: dict) -> set[str]:
@@ -76,14 +86,45 @@ def declared_dependencies(pyproject: dict) -> set[str]:
     return {_norm(re.split(r"[\s<>=!~;\[]", d, maxsplit=1)[0]) for d in deps}
 
 
-def test_the_servers_dependencies_hold_no_model_or_embedding_client() -> None:
+#: The runtime dependencies the owner approved: ``cryptography`` on 2026-11-30 (the protocol),
+#: ``psycopg`` with its ``binary`` and ``pool`` extras (psycopg-binary, psycopg-pool) on
+#: 2026-12-02 (design record Decision 13). Any other is a third the owner has not approved.
+APPROVED = frozenset({"cryptography", "psycopg"})
+PSYCOPG_EXTRAS = frozenset({"binary", "pool"})
+
+
+def unapproved(declared: set[str]) -> set[str]:
+    return declared - APPROVED
+
+
+def declared_extras(pyproject: dict, name: str) -> set[str]:
+    for dep in pyproject["project"].get("dependencies", []):
+        match = re.match(r"\s*([A-Za-z0-9_.-]+)\s*(?:\[([^\]]*)\])?", dep)
+        if match and _norm(match.group(1)) == name:
+            return {e.strip() for e in (match.group(2) or "").split(",") if e.strip()}
+    return set()
+
+
+def test_the_servers_dependencies_are_the_two_the_owner_approved() -> None:
     pyproject = tomllib.loads((REPO / "pyproject.toml").read_text())
     lock = tomllib.loads((REPO / "uv.lock").read_text())
     declared = declared_dependencies(pyproject)
-    assert declared == {"cryptography"}  # the one dependency the owner approved
+    assert declared == APPROVED
+    assert unapproved(declared) == set()
+    assert declared_extras(pyproject, "psycopg") == PSYCOPG_EXTRAS
     closure = runtime_closure(lock)
-    assert "cryptography" in closure
+    assert {"cryptography", "psycopg", "psycopg-binary", "psycopg-pool"} <= closure
     assert model_clients_in(declared | closure) == set()
+
+
+def test_the_dependency_check_fails_on_a_third_dependency() -> None:
+    planted = {
+        "project": {
+            "dependencies": ["cryptography>=46", "psycopg[binary,pool]==3.3.9", "SQLAlchemy>=2"]
+        }
+    }
+    assert unapproved(declared_dependencies(planted)) == {"sqlalchemy"}
+    assert declared_extras(planted, "psycopg") == PSYCOPG_EXTRAS
 
 
 def test_the_dependency_check_finds_a_planted_model_client() -> None:
@@ -96,6 +137,11 @@ def test_the_dependency_check_finds_a_planted_model_client() -> None:
         ]
     }
     assert model_clients_in(runtime_closure(lock)) == {"sentence-transformers"}
+    lock["package"][0]["dependencies"].append({"name": "psycopg", "extra": ["pool"]})
+    lock["package"].append(
+        {"name": "psycopg", "optional-dependencies": {"pool": [{"name": "openai"}]}}
+    )
+    assert model_clients_in(runtime_closure(lock)) == {"sentence-transformers", "openai"}
 
 
 # -- no module opens an IRC connection ------------------------------------------
@@ -148,3 +194,43 @@ def test_the_irc_check_finds_a_planted_connection() -> None:
     assert "imports urllib.request" in faults
     assert "IRC port 6667" in faults
     assert any(f.startswith("IRC line") for f in faults)
+
+
+# -- the client, the CLI and the accounts modules never load psycopg ------------
+
+DRIVER_MODULES = ("psycopg", "psycopg_pool", "psycopg_binary", "psycopg_c")
+
+#: Imports every module of the CLI (each verb group), the client and both accounts modules.
+_IMPORT_PROBE = """
+import importlib, pkgutil, sys
+names = {sys.argv[1]}
+for name in names:
+    importlib.import_module(name)
+import culture_chat.cli as cli
+for info in pkgutil.walk_packages(cli.__path__, "culture_chat.cli."):
+    importlib.import_module(info.name)
+cli._build_parser()
+print(" ".join(sorted(m for m in sys.modules if m.split(".")[0] in {drivers})))
+"""
+
+SURFACES = ("culture_chat.client", "culture_chat.server.accounts")
+
+
+def driver_modules_loaded(extra: tuple[str, ...] = ()) -> set[str]:
+    """Import the surfaces (plus ``extra``) in a fresh interpreter; the driver modules it loaded."""
+    code = _IMPORT_PROBE.replace("{sys.argv[1]}", repr(SURFACES + extra)).replace(
+        "{drivers}", repr(set(DRIVER_MODULES))
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code], cwd=REPO, capture_output=True, text=True, timeout=60
+    )
+    assert done.returncode == 0, done.stderr
+    return set(done.stdout.split())
+
+
+def test_the_client_cli_and_accounts_load_no_psycopg_in_a_fresh_process() -> None:
+    assert driver_modules_loaded() == set()
+
+
+def test_the_fresh_process_check_sees_a_planted_psycopg_import() -> None:
+    assert "psycopg" in driver_modules_loaded(("culture_chat.db.connect",))
