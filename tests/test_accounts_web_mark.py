@@ -17,9 +17,11 @@ def test_the_web_mark_is_set_read_listed_and_cleared(tmp_path) -> None:
     accounts.add("thor-alice")
     assert not accounts.is_web("thor-web")
     accounts.set_web("thor-web", True)
-    assert accounts.is_web("thor-web") and not accounts.is_web("thor-alice")
+    assert accounts.is_web("thor-web")
+    assert not accounts.is_web("thor-alice")
     listed = {a["agent"]: a for a in accounts.list()}
-    assert listed["thor-web"].get("web") is True and "web" not in listed["thor-alice"]
+    assert listed["thor-web"].get("web") is True
+    assert "web" not in listed["thor-alice"]
     accounts.set_web("thor-web", False)
     assert not accounts.is_web("thor-web")
 
@@ -50,7 +52,9 @@ def test_the_cli_marks_an_account_for_the_web_program(tmp_path) -> None:
     listed = cli("accounts", "list", env=env)
     assert "thor-web active web" in listed.stdout
     done = cli("accounts", "web", "thor-web", "--off", env=env)
-    assert done.returncode == 0 and not Accounts(tmp_path / "accounts.json").is_web("thor-web")
+    assert done.returncode == 0
+    assert not Accounts(tmp_path / "accounts.json").is_web("thor-web")
     assert cli("accounts", "web", "thor-nobody", "--on", env=env).returncode == 1
     explained = cli("explain", "accounts", "web", env=env)
-    assert explained.returncode == 0 and "person" in explained.stdout
+    assert explained.returncode == 0
+    assert "person" in explained.stdout

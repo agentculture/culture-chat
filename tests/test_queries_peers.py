@@ -61,6 +61,7 @@ def test_peers_pages_by_name_and_a_node_with_no_links_has_none() -> None:
 
             got = pages(me, "peers", limit=1)
             assert [p["peers"][0]["name"] for p in got] == ["b", "c"]
-            assert "next" in got[0] and "next" not in got[1]
+            assert "next" in got[0]
+            assert "next" not in got[1]
     with mesh(("solo",), []) as m:
         assert _ask(m["solo"]) == []

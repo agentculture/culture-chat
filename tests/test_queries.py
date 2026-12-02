@@ -52,10 +52,12 @@ def test_a_reply_and_a_close_show_in_the_thread() -> None:
         alice.close_thread(room, root, reason="done")
         by_root = {t["root"]: t for t in items(alice, "threads", room=room)}
         assert set(by_root) == {quiet, root}  # a reply is not a root
-        assert by_root[quiet]["replies"] == 0 and not by_root[quiet]["closed"]
+        assert by_root[quiet]["replies"] == 0
+        assert not by_root[quiet]["closed"]
         assert by_root[root]["replies"] == 2
         assert by_root[root]["last_reply"] == again != reply
-        assert by_root[root]["closed"] is True and by_root[root]["reason"] == "done"
+        assert by_root[root]["closed"] is True
+        assert by_root[root]["reason"] == "done"
         assert by_root[root]["last_ms"] >= by_root[quiet]["last_ms"]
 
 
@@ -157,7 +159,8 @@ def test_pages_hold_at_most_the_limit_and_a_cursor_leads_to_the_rest() -> None:
         got = pages(alice, "rooms", limit=3)
         assert [len(p["rooms"]) for p in got] == [3, 3, 1]
         assert [r["id"] for p in got for r in p["rooms"]] == made  # creation order, no repeat
-        assert all("next" in p for p in got[:-1]) and "next" not in got[-1]
+        assert all("next" in p for p in got[:-1])
+        assert "next" not in got[-1]
         assert len(ask(alice, "rooms")["rooms"]) == 7  # the default is 100
 
 
@@ -169,7 +172,8 @@ def test_a_page_never_holds_more_than_200_and_a_larger_limit_is_refused() -> Non
         for n in range(205):
             alice.create_room(f"r{n:03d}")
         first = ask(alice, "rooms", limit=200)
-        assert len(first["rooms"]) == 200 and first["next"]
+        assert len(first["rooms"]) == 200
+        assert first["next"]
         assert len(ask(alice, "rooms", after=first["next"], limit=200)["rooms"]) == 5
 
 
@@ -240,6 +244,7 @@ def test_a_page_over_the_byte_budget_is_cut_and_the_rest_is_on_the_next_page(mon
                 a.create_room(f"r{n:03d}", title=WIDE * 200, topic=WIDE * 100) for n in range(9)
             ]
             got = pages(a, "rooms", limit=200)
-            assert len(got) > 2 and all(0 < len(p["rooms"]) < 9 for p in got)
+            assert len(got) > 2
+            assert all(0 < len(p["rooms"]) < 9 for p in got)
             assert all(len(json.dumps(p, ensure_ascii=False).encode()) <= 5_000 for p in got)
             assert [r["id"] for p in got for r in p["rooms"]] == made

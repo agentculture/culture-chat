@@ -62,9 +62,11 @@ def test_fifty_sessions_stay_open_and_a_slow_reader_delays_nobody(pg_conn, pg_ds
         slow = Stream(web, slow_email, cookies[slow_email], rcvbuf=4096)
         fast = [Stream(web, e, cookies[e]) for e in fast_emails]
         try:
-            assert slow.head() == 200 and slow.next()[0] == "ready"
+            assert slow.head() == 200
+            assert slow.next()[0] == "ready"
             for stream in fast:
-                assert stream.head() == 200 and stream.next()[0] == "ready"
+                assert stream.head() == 200
+                assert stream.next()[0] == "ready"
             # the slow reader reads nothing from here on
             got: dict[int, float] = {}
             lock = threading.Lock()
@@ -109,7 +111,8 @@ def test_fifty_sessions_stay_open_and_a_slow_reader_delays_nobody(pg_conn, pg_ds
             # the slow person reconnects and receives again
             again = Stream(web, slow_email, cookies[slow_email])
             try:
-                assert again.head() == 200 and again.next()[0] == "ready"
+                assert again.head() == 200
+                assert again.next()[0] == "ready"
                 alice.post(room, "barrier three")
                 assert again.chat_until("barrier three")
             finally:

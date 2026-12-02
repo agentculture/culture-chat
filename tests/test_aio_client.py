@@ -50,7 +50,8 @@ def test_a_person_session_reads_rooms_posts_and_receives_events(pg_conn, pg_dsn)
 
         mine, events, code = asyncio.run(run())
         texts = [f["event"]["data"].get("text") for f in events]
-        assert "from alice" in texts and "from ann" in texts
+        assert "from alice" in texts
+        assert "from ann" in texts
         assert any(f["event"]["id"] == mine for f in events)
         assert code in ("not_permitted", "invalid")
 
@@ -131,5 +132,6 @@ def test_the_web_programs_own_session_is_an_agent_at_protocol_2(pg_dsn) -> None:
                 await session.close()
 
         participant, protocol, peers = asyncio.run(run())
-        assert participant == {"kind": "agent", "id": WEB} and protocol == 2
+        assert participant == {"kind": "agent", "id": WEB}
+        assert protocol == 2
         assert peers == []

@@ -101,7 +101,8 @@ def test_a_person_reads_the_members_and_threads_of_a_room_it_may_see(pg_conn, pg
             who = {m["participant"]["id"] for m in items(ann, "members", room=rooms["open"])}
             assert who == {"thor-alice", "thor-bob"}
             texts = items(ann, "threads", room=rooms["open"])
-            assert len(texts) == 1 and texts[0]["replies"] == 0
+            assert len(texts) == 1
+            assert texts[0]["replies"] == 0
 
 
 def test_presence_names_only_those_who_share_a_room_the_person_may_reach(pg_conn, pg_dsn) -> None:
@@ -134,7 +135,8 @@ def test_a_removed_grant_removes_the_room_from_every_answer(pg_conn, pg_dsn) -> 
         rooms = _world(node, pg_conn, stack)
         with open_person(node, ANN) as ann:
             ann.join(rooms["open"])
-            assert items(ann, "rooms") and items(ann, "members", room=rooms["open"])
+            assert items(ann, "rooms")
+            assert items(ann, "members", room=rooms["open"])
         revoke(pg_conn, ANN, rooms["open"])
         with open_person(node, ANN) as ann:  # its sign-in read the registry after revoke
             assert items(ann, "rooms") == []
@@ -221,5 +223,6 @@ def test_a_person_finds_its_one_room_among_many_it_may_not_see(pg_conn, pg_dsn) 
                 f".{parse_id(mine).seq:016d}"
             )  # `mine`'s key, not a hidden room's
             second = ask(ann, "rooms", limit=1, after=first["next"])
-            assert [r["id"] for r in second["rooms"]] == [later] and "next" not in second
+            assert [r["id"] for r in second["rooms"]] == [later]
+            assert "next" not in second
             assert all(r["id"] not in hidden for p in (first, second) for r in p["rooms"])

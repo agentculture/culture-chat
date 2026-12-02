@@ -146,5 +146,6 @@ def test_the_network_check_finds_planted_listeners() -> None:
     )
     faults = network_faults(planted)
     assert "uses AF_INET" in faults
-    assert "calls start_server" in faults and "calls bind" in faults
+    assert "calls start_server" in faults
+    assert "calls bind" in faults
     assert any(f.startswith("imports") for f in faults)

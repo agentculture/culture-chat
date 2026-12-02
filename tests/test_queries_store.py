@@ -131,7 +131,8 @@ def test_presence_rows_page_by_participant_key(store) -> None:
     first = store.presence_rows(None, 3)
     rest = store.presence_rows(first[-1]["key"], 10)
     assert [json.loads(r["key"])["id"] for r in first + rest] == [f"thor-p{n}" for n in range(7)]
-    assert first[0]["status"] is None and first[0]["event"].startswith("thor.")
+    assert first[0]["status"] is None
+    assert first[0]["event"].startswith("thor.")
 
 
 def test_room_keys_page_after_a_key_and_rooms_of_key_reads_membership(store) -> None:

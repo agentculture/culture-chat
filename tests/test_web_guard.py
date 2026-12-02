@@ -61,7 +61,8 @@ def test_a_post_with_another_sites_origin_or_a_wrong_host_is_refused_and_reaches
             assert resp.status == 403, (shape, resp.status, resp.body)
         # a sign-in from another site opens no node session for the person it names
         resp = call(web, "POST", "/api/session", BEN, origin="https://evil.example")
-        assert resp.status == 403 and resp.header("Set-Cookie") is None
+        assert resp.status == 403
+        assert resp.header("Set-Cookie") is None
         assert tap.frames()[before:] == []
         # the same request from the page itself is accepted: the proof would accept the person
         resp = call(web, "POST", "/api/messages", ANN, cookie, {"room": room, "text": "accepted"})
@@ -140,5 +141,7 @@ def test_the_health_route_says_nothing_personal(pg_conn, pg_dsn) -> None:
         _ann_in_general(pg_conn, node)
         sign_in(web, ANN)
         resp = exchange(web.socket, b"GET /health HTTP/1.1\r\nHost: anything\r\n\r\n")
-        assert resp.status == 200 and resp.json() == {"ok": True}
-        assert ANN.encode() not in resp.body and b"thor" not in resp.body
+        assert resp.status == 200
+        assert resp.json() == {"ok": True}
+        assert ANN.encode() not in resp.body
+        assert b"thor" not in resp.body

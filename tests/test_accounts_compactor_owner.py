@@ -21,7 +21,8 @@ def test_the_compactor_mark_is_set_read_listed_and_cleared(tmp_path) -> None:
     accounts.add("thor-alice")
     assert not accounts.is_compactor("thor-compact")
     accounts.set_compactor("thor-compact", True)
-    assert accounts.is_compactor("thor-compact") and not accounts.is_compactor("thor-alice")
+    assert accounts.is_compactor("thor-compact")
+    assert not accounts.is_compactor("thor-alice")
     listed = {a["agent"]: a for a in accounts.list()}
     assert listed["thor-compact"].get("compactor") is True
     accounts.set_compactor("thor-compact", False)
@@ -51,8 +52,10 @@ def test_an_imported_account_carries_neither_and_a_hand_edit_is_not_honoured(tmp
     imported = dict(data["agents"]["thor-x"], compactor=True, owner="ann@example.com")
     data["agents"]["thor-imp"] = dict(imported, imported="irc")
     path.write_text(json.dumps(data))
-    assert not accounts.is_compactor("thor-x") and accounts.owner_of("thor-x") is None
-    assert not accounts.is_compactor("thor-imp") and accounts.owner_of("thor-imp") is None
+    assert not accounts.is_compactor("thor-x")
+    assert accounts.owner_of("thor-x") is None
+    assert not accounts.is_compactor("thor-imp")
+    assert accounts.owner_of("thor-imp") is None
     with pytest.raises(ValueError, match="imported"):
         accounts.set_compactor("thor-imp", True)
     with pytest.raises(ValueError, match="imported"):
@@ -74,10 +77,8 @@ def test_the_cli_sets_the_compactor_mark_and_an_owner(tmp_path) -> None:
     assert "thor-compact active compactor" in listed
     assert "thor-annbot active owner=ann@example.com" in listed
     done = cli("accounts", "owner", "thor-annbot", "--off", env=env)
-    assert (
-        done.returncode == 0
-        and Accounts(tmp_path / "accounts.json").owner_of("thor-annbot") is None
-    )
+    assert done.returncode == 0
+    assert Accounts(tmp_path / "accounts.json").owner_of("thor-annbot") is None
     assert cli("accounts", "owner", "thor-annbot", "--person", "nope", env=env).returncode == 1
     for path in (("accounts", "compactor"), ("accounts", "owner")):
         assert cli("explain", *path, env=env).returncode == 0

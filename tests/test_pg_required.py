@@ -35,7 +35,8 @@ def test_with_the_variable_unset_the_run_stops_with_an_error_naming_it() -> None
     text = done.stdout + done.stderr
     assert done.returncode != 0
     assert f"ERROR: no reachable Postgres for the test suite: set {TEST_DSN_ENV}" in text
-    assert "passed" not in text and "skipped" not in text
+    assert "passed" not in text
+    assert "skipped" not in text
 
 
 def test_with_no_postgres_answering_the_run_stops_with_an_error(pg_admin_dsn: str) -> None:
@@ -45,7 +46,8 @@ def test_with_no_postgres_answering_the_run_stops_with_an_error(pg_admin_dsn: st
     text = done.stdout + done.stderr
     assert done.returncode != 0
     assert f"{TEST_DSN_ENV} could not connect" in text
-    assert "passed" not in text and "skipped" not in text
+    assert "passed" not in text
+    assert "skipped" not in text
 
 
 def _test_jobs() -> list[tuple[str, dict]]:

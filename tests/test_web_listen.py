@@ -50,9 +50,11 @@ def test_the_tcp_listener_check_finds_a_planted_listener() -> None:
 def test_the_socket_is_0600_in_a_private_directory_and_no_tcp_listener_exists() -> None:
     with running_web(Path("/nonexistent/node.sock"), web_env(None, None), {}) as web:
         mode = web.socket.lstat().st_mode
-        assert stat.S_ISSOCK(mode) and stat.S_IMODE(mode) == 0o600
+        assert stat.S_ISSOCK(mode)
+        assert stat.S_IMODE(mode) == 0o600
         parent = web.socket.parent.stat()
-        assert stat.S_IMODE(parent.st_mode) == 0o700 and parent.st_uid == os.getuid()
+        assert stat.S_IMODE(parent.st_mode) == 0o700
+        assert parent.st_uid == os.getuid()
         assert tcp_listeners(web.proc.pid) == set()
         assert exchange(web.socket, b"GET /health HTTP/1.1\r\nHost: x\r\n\r\n").status == 200
         assert web.ready["listen"] == str(web.socket)
@@ -78,7 +80,8 @@ def test_a_directory_wider_than_0700_stops_the_start() -> None:
             os.chmod(wide, mode)
             done = _start(wide / "web.sock", base / "web.json")
             assert done.returncode == 2, done.stderr
-            assert f"{mode:04o}" in done.stderr and str(wide) in done.stderr
+            assert f"{mode:04o}" in done.stderr
+            assert str(wide) in done.stderr
             assert not (wide / "web.sock").exists()
 
 
@@ -112,10 +115,12 @@ def test_a_path_held_by_a_file_or_a_live_socket_is_refused() -> None:
         held = base / "file.sock"
         held.write_text("not a socket")
         done = _start(held, conf)
-        assert done.returncode == 2 and "not a socket" in done.stderr
+        assert done.returncode == 2
+        assert "not a socket" in done.stderr
         live = base / "live.sock"
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as other:
             other.bind(str(live))
             other.listen(1)
             done = _start(live, conf)
-        assert done.returncode == 2 and "already listening" in done.stderr
+        assert done.returncode == 2
+        assert "already listening" in done.stderr
