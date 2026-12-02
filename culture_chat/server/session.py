@@ -60,10 +60,11 @@ class Session:
         self.owner: str | None = None  # for a personal agent: its person's email
         self.guest = False  # never true in this delivery (``access.Guests``)
         self.compactor = False  # the account's compactor mark, as last read
-        #: Whether the account carries the embed mark (read at sign-in), and the rooms it named,
-        #: as last read: such a session sends nothing and reads only those rooms (``access``).
+        #: Whether the account carries the embed mark (read at sign-in): such a session sends
+        #: nothing and reads only the rooms its mark names (``access``).
         self.embed = False
-        self.embed_rooms: frozenset[str] = frozenset()
+        #: The rooms the embed or compactor mark named, as last read (``access.reach``).
+        self.mark_rooms: frozenset[str] = frozenset()
         #: The rooms a person, personal agent or guest may reach; ``None`` for an agent.
         self.reach: access.Reach | None = None
         self.sub: delivery.Subscription | None = None

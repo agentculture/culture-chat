@@ -65,7 +65,7 @@ async def sign_in(session: Session) -> bool:
         session.owner = owner
         session.compactor = _compactor(session, agent)
         rooms = _embed(session, agent)
-        session.embed, session.embed_rooms = rooms is not None, rooms or frozenset()
+        session.embed, session.mark_rooms = rooms is not None, rooms or frozenset()
     else:
         email = person["email"].lower()
         session.participant = {"kind": "person", "email": email}
