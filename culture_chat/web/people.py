@@ -117,6 +117,7 @@ class People:
         self.timeout = timeout
         self._people: dict[str, Person] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        self._lock_users: dict[str, int] = {}  # callers holding or waiting for each lock
 
     def __len__(self) -> int:
         return len(self._people)
@@ -128,29 +129,48 @@ class People:
             person.used = time.monotonic()
             return person.session
         lock = self._locks.setdefault(email, asyncio.Lock())
-        async with lock:
-            person = self._people.get(email)
-            if person is not None and not person.session.closed:
-                return person.session
-            holder: list[Person] = []
-            session = await AsyncSession.open(
-                self.node_socket,
-                self.account,
-                self._credential,
-                person=email,
-                seconds=self.timeout,
-                on_event=lambda frame: holder[0].on_event(frame) if holder else None,
-                on_close=self._closed,
-            )
-            person = Person(email, session)
-            holder.append(person)
-            self._people[email] = person
-            try:
-                await session.subscribe()
-            except NodeError:
+        self._lock_users[email] = self._lock_users.get(email, 0) + 1
+        try:
+            async with lock:
+                person = self._people.get(email)
+                if person is not None and not person.session.closed:
+                    return person.session
+                return await self._open(email)
+        finally:
+            self._lock_users[email] -= 1
+            if not self._lock_users[email]:  # no caller holds or waits for it
+                del self._lock_users[email]
+                del self._locks[email]
+
+    async def _open(self, email: str) -> AsyncSession:
+        """Open and subscribe a node session; kept only when both succeed.
+
+        On any other exit (a refusal, or the request cancelled while it waits) the session is
+        closed and never kept, so no person is left with a session that receives nothing.
+        """
+        holder: list[Person] = []
+        session = await AsyncSession.open(
+            self.node_socket,
+            self.account,
+            self._credential,
+            person=email,
+            seconds=self.timeout,
+            on_event=lambda frame: holder[0].on_event(frame) if holder else None,
+            on_close=self._closed,
+        )
+        person = Person(email, session)
+        holder.append(person)
+        subscribed = False
+        try:
+            await session.subscribe()
+            subscribed = True
+        finally:
+            if not subscribed:
                 await session.close()
-                raise
-            return session
+        if session.closed:  # the node ended it as it answered
+            raise NodeError("closed", "the chat node closed the session")
+        self._people[email] = person
+        return session
 
     async def reader(self, email: str, on_event) -> AsyncSession:
         """A second, short-lived node session for the person, to read a room's history.
