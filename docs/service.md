@@ -272,9 +272,16 @@ on real machines); reboot and check again (NOT VERIFIED).
 Each state file is a few hundred bytes of numbers, ages and yes/no, written atomically with mode
 0600 in the state directory, with the time it was written and the writer's process id. The node
 and each program write one every second while alive (the programs from a heartbeat thread, so a
-long gateway request does not make them look dead). A reader says a program is **not running**
-when its file says it stopped cleanly, its process is gone, or nothing was written for 5 seconds,
-and then shows when it was last seen and the values it last saw, labelled so, never as current.
+long gateway request does not make them look dead). Because the heartbeat writes whether or not
+the program's loop moves, each program's loop also stamps its progress at the start of every pass
+and before each gateway call, with the longest it may take before its next stamp (the wait or the
+gateway call's deadline, 30 seconds for an embedding and 120 for a compaction, plus 60 seconds for
+its bounded node and database calls; `culture_chat/observe/files.py`, `PASS_SECONDS`). A reader
+says a program is **not running** when its file says it stopped cleanly, its process is gone,
+nothing was written for 5 seconds, or its loop made no progress for longer than that bound plus 5
+seconds ("not responding since N seconds": a hung program, whose heartbeat still runs). It then
+shows when it was last seen and the values it last saw, labelled old with their age, never as
+current.
 The age of the copy is counted from the wall time of the node's last successful read, so it grows
 while the node or Postgres is down; the report says which of the two.
 

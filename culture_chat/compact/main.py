@@ -29,7 +29,7 @@ from pathlib import Path
 from culture_chat.client import ChatError
 from culture_chat.compact import asks
 from culture_chat.compact.config import REQUEST, Budgets
-from culture_chat.compact.gateway import ChatGateway
+from culture_chat.compact.gateway import CHAT_SECONDS, ChatGateway
 from culture_chat.compact.load import Budget, Context, Entry
 from culture_chat.compact.stretch import INSTRUCTIONS, transcript
 from culture_chat.embed.gateway import GatewayError
@@ -192,6 +192,8 @@ class Compactor:
             return
         events = self._texts(client, room, stretch)
         self._admitted()
+        if self.reporter is not None:  # the loop's progress, before a call bounded at 120 s
+            self.reporter.progress(CHAT_SECONDS + settings.interval_s)
         try:
             text = self.gateway.compress(settings.model, INSTRUCTIONS, transcript(events))
         except GatewayError as err:
@@ -254,6 +256,8 @@ def run(settings: Settings, log: Callable[[str], None], stop: threading.Event) -
         reporter.start()
     try:
         while not stop.is_set():
+            if reporter is not None:  # the loop's progress: a pass, then the wait
+                reporter.progress(settings.interval_s)
             compactor.step()
             stop.wait(settings.interval_s)
     finally:

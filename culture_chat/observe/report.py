@@ -51,6 +51,7 @@ def _program(state: Path, name: str, now: float) -> dict[str, Any]:
         "running": seen["running"],
         "why_not": seen["why_not"],
         "seen_s_ago": seen["seen_s_ago"],
+        "values_s_ago": seen["values_s_ago"],
         "gateway_hold": bool(fields.get("holding")),
         "hold_reason": fields.get("hold_reason") if fields.get("holding") else None,
         "failing": fields.get("failing") if isinstance(fields.get("failing"), str) else None,
@@ -96,10 +97,11 @@ def _program_line(name: str, program: dict[str, Any]) -> str:
         return f"{name}: not run on this node"
     if not program["running"]:
         waiting = program.get("waiting")
-        last = "" if waiting is None else f", {waiting} waiting when last seen"
+        last = "" if waiting is None else f", {waiting} waiting then"
         return (
             f"{name}: not running ({program['why_not']}), last seen "
-            f"{_ago(program['seen_s_ago'])} ago{last}"
+            f"{_ago(program['seen_s_ago'])} ago; its values are old, from "
+            f"{_ago(program['values_s_ago'])} ago{last}"
         )
     bits = ["running"]
     if "waiting" in program:

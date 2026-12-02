@@ -25,7 +25,7 @@ from pathlib import Path
 from culture_chat.client import ChatError
 from culture_chat.db import DatabaseError
 from culture_chat.embed.follow import Follower, Message
-from culture_chat.embed.gateway import MODEL, Gateway, GatewayError
+from culture_chat.embed.gateway import EMBED_SECONDS, MODEL, Gateway, GatewayError
 from culture_chat.embed.vectors import Vectors
 from culture_chat.observe.files import EMBED_FILE, Reporter
 
@@ -133,6 +133,8 @@ class Embedder:
         return "done"
 
     def _embed(self, message: Message) -> None:
+        if self.reporter is not None:  # the loop's progress, before a call bounded at 30 s
+            self.reporter.progress(EMBED_SECONDS + self.settings.interval_s)
         try:
             vector = self.gateway.embed(message.text)
         except GatewayError as err:
@@ -152,6 +154,8 @@ def run(settings: Settings, log: Callable[[str], None], stop: threading.Event) -
             reporter.start()
         try:
             while not stop.is_set():
+                if reporter is not None:  # the loop's progress: a pass, then the wait
+                    reporter.progress(settings.interval_s)
                 embedder.step()
                 stop.wait(settings.interval_s)
         finally:
