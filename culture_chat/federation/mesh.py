@@ -12,8 +12,14 @@ trust list, or whose key no longer matches the entry, is closed with ``bye``
 ``policy``; an invalid list closes every link. When the list gains a node, a
 neighbour that sent events of that origin which were refused as
 ``unknown_origin`` has its link closed the same way, and the next link asks it
-(``resume``) to replay from before the first of them. A peer removed from the
-peers file is no longer dialled, and a link this node dialled to it is closed.
+(``resume``) to replay from before the first of them. The point is kept on disk (design
+record Decision 8, ``store/linkstate.py``): the gain moves the neighbour's cursor back to
+it, so it holds across a restart, and an origin admitted while the node was stopped is
+replayed when it starts. A peer removed from the peers file is no longer dialled, and a
+link this node dialled to it is closed.
+
+Events kept aside for a room this node was added to (Decision 7, ``replay.py``) are judged
+when a ``room.scope`` admits the node, and again at start, for any a stop interrupted.
 """
 
 from __future__ import annotations
@@ -26,12 +32,12 @@ import ssl
 from pathlib import Path
 from typing import Any
 
-from culture_chat.federation import tlsctx
+from culture_chat.federation import replay, tlsctx
 from culture_chat.federation.audit import Audit, write_status
 from culture_chat.federation.dial import Dialler
 from culture_chat.federation.link import Link
 from culture_chat.federation.trust import TrustList, parse_address, read_peers
-from culture_chat.federation.watch import PeersWatch, Rewinds, TrustWatch
+from culture_chat.federation.watch import PeersWatch, TrustWatch
 from culture_chat.protocol.contract import problems
 from culture_chat.protocol.framing import MAX_LINE, decode, encode
 from culture_chat.server.node import SOFTWARE, Node
@@ -43,7 +49,6 @@ TRUST_CHECK_EVERY = 1.0
 #: Connections accepted but not yet a link (TLS handshake and ``hello``); one more is
 #: closed at once.
 MAX_PENDING = 32
-_FROM_STORE = object()
 
 
 class Mesh:
@@ -54,8 +59,7 @@ class Mesh:
         self.cert = state / "link.crt"
         self._trust_watch = TrustWatch(self.trust_path)
         self._peers_watch = PeersWatch(self.peers_path)
-        self.rewinds = Rewinds()
-        self._resume_from: dict[str, Any] = {}
+        self._noted: set[tuple[str, str]] = set()  # rewind points written since start
         self.links: dict[str, Link] = {}
         self.diallers: dict[str, Dialler] = {}
         self.audit = Audit(state)
@@ -90,21 +94,29 @@ class Mesh:
             self._replay_refused(gained)
 
     def _replay_refused(self, gained: set[str]) -> None:
-        for peer, point in self.rewinds.take(gained).items():
-            held = self._resume_from.get(peer, _FROM_STORE)
-            if held is _FROM_STORE or (held is not None and _before(point, held)):
-                self._resume_from[peer] = point
+        """Move back, on disk, the cursor of each neighbour that sent events of a gained
+        origin, and close its link so the next one resumes from there."""
+        self._noted = {(peer, origin) for peer, origin in self._noted if origin not in gained}
+        for peer in sorted(self.node.store.take_rewinds(gained)):
             link = self.links.get(peer)
             if link is not None:
                 link.close("policy", "the trust list gained an origin; resuming from earlier")
 
     def note_unknown_origin(self, peer: str, origin: str, before: Cursor | None) -> None:
-        self.rewinds.note(peer, origin, before)
+        if (peer, origin) not in self._noted:  # the store keeps only the first point anyway
+            self.node.store.note_rewind(peer, origin, before)
+            self._noted.add((peer, origin))
 
     def resume_point(self, peer: str) -> Cursor | None:
-        """Where the next link to ``peer`` asks it to replay from (a rewind is taken once)."""
-        held = self._resume_from.pop(peer, _FROM_STORE)
-        return self.node.store.cursor(peer) if held is _FROM_STORE else held
+        """Where the next link to ``peer`` asks it to replay from: the cursor on disk."""
+        return self.node.store.cursor(peer)
+
+    def admit(self, room: str) -> list[str]:
+        """Judge the events kept aside for ``room`` if a ``room.scope`` now admits this node."""
+        return replay.admit(self.node, room, self.trust, self._kept_refused)
+
+    def _kept_refused(self, via: str, code: str, event: dict[str, Any], detail: str) -> None:
+        self.refuse(via, code, event, detail)
 
     def context(self, server: bool) -> ssl.SSLContext:
         return tlsctx.context(
@@ -123,6 +135,8 @@ class Mesh:
             self._server = await asyncio.start_server(self._accept, host, port, limit=MAX_LINE)
             self.port = self._server.sockets[0].getsockname()[1]
         self._check_files()
+        for room in self.node.store.held_rooms():  # kept, then stopped before judged
+            self.admit(room)
         self._tasks.append(asyncio.create_task(self._watch()))
         self.changed()
 
@@ -299,10 +313,6 @@ def _hello_problem(hello: dict[str, Any], peer: str) -> tuple[str, str] | None:
     if hello["node"] != peer:
         return "policy", f"the trust list names this key {peer}, not {hello['node']}"
     return None
-
-
-def _before(point: Cursor | None, held: Cursor) -> bool:
-    return point is None or point.position < held.position
 
 
 async def start(node: Node, state: Path, key_path: Path, listen: str | None) -> Mesh | None:

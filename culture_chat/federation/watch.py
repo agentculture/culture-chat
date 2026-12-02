@@ -5,9 +5,8 @@ last read, so a rewrite within one tick of the clock is still seen. The mesh
 checks both files every :data:`culture_chat.federation.mesh.TRUST_CHECK_EVERY`
 seconds, and the trust list also at each use (each connection, event and send).
 
-:class:`Rewinds` remembers, per neighbour, where its log stood before the first
-event it sent whose origin this node did not trust, so that when the trust list
-later gains that origin the neighbour can be asked to replay from there.
+Where a neighbour's log stood before the first event of an origin this node did not trust
+is kept on disk, in the store (``store/linkstate.py``, design record Decision 8).
 """
 
 from __future__ import annotations
@@ -16,7 +15,6 @@ import logging
 from pathlib import Path
 
 from culture_chat.federation.trust import TrustError, TrustList, read_peers
-from culture_chat.store import Cursor
 
 log = logging.getLogger(__name__)
 
@@ -76,28 +74,3 @@ class PeersWatch:
             log.exception("the peers file is invalid; the peers read before are kept")
             return False
         return True
-
-
-class Rewinds:
-    """Per neighbour and origin: the neighbour's cursor before the first refused event."""
-
-    def __init__(self) -> None:
-        self._points: dict[str, dict[str, Cursor | None]] = {}
-
-    def note(self, peer: str, origin: str, before: Cursor | None) -> None:
-        self._points.setdefault(peer, {}).setdefault(origin, before)
-
-    def take(self, gained: set[str]) -> dict[str, Cursor | None]:
-        """For each neighbour that sent events of a gained origin, the earliest point."""
-        found: dict[str, Cursor | None] = {}
-        for peer, origins in self._points.items():
-            points = [origins.pop(o) for o in sorted(gained & set(origins))]
-            if points:
-                found[peer] = _earliest(points)
-        return found
-
-
-def _earliest(points: list[Cursor | None]) -> Cursor | None:
-    if any(p is None for p in points):
-        return None  # from the beginning of the neighbour's log
-    return min(points, key=lambda p: p.position)
