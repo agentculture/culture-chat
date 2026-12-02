@@ -232,9 +232,13 @@ def _registry(config: Config) -> Registry | None:
     """The registry copy when the node has a database; psycopg is loaded only then."""
     if not config.database:
         return None
-    from culture_chat.db.registry import RegistryReader
+    from culture_chat.db.registry import GrantWriter, RegistryReader
 
-    return Registry(RegistryReader(config.database), **(config.registry_settings or {}))
+    return Registry(
+        RegistryReader(config.database),
+        write_grant=GrantWriter(config.database),
+        **(config.registry_settings or {}),
+    )
 
 
 def _lock(state: Path) -> int:
@@ -325,6 +329,8 @@ async def _listen(config: Config, node: Node, on_ready: Callable[[dict[str, Any]
         watcher.cancel()
         if refresher is not None:
             refresher.cancel()
+        if registry is not None:
+            registry.close()
         listener.close()
         server.stop()
         if links is not None:

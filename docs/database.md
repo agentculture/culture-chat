@@ -18,7 +18,9 @@ A node started with `CULTURE_CHAT_PG_DSN` (in a service, from `<state>/db.env`, 
 under the advisory lock on its first connection, and then reads `people` and `grants`
 every 0.25 seconds into an in-memory copy (`culture_chat/db/registry.py`, read in a thread
 of its own; `culture_chat/server/registry.py` holds the copy). It never calls Postgres on
-its event loop. What it decides from the copy, and what happens while Postgres cannot be
+its event loop. The node's one write is the grant of a room's creator, `GrantWriter` in the same
+module, in a thread of its own and over its own connection
+([`protocol/client-v2.md`](protocol/client-v2.md), "A person creates a room"). What it decides from the copy, and what happens while Postgres cannot be
 read (open person sessions go on for at most 10 minutes, new ones are refused, agents and
 links are not affected), is in [`protocol/client-v2.md`](protocol/client-v2.md). A failure
 is logged once, as one line without the address or password, and again when the database

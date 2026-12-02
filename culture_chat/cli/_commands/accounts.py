@@ -131,7 +131,8 @@ Exit 1 for an unknown account.
 Makes an account added with `accounts add` the personal agent of a person
 (`--person <email>`), or an ordinary agent again (`--off`). A personal agent signs in
 as any agent does, reaches only the rooms its person holds a grant for in the
-registry of people (none on a node without a database), creates no room, and is sent
+registry of people (none on a node without a database), creates a room only where its
+person may (the room is then its person's, in the registry), and is sent
 a post that mentions it only when its person wrote it
 (`docs/protocol/client-v2.md`). A change closes the account's open sessions. An
 imported account cannot carry an owner (exit 1); exit 1 for an unknown account or an

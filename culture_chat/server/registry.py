@@ -16,6 +16,17 @@ depends on any of this. After :data:`MAX_STALE` seconds (10 minutes, the owner's
 listeners close every person session, and new ones are refused until a read succeeds. The
 expiry is checked on the loop on every tick, so a read that hangs cannot postpone it.
 
+A room's creator is the one grant the node itself adds. A person holds grants per room id, and
+a room's id is the id of its ``room.create`` event, so the grant cannot exist before the room.
+The node therefore (1) adds the grant to its copy at once (:meth:`Registry.expect`, before the
+event is delivered, so the creator is sent its own room), (2) writes the row to Postgres off the
+loop (:meth:`Registry.record`, the registry stays the one source), and (3) keeps the added grant
+in the copy until a read that *started after the write finished* has been swapped in: from then
+on Postgres alone decides, so an operator who removes the row takes the room from its creator
+like any other, and no refresh, however it is timed against the write, can take the grant away
+early. A write that fails is retried every :data:`RETRY_EVERY` seconds while the node runs, and
+the grant stays in the copy meanwhile; only a restart of the node before it succeeds loses it.
+
 Standard library only: the reader is a plain function (``culture_chat.db.registry``), so this
 module never loads psycopg.
 """
@@ -42,8 +53,14 @@ SIGNIN_WAIT = 5.0
 REFRESH_ENV = "CULTURE_CHAT_REGISTRY_REFRESH"
 MAX_STALE_ENV = "CULTURE_CHAT_REGISTRY_MAX_STALE"
 
+#: Seconds before a write of a creator's grant that failed is tried again.
+RETRY_EVERY = 1.0
+#: Seconds a creation waits for the write of the creator's grant before it is answered anyway.
+WRITE_WAIT = 3.0
+
 Row = tuple[str, str, "str | None"]  # (email, state, room or None)
 Reader = Callable[[], Iterable[Row]]
+GrantWriter = Callable[[str, str], None]  # (email, room): record the grant in Postgres
 
 
 @dataclass(frozen=True)
@@ -120,11 +137,18 @@ class Registry:
         every: float = REFRESH_EVERY,
         max_stale: float = MAX_STALE,
         signin_wait: float = SIGNIN_WAIT,
+        write_grant: GrantWriter | None = None,
+        retry_every: float = RETRY_EVERY,
         clock: Callable[[], float] = time.monotonic,
         log: Callable[[str], None] = _log,
     ):
         self.read, self.every, self.max_stale = read, every, max_stale
         self.signin_wait, self.clock, self.log = signin_wait, clock, log
+        self.write_grant, self.retry_every = write_grant, retry_every
+        #: Grants the node added for a room's creator: (email, room) -> the number of the first
+        #: read that started after the row was written (``None`` while it is not written).
+        self._added: dict[tuple[str, str], int | None] = {}
+        self._retry: asyncio.Task | None = None
         self.copy = Snapshot()
         self.last_ok: float | None = None  # when the last successful read started
         self.failing: str | None = None  # why the last read failed, while it does
@@ -146,8 +170,68 @@ class Registry:
 
     def may_see(self, email: str, room: str | None) -> bool:
         """Whether the person holds a grant for ``room`` in the copy (and the copy is usable)."""
-        grants = self.copy.grants.get(email.lower(), frozenset())
-        return self.approved(email) and room in grants
+        email = email.lower()
+        held = room in self.copy.grants.get(email, frozenset()) or (email, room) in self._added
+        return self.approved(email) and held
+
+    def expect(self, email: str, room: str) -> None:
+        """Add the creator's grant to the copy now (on the loop, no I/O); see the module text."""
+        self._added[(email.lower(), room)] = None
+
+    async def record(self, email: str, room: str) -> bool:
+        """Write the creator's grant to Postgres off the loop, waiting at most
+        :data:`WRITE_WAIT`; ``False`` when it could not be written (it is retried, and the
+        copy keeps it meanwhile). Call :meth:`expect` first."""
+        item = (email.lower(), room)
+        if self.write_grant is None:
+            return False
+        if await self._try(item):
+            self._written(item)
+            return True
+        self.log("cannot write the grant for a new room yet; it is retried")
+        self._retry_later()
+        return False
+
+    def _write_one(self, item: tuple[str, str]) -> list:
+        assert self.write_grant is not None
+        self.write_grant(*item)
+        return []
+
+    def _written(self, item: tuple[str, str]) -> None:
+        """The row is in Postgres: the first read to start from now on settles the grant."""
+        if item in self._added:
+            self._added[item] = self._reads + 1
+
+    def _retry_later(self) -> None:
+        if self._retry is None or self._retry.done():
+            self._retry = asyncio.get_running_loop().create_task(self._retrying())
+
+    async def _retrying(self) -> None:
+        """Try again, each unwritten grant in turn, until all are written."""
+        while True:
+            pending = [item for item, need in self._added.items() if need is None]
+            if not pending:
+                return
+            await asyncio.sleep(self.retry_every)
+            for item in pending:
+                if await self._try(item):
+                    self._written(item)
+
+    async def _try(self, item: tuple[str, str]) -> bool:
+        """One write off the loop, waiting at most :data:`WRITE_WAIT`; whether it succeeded."""
+        loop = asyncio.get_running_loop()
+        done = _in_thread(loop, lambda: self._write_one(item))
+        try:
+            await asyncio.wait_for(asyncio.shield(done), WRITE_WAIT)
+        except Exception:  # the connection, or the wait: the retry loop tries again
+            done.add_done_callback(lambda f: f.exception())  # a late failure is read, not lost
+            return False
+        return True
+
+    def close(self) -> None:
+        """Stop retrying a write (the node is stopping)."""
+        if self._retry is not None:
+            self._retry.cancel()
 
     def age(self) -> float | None:
         """Seconds since the last successful read started; ``None`` before the first."""
@@ -207,6 +291,11 @@ class Registry:
                     "the last copy, new ones are refused"
                 )
             self.failing = why
+        if error is None:  # a read that began after the write has the row, or it was removed
+            for item in [
+                i for i, need in self._added.items() if need is not None and need <= number
+            ]:
+                del self._added[item]
         for _, future in [w for w in self._waiters if w[0] <= number]:
             if not future.done():
                 future.set_result(error is None)

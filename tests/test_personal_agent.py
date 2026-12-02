@@ -50,7 +50,6 @@ def test_a_personal_agent_reaches_only_the_rooms_its_person_holds_a_grant_for(
             pass
         with alice, agent(node, BOT) as bot:
             assert _code(bot.join, other) == "not_permitted"
-            assert _code(bot.create_room, "bots") == "not_permitted"
             bot.join(granted)
             bot.subscribe()
             elsewhere = alice.post(other, "hey bot", mentions=[ME])

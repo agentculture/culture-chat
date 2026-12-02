@@ -84,6 +84,9 @@ class Asker:
     may_use: Callable[[str | None], bool] | None = None
     is_bridge: Callable[[], bool] = _no
     is_compactor: Callable[[], bool] = _no
+    #: Whether a person or personal agent may create a room now: its person is approved and the
+    #: node has a registry to hold the grant (an agent with no owner needs neither).
+    may_create: Callable[[], bool] = _no
 
 
 def check(
@@ -175,6 +178,8 @@ def _check_close(ask: _Ask) -> None:
 
 
 def _check_create(ask: _Ask) -> None:
+    if ask.asker.role != AGENT and not ask.asker.may_create():
+        raise Refusal("not_permitted", "this session may not create a room now")
     _scope_has_home(ask.data["scope"], ask.node)
     if ask.store.room_by_name(ask.data["name"]) is not None:
         raise Refusal("invalid", f"this node already holds a room named {ask.data['name']}")
@@ -241,9 +246,9 @@ class Rule(NamedTuple):
 #: Every event type of the contract. A type with no entry is refused (``check``).
 EVENT_RULES: dict[str, Rule] = {
     "node.start": Rule(frozenset(), False, _check_node_start),
-    "room.create": Rule(_AGENT, False, _check_create),
-    "room.update": Rule(_AGENT, True, _check_update),
-    "room.scope": Rule(_AGENT, True, _check_scope),
+    "room.create": Rule(_GRANTED, False, _check_create),
+    "room.update": Rule(_GRANTED, True, _check_update),
+    "room.scope": Rule(_GRANTED, True, _check_scope),
     "member.join": Rule(_ANYONE, True, _check_join),
     "member.leave": Rule(_ANYONE, True, _check_leave),
     "message.post": Rule(_ANYONE, True, _check_post),

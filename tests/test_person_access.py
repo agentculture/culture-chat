@@ -111,14 +111,13 @@ def test_a_person_joins_and_posts_only_where_granted(pg_conn, pg_dsn) -> None:
             ann.leave(granted)
 
 
-def test_a_person_creates_no_room_and_never_changes_one(pg_conn, pg_dsn) -> None:
+def test_a_person_never_changes_a_room_it_does_not_own(pg_conn, pg_dsn) -> None:
     add_person(pg_conn, ANN)
     with person_node(pg_dsn) as node:
         alice, room = room_with(node, "alices")
         grant(pg_conn, ANN, room)
         with alice, open_person(node, ANN) as ann:
-            assert _code(ann.create_room, "anns") == "not_permitted"
-            ann.join(room)
+            ann.join(room)  # creating a room is allowed now: tests/test_person_creates_room.py
             assert _code(ann.send, "room.update", {"topic": "mine"}, room=room) == "not_permitted"
             scope = {"scope": {"mode": "listed", "nodes": ["thor"]}}
             assert _code(ann.send, "room.scope", scope, room=room) == "not_permitted"

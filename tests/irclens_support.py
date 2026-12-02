@@ -40,6 +40,10 @@ BARRED = tuple(addr(n) for n in (*REMOVED, BANNED_USER, BANNED_ONLY))
 PEOPLE_TOTAL = len(APPROVED) + len(INVITED) + len(REMOVED) + 2
 
 
+#: Every channel the grants of the synthetic copy name.
+CHANNELS = ("#Ops", "#general", "#bad name", "#Dev", "#dev")
+
+
 def build(path: Path) -> Path:
     con = sqlite3.connect(path)
     con.executescript(SCHEMA)

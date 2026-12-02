@@ -57,19 +57,38 @@ a grant of another kind, or of a person with no row in `users`. Each is counted 
 under `not_carried_by_reason`, so carried plus not carried equals the copy's grants.
 irc-lens `admin` role has no counterpart in the chat's registry and is not carried.
 
-The room of a grant is made by the protocol's rule (`protocol/v1.md`): `#Name` becomes `name`.
-A channel that gives no valid room name, and two channels that give the same name, are
-reported (`rooms.unmappable`, `rooms.conflicts`) and their grants are not carried until the
-operator decides: `--room-map FILE`, a JSON object of channel to room value, such as
-`{"#Bad Name": "bad-name"}`, overrides the rule for the channels it names, and its value is
-written as it is.
+A grant's `room` is compared with a room's **id** (the id of its `room.create` event,
+`protocol/v1.md`), so the import writes ids and never names. Which room a channel is:
 
-**Open question for the owner.** A grant's `room` is compared with a room's **id** (the id of
-its `room.create` event, `protocol/v1.md`), and ids exist only once the node has created the
-rooms. The default mapping writes the room's **name**, so a grant made by name opens nothing
-until the owner decides how rooms are created and how grants reach their ids: the mapping file
-can carry the id once it is known, or a later step can resolve names to ids. Nothing guesses
-this silently; the import carries the name and says so.
+1. a channel the `--room-map FILE` names (a JSON object of channel to room id, such as
+   `{"#Bad Name": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.3"}`) takes the file's value, written as
+   it is;
+2. any other `#Name` becomes the room name `name` by the protocol's rule (`protocol/v1.md`),
+   and the **running node** says which room has that name.
+
+**How the import learns the ids.** It asks the running node for its rooms: the `rooms` query
+of an agent session at client protocol 2 (`culture_chat/query_client.py`), the same session
+every chat verb opens (`--as`, `--credential-file`, `--socket`; use an account with no owner,
+which is shown every room). The answer is turned into a map of room name to ids and passed to
+the import (`people_import.run_import`). Chosen over opening the node's SQLite store: the
+node is the one program that reads its store, the query applies the node's own rules, and
+the database package imports nothing of the node. The node must be running, and is asked only
+when a channel is left to the rule; when the mapping file names every channel, no node is
+asked. A node that cannot be reached is an error before anything is written.
+
+**What is not carried.** A grant is not carried, and its room name is counted and listed in
+the report (room names, never an address unless `--list` asks), when:
+
+- the node has no room of that name (`rooms.no_room`): create the room, run the import again;
+- the node has more than one room of that name (`rooms.ambiguous`): decide which with
+  `--room-map`;
+- the channel gives no valid room name (`rooms.unmappable`), or two channels give the same
+  name (`rooms.conflicts`): decide with `--room-map`.
+
+The import is idempotent, so a later run carries what an earlier one could not and changes
+nothing else. Each such grant is also counted under `not_carried_by_reason.room_not_mapped`.
+Rows an older version of the import wrote with a room **name** open nothing; they are counted
+as `absent_from_source` and kept, and the operator removes them.
 
 ## Running it
 
@@ -80,7 +99,8 @@ records:
 ```bash
 culture-chat people counts --from /path/to/copy.sqlite        # before
 culture-chat people import --from /path/to/copy.sqlite --dry-run   # counts, writes nothing
-culture-chat people import --from /path/to/copy.sqlite [--room-map rooms.json]
+culture-chat people import --from /path/to/copy.sqlite --as ID --credential-file F \
+    --socket S [--room-map rooms.json]
 culture-chat people counts --from /path/to/copy.sqlite        # after: compare
 ```
 
@@ -89,6 +109,7 @@ culture-chat people counts --from /path/to/copy.sqlite        # after: compare
 - `--dry-run` runs the whole write and rolls it back, so it prints the counts a real run would.
 - The write is one transaction: a failure leaves the registry as it was.
 - The output holds counts; an address is printed only with `--list`. Room names are printed.
+  A channel whose room does not exist yet is listed by name; create the room and run it again.
 - It is idempotent: a second run reports everything `unchanged`. Grants in the registry that
   the copy no longer has are kept and counted (`grants.absent_from_source`); revoke them in
   the chat.
@@ -105,3 +126,5 @@ example.com addresses) with exactly four people who may not sign in: two `remove
 approved in `users` but banned, one only in `bans`. It shows the counts before and after, the
 four refused by a real node (with the person sign-in helpers), the password hash never
 selected and never in any table, idempotence, the dry run, one transaction, and the room rules.
+`tests/test_people_import_node.py` runs the import against a real node: ids from the node, a
+room created between two runs, and no node asked when the mapping file names every channel.

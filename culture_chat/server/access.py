@@ -102,7 +102,19 @@ def asker(session: Session) -> Asker:
         limit.room_ok if limit is not None else None,
         session.is_bridge if agent else _no,
         (lambda: _compactor(session)) if agent else _no,
+        (lambda: creator(session) is not None) if not agent else _no,
     )
+
+
+def creator(session: Session) -> str | None:
+    """The email whose grant a room this session creates is recorded for (a person's own, or a
+    personal agent's person's), while that person is approved and the node has a registry to
+    hold the grant; else ``None``. An agent with no owner creates by the rooms' own rules."""
+    email = session.person or session.owner
+    registry = session.server.registry
+    if email is None or registry is None or not registry.approved(email):
+        return None
+    return email
 
 
 def _no() -> bool:

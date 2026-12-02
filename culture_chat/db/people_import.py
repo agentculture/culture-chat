@@ -121,15 +121,18 @@ def run_import(
     conn: Any,
     src: Source,
     overrides: dict[str, str] | None = None,
+    node_rooms: dict[str, list[str]] | None = None,
     *,
     list_people: bool = False,
 ) -> dict[str, Any]:
     """Write the carried data through ``conn`` (not committed) and report counts.
 
-    The report has no address unless ``list_people`` is true.
+    ``node_rooms`` is the node's rooms, name to ids (``culture_chat.db.irclens_source.map_rooms``
+    says what it is for); the caller learns it from the running node. The report has no address
+    unless ``list_people`` is true.
     """
     channels = {r for _e, kind, r, _l in src.grants if kind == "channel"}
-    rooms, problems = map_rooms(channels, overrides or {})
+    rooms, problems = map_rooms(channels, overrides or {}, node_rooms)
     report: dict[str, Any] = {
         "people": _write_people(conn, src),
         "grants": _write_grants(conn, src, rooms),

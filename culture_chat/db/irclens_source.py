@@ -146,14 +146,22 @@ def load_room_map(path: str | Path | None) -> dict[str, str]:
     return data
 
 
-def map_rooms(channels: set[str], overrides: dict[str, str]) -> tuple[dict[str, str], dict]:
-    """Channel to room value, and what could not be mapped (``unmappable``, ``conflicts``).
+def map_rooms(
+    channels: set[str], overrides: dict[str, str], node_rooms: dict[str, list[str]] | None = None
+) -> tuple[dict[str, str], dict]:
+    """Channel to room **id**, and what could not be mapped.
 
-    By default ``#Name`` becomes ``name`` (the protocol's rule, ``docs/protocol/v1.md``): no
-    ``#``, ASCII letters lowercased, and the result must match the room name pattern. Two
-    channels with the same result are a conflict and neither is mapped. A mapping file's value
-    is used as it is for the channel it names.
+    A grant's room is compared with a room's id (the id of its ``room.create`` event), so the
+    value written is an id, never a name. A channel the mapping file names takes the file's
+    value as it is. Any other ``#Name`` becomes the room name ``name`` by the protocol's rule
+    (``docs/protocol/v1.md``: no ``#``, ASCII letters lowercased, and the result must match the
+    room name pattern), and ``node_rooms`` (room name to the ids of the rooms of that name, as
+    the node's ``rooms`` query gives them) says which room that is. Not mapped, and reported
+    by name: ``unmappable`` (no valid name), ``conflicts`` (two channels with one name),
+    ``no_room`` (the node has no room of that name) and ``ambiguous`` (it has more than one);
+    their grants are not carried, and a later run carries them once the room exists.
     """
+    node_rooms = node_rooms or {}
     mapped: dict[str, str] = {}
     unmappable: list[str] = []
     by_name: dict[str, list[str]] = {}
@@ -167,10 +175,20 @@ def map_rooms(channels: set[str], overrides: dict[str, str]) -> tuple[dict[str, 
             by_name.setdefault(name, []).append(channel)
         else:
             unmappable.append(channel)
-    conflicts = []
+    conflicts, no_room, ambiguous = [], [], []
     for name, group in sorted(by_name.items()):
+        ids = node_rooms.get(name, [])
         if len(group) > 1:
             conflicts.append(sorted(group))
+        elif not ids:
+            no_room.append(name)
+        elif len(ids) > 1:
+            ambiguous.append(name)
         else:
-            mapped[group[0]] = name
-    return mapped, {"unmappable": unmappable, "conflicts": conflicts}
+            mapped[group[0]] = ids[0]
+    return mapped, {
+        "unmappable": unmappable,
+        "conflicts": conflicts,
+        "no_room": no_room,
+        "ambiguous": ambiguous,
+    }
