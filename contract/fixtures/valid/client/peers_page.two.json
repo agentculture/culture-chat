@@ -1,0 +1,16 @@
+{
+  "frame": "peers_page",
+  "request": "q3",
+  "peers": [
+    {
+      "name": "atlas",
+      "state": "up",
+      "caught_up": true
+    },
+    {
+      "name": "cirrus",
+      "state": "down",
+      "caught_up": false
+    }
+  ]
+}

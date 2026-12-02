@@ -85,6 +85,13 @@ def reach(session: Session) -> Reach | None:
     return Reach(lambda room: registry.may_see(email, room), mention_from)
 
 
+def may_see(session: Session, room: str | None) -> bool:
+    """Whether the session may use ``room`` now: the one test every query shares with delivery
+    and the send rules (``Reach.room_ok``). An agent with no owner has no reach: every room."""
+    limit = session.reach
+    return True if limit is None else limit.room_ok(room)
+
+
 def asker(session: Session) -> Asker:
     """The session as the send rules read it."""
     limit = session.reach

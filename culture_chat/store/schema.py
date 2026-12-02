@@ -20,6 +20,9 @@ CREATE TABLE IF NOT EXISTS log (
 );
 CREATE INDEX IF NOT EXISTS log_room_order ON log (room, okey);
 CREATE INDEX IF NOT EXISTS log_thread_order ON log (thread, okey) WHERE thread IS NOT NULL;
+-- Thread roots (client protocol 2, the `threads` query): a message with no thread of its own.
+CREATE INDEX IF NOT EXISTS log_roots ON log (room, okey)
+    WHERE type = 'message.post' AND thread IS NULL;
 -- One row: the hybrid logical clock's last adopted value.
 CREATE TABLE IF NOT EXISTS clock (
     only INTEGER PRIMARY KEY CHECK (only = 1),
@@ -60,6 +63,7 @@ CREATE TABLE IF NOT EXISTS threads (
     id TEXT PRIMARY KEY, room TEXT NOT NULL, replies INTEGER NOT NULL DEFAULT 0,
     closed_okey TEXT, closed_event TEXT, closed_reason TEXT
 );
+CREATE INDEX IF NOT EXISTS threads_by_room ON threads (room);
 CREATE TABLE IF NOT EXISTS presence (
     participant TEXT PRIMARY KEY, state TEXT NOT NULL, status TEXT, event_id TEXT NOT NULL,
     okey TEXT NOT NULL

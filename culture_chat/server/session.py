@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from culture_chat.protocol.contract import ROOMLESS_TYPES, problems
 from culture_chat.protocol.framing import FrameError, decode, encode
-from culture_chat.server import access, delivery, rules, signin
+from culture_chat.server import access, delivery, queries, rules, signin
 from culture_chat.server.accounts import AccountsFileError
 from culture_chat.server.rules import Refusal, check
 from culture_chat.store import StoredEvent
@@ -40,7 +40,12 @@ class Closed(Exception):
 
 class Session:
     #: The handler of each frame a client sends once signed in (``rules.CLIENT_FRAMES``).
-    HANDLERS = {"send": "on_send", "subscribe": "on_subscribe", "ping": "on_ping"}
+    HANDLERS = {
+        "send": "on_send",
+        "subscribe": "on_subscribe",
+        "ping": "on_ping",
+        **dict.fromkeys(rules.QUERY_FRAMES, "on_query"),
+    }
 
     def __init__(self, server: Server, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
         self.server, self.node, self.store = server, server.node, server.node.store
@@ -179,10 +184,12 @@ class Session:
             return False
         kind = frame.get("frame")
         rule = rules.CLIENT_FRAMES.get(kind) if isinstance(kind, str) else None
-        if rule is None or not rule.after_hello:
+        if rule is None or not rule.after_hello or rule.protocol > self.protocol:
             self.error("invalid", f"a client does not send {kind!r} frames")
         elif self.guest and not rule.guest:
             self.error("not_permitted", f"a guest does not send {kind!r} frames")
+        elif access.role(self) not in rule.roles:
+            self.error("not_permitted", f"a {access.role(self)} does not send {kind!r} frames")
         else:
             done = getattr(self, self.HANDLERS[kind])(frame)
             if done is not None:
@@ -194,6 +201,20 @@ class Session:
             self.error("invalid", "a ping carries a nonce")
         else:
             self.write({"frame": "pong", "nonce": frame["nonce"]})
+
+    async def on_query(self, frame: dict[str, Any]) -> None:
+        """Answer a query frame of client protocol 2 (``culture_chat/server/queries.py``)."""
+        request = frame.get("request")
+        wrong = problems(f"client.json#/$defs/{frame['frame']}", frame)
+        if wrong:
+            self.error("invalid", wrong[0], request)
+            return
+        try:
+            page = await queries.answer(self, frame)
+        except Refusal as refusal:
+            self.error(refusal.code, refusal.detail, request)
+            return
+        self.write(page)
 
     # -- send ---------------------------------------------------------------
 

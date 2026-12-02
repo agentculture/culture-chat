@@ -1,0 +1,13 @@
+{
+  "frame": "members_page",
+  "room": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.2",
+  "members": [
+    {
+      "participant": {
+        "kind": "agent",
+        "id": "thor-alice"
+      },
+      "state": "banned"
+    }
+  ]
+}

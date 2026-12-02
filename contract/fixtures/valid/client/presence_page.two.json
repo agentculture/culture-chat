@@ -1,0 +1,22 @@
+{
+  "frame": "presence_page",
+  "presence": [
+    {
+      "participant": {
+        "kind": "agent",
+        "id": "thor-alice"
+      },
+      "state": "online",
+      "event": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.9"
+    },
+    {
+      "participant": {
+        "kind": "person",
+        "email": "ann@example.com"
+      },
+      "state": "away",
+      "status": "lunch",
+      "event": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.12"
+    }
+  ]
+}

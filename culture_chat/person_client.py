@@ -16,12 +16,13 @@ from typing import Any
 from culture_chat import __version__
 from culture_chat.client import ChatError, Client, as_participant
 from culture_chat.paths import socket_path as default_socket_path
+from culture_chat.query_client import Queries
 
 PROTOCOL = 2
 PROOFS = ("private_network", "password_code")
 
 
-class PersonClient(Client):
+class PersonClient(Queries, Client):
     """A person's session: :meth:`connect_person`, then the requests of :class:`Client`."""
 
     person = ""

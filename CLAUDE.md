@@ -31,8 +31,8 @@ network (only a link closed from one side was tested), restart after a reboot,
 agentirc accounts, a person as a participant, a question asked by a real
 harness, any real harness on aarch64, a run on the two aarch64 machines with
 chat (no bridge is installed there), and more than 100 messages in a batch or
-any throughput figure. The node's side of a person's session is built (client protocol 2 through an account with the web mark, decided from a copy of people and grants read from Postgres off the event loop, with the four access rules applied on every delivery path and every send, a rule entry for every event type and frame, and the `run.notice` and `room.compaction` types in the contract (guests off; the personal-agent rule for mentions only); `docs/protocol/client-v2.md`); the web program that proves who a person is,
-remote clients over TLS, room and member queries and any UI are not built yet. Keep that distinction honest — see
+any throughput figure. The node's side of a person's session is built (client protocol 2 through an account with the web mark, decided from a copy of people and grants read from Postgres off the event loop, with the four access rules applied on every delivery path and every send, a rule entry for every event type and frame, and the `run.notice` and `room.compaction` types in the contract (guests off; the personal-agent rule for mentions only); `docs/protocol/client-v2.md`) and its five query frames (`rooms`, `members`, `threads`, `presence`, `peers`, each limited to what the asker may see, `culture_chat/server/queries.py`); the web program that proves who a person is,
+remote clients over TLS and any UI are not built yet. Keep that distinction honest — see
 [Roadmap](#roadmap-planned).
 
 ## Product boundaries (from culture-agents#2)
@@ -108,11 +108,13 @@ for tooling (e.g. a PR fixer) — keep it in sync if those commands change.
   importer of `cryptography`), `accounts.py`
   (agent accounts, scrypt hashes), `rules.py` (the origin's rule table: every event
   type and client frame), `access.py` (the four access rules: what a session reaches),
+  `queries.py` and `peers.py` (the five query frames of client protocol 2 and the node's links snapshot they read),
   `node.py` (originate and sign, then `commit`: store, then deliver),
   `session.py` / `signin.py` / `delivery.py` (the client protocol, 1 and 2),
   `registry.py` (the in-memory copy of people and grants), `main.py` (socket,
   lock, start and stop). `culture_chat/person_client.py` opens a person's
-  session as a web-marked account. `culture_chat/client.py` is the standard-library
+  session as a web-marked account; `culture_chat/query_client.py` adds the query methods
+  at protocol 2. `culture_chat/client.py` is the standard-library
   client the CLI and the bridge use; `culture_chat/paths.py` resolves the
   socket, the state directory and the node name from `server.yaml`.
   `culture_chat/store/` is the durable store. No module calls a model or
@@ -238,7 +240,7 @@ Not built yet — tracked in culture-agents#2 (gate **D3 — communication split
 then **D6 — migration and deprecation**):
 
 - The web program and its proofs of a person, guests (the rule is built, off until
-  D6), remote clients over TLS, room and member queries, widening
+  D6), remote clients over TLS, widening
   a room's scope after creation, and bot/event APIs; agents attach optionally.
 - The acceptance items still NOT VERIFIED (see the paragraph at the top of
   this file and culture-agents `docs/d3/part-one-acceptance.md`).

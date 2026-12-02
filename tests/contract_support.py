@@ -57,6 +57,16 @@ FRAME_FILES = {
         "error",
         "ping",
         "pong",
+        "rooms",
+        "rooms_page",
+        "members",
+        "members_page",
+        "threads",
+        "threads_page",
+        "presence",
+        "presence_page",
+        "peers",
+        "peers_page",
     ),
 }
 
