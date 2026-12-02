@@ -22,7 +22,9 @@ from culture_chat.web.response import Response, clear_cookie, cookie_value
 from culture_chat.web.urlcodec import parse
 
 #: A page a sign-in may return to: one of the pages, with a plain query.
-_NEXT = re.compile(r"^/(?:room|thread|threads|runs|drawing)?(?:\?[A-Za-z0-9=&._%-]{0,400})?$")
+_NEXT = re.compile(
+    r"^/(?:room|thread|threads|runs|drawing|compaction)?(?:\?[A-Za-z0-9=&._%-]{0,400})?$"
+)
 #: What a refusal's code tells the person.
 _TEXTS = {
     "not_approved": "This person may not use the chat now.",

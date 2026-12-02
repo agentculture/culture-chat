@@ -26,6 +26,7 @@ from typing import Any
 
 from culture_chat.aio_client import AsyncSession, NodeError
 from culture_chat.web import guard
+from culture_chat.web.compaction import Compaction
 from culture_chat.web.config import WebConfig
 from culture_chat.web.httpio import Request
 from culture_chat.web.identity import PROOF, NoIdentity, stated_login
@@ -119,8 +120,16 @@ def find_routes() -> list[Route]:
 
 
 class App:
-    def __init__(self, config: WebConfig, people: People | None, sessions: Any | None):
+    def __init__(
+        self,
+        config: WebConfig,
+        people: People | None,
+        sessions: Any | None,
+        compaction: Compaction | None = None,
+    ):
         self.config, self.people, self.sessions = config, people, sessions
+        #: Budgets and the operator's ask (``compaction.py``); ``None``: the page offers no ask.
+        self.compaction = compaction
         self.sign_ins = SignInLimit()
         self.routes: dict[str, list[Route]] = {}
         for route in find_routes():

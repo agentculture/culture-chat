@@ -43,3 +43,12 @@ def test_the_event_stream_answers_get_and_head_with_405(method: str) -> None:
     response = asyncio.run(app.dispatch(request))
     assert response.status == 405
     assert ("Allow", "POST") in response.headers
+
+
+def test_the_operators_are_lowercase_emails_and_nobody_by_default() -> None:
+    assert parse({}).operators == frozenset()
+    named = parse({"operators": ["ann@example.com"]})
+    assert named.operators == {"ann@example.com"}
+    for wrong in (["Ann@Example.com"], ["ann"], "ann@example.com", [7], ["a@example.com"] * 33):
+        with pytest.raises(ConfigError, match="operators"):
+            parse({"operators": wrong})

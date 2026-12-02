@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from culture_chat.web.app import App
+from culture_chat.web.compaction import Compaction
 from culture_chat.web.config import WebConfig
 from culture_chat.web.listen import open_listener
 from culture_chat.web.people import People
@@ -44,6 +45,8 @@ class Settings:
     account: str = ""
     credential: str = ""
     dsn: str | None = None
+    #: The node's state directory: the compact program's budgets and asks (``compaction.py``).
+    state: Path | None = None
 
 
 def _open_sessions(settings: Settings) -> Any:
@@ -79,7 +82,8 @@ async def serve(settings: Settings, on_ready: Callable[[dict[str, Any]], None]) 
         people = People(settings.node_socket, settings.account, settings.credential)
     tasks: list[asyncio.Task] = []
     try:
-        server = Server(App(settings.config, people, sessions))
+        compaction = Compaction(settings.state) if settings.state is not None else None
+        server = Server(App(settings.config, people, sessions, compaction))
         try:
             listener = await open_listener(settings.listen, server.handle)
         except Exception as err:
