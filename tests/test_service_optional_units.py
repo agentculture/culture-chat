@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from culture_chat.service import units
+from culture_chat.service import envfiles
 from culture_chat.service.envfiles import EnvFileError, check_env_file
 from culture_chat.service.redact import describe_failure, redact
 from tests.service_support import calls, cli, listening, plant_systemctl
@@ -33,6 +34,7 @@ def _inst(tmp_path: Path, *extra: str) -> list[str]:
 def _secrets(tmp_path: Path) -> None:
     state = tmp_path / "st"
     state.mkdir(exist_ok=True)
+    state.chmod(0o700)
     (state / "db.env").write_text(f"CULTURE_CHAT_DATABASE_URL={DSN}\nPGPASSWORD={PASSWORD}\n")
     (state / "gateway.env").write_text(f"CULTURE_CHAT_GATEWAY_KEY={KEY}\n")
     (state / "web.env").write_text(f"CULTURE_CHAT_AGENT=thor-web\nCULTURE_CHAT_CREDENTIAL={KEY}\n")
@@ -160,6 +162,56 @@ def test_the_mode_check_never_returns_or_prints_content(tmp_path) -> None:
     with pytest.raises(EnvFileError):
         check_env_file(link)
     assert check_env_file(tmp_path / "none.env") is False
+
+
+def test_an_env_file_of_another_user_or_in_a_directory_others_write_is_refused(
+    tmp_path, monkeypatch
+) -> None:
+    path = tmp_path / "x.env"
+    path.write_text("A=b\n")
+    path.chmod(0o600)
+    assert check_env_file(path) is True
+    tmp_path.chmod(0o777)
+    with pytest.raises(EnvFileError) as err:
+        check_env_file(path)
+    assert "0777" in str(err.value)
+    tmp_path.chmod(0o700)
+    real = envfiles.os.getuid()
+    monkeypatch.setattr(envfiles.os, "getuid", lambda: real + 1)
+    with pytest.raises(EnvFileError) as err:
+        check_env_file(path)
+    assert "another user" in str(err.value)
+
+
+@pytest.mark.parametrize("mode", [0o750, 0o755, 0o701])
+def test_install_with_web_refuses_a_state_directory_wider_than_0700(
+    tmp_path, monkeypatch, mode
+) -> None:
+    log = plant_systemctl(tmp_path, monkeypatch)
+    _secrets(tmp_path)
+    (tmp_path / "st").chmod(mode)
+    out = cli("service", *_inst(tmp_path), "--with-web", "--apply")
+    assert out.returncode == 1
+    assert f"{mode:04o}" in out.stderr
+    assert "0700" in out.stderr
+    assert not (tmp_path / "units").exists()
+    assert calls(log) == []
+    # without the web unit the same directory is fine
+    assert cli("service", *_inst(tmp_path), "--with-embed").returncode == 0
+
+
+def test_install_with_web_checks_the_named_socket_directory(tmp_path, monkeypatch) -> None:
+    plant_systemctl(tmp_path, monkeypatch)
+    _secrets(tmp_path)
+    custom = tmp_path / "w"
+    custom.mkdir(mode=0o755)
+    custom.chmod(0o755)
+    args = ("--with-web", "--web-socket", str(custom / "web.sock"))
+    out = cli("service", *_inst(tmp_path), *args)
+    assert out.returncode == 1
+    assert str(custom) in out.stderr
+    custom.chmod(0o700)
+    assert cli("service", *_inst(tmp_path), *args).returncode == 0
 
 
 def test_start_stop_order_and_uninstall_cover_the_optional_units(tmp_path, monkeypatch) -> None:
