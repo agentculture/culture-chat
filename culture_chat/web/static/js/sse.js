@@ -3,8 +3,9 @@
 // starts with ":" is a comment (the server's keep-alive); "field: value" sets a field.
 
 export class EventParser {
+  buffer = "";
+
   constructor() {
-    this.buffer = "";
     this.reset();
   }
 

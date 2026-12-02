@@ -53,7 +53,7 @@ function appendLine(parent, line) {
 
 export function textInto(parent, text, links) {
   text
-    .replace(/\r\n/g, "\n")
+    .replaceAll("\r\n", "\n")
     .split("\n")
     .forEach((line, index) => {
       if (index > 0) {
@@ -69,7 +69,7 @@ export function textInto(parent, text, links) {
 }
 
 export function timeOf(event) {
-  const when = new Date((event.hlc && event.hlc.wall_ms) || 0);
+  const when = new Date(event.hlc?.wall_ms || 0);
   const stamp = when.toISOString().replace(/\.\d{3}Z$/, "Z");
   return el("time", { datetime: stamp }, [
     when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
@@ -93,10 +93,10 @@ function robot() {
 }
 
 export function who(participant, me) {
-  if (participant && participant.kind === "person") {
+  if (participant?.kind === "person") {
     return participant.email === me ? "You" : participant.email || "";
   }
-  return (participant && participant.id) || "";
+  return participant?.id || "";
 }
 
 function hidden(name, value) {
@@ -104,7 +104,7 @@ function hidden(name, value) {
 }
 
 function answerForm(event) {
-  const thread = (event.data && event.data.thread) || event.id;
+  const thread = event.data?.thread || event.id;
   const fieldId = `answer-${event.id}`;
   return [
     el("form", { class: "answer js-post", method: "post", action: "/post" }, [

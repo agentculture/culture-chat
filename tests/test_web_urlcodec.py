@@ -31,8 +31,9 @@ def test_a_broken_escape_or_too_many_fields_is_refused() -> None:
     for bad in ("a=%zz", "a=%4", "a=%ff%fe"):
         with pytest.raises(ValueError):
             urlcodec.parse(bad)
+    many = "&".join(f"f{i}=1" for i in range(10))
     with pytest.raises(ValueError):
-        urlcodec.parse("&".join(f"f{i}=1" for i in range(10)), max_fields=8)
+        urlcodec.parse(many, max_fields=8)
 
 
 @pytest.mark.parametrize(

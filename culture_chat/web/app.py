@@ -18,6 +18,7 @@ a :class:`Streaming`; it raises :class:`Refused` to answer with a refusal.
 from __future__ import annotations
 
 import importlib
+import inspect
 import pkgutil
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -64,7 +65,7 @@ class Streaming:
     run: Callable[[Any], Awaitable[None]]
 
 
-Handler = Callable[["Context"], Awaitable["Response | Streaming"]]
+Handler = Callable[["Context"], "Awaitable[Response | Streaming] | Response"]
 
 
 @dataclass(frozen=True)
@@ -140,7 +141,9 @@ class App:
         try:
             if route.personal:
                 await self._admit(route, ctx)
-            result = await route.handler(ctx)
+            result = route.handler(ctx)
+            if inspect.isawaitable(result):  # a handler with nothing to wait for is plain
+                result = await result
         except Refused as refused:
             result = refused.response
         if isinstance(result, Response):

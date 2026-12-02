@@ -22,7 +22,8 @@ from typing import Any
 
 #: The most events one page shows.
 LIMIT = 200
-SHOWN = ("message.post", "run.notice")
+POST = "message.post"
+SHOWN = (POST, "run.notice")
 Event = dict[str, Any]
 
 
@@ -31,11 +32,11 @@ def thread_of(event: Event) -> str | None:
 
 
 def is_root(event: Event) -> bool:
-    return event.get("type") == "message.post" and thread_of(event) is None
+    return event.get("type") == POST and thread_of(event) is None
 
 
 def is_run(event: Event) -> bool:
-    return event.get("type") == "message.post" and "run" in (event.get("data") or {})
+    return event.get("type") == POST and "run" in (event.get("data") or {})
 
 
 def order(event: Event) -> tuple:
@@ -66,7 +67,7 @@ class History:
         if etype not in SHOWN:
             return
         thread = thread_of(event)
-        if etype == "message.post" and thread:
+        if etype == POST and thread:
             self.replies[thread] += 1
         if self.keep(event):
             self.events.append(event)

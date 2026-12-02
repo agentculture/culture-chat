@@ -74,12 +74,14 @@ def test_the_exit_code_does_not_depend_on_the_word_path_in_the_destination(
     _tool(bin_dir, "FATAL: password authentication failed", "pg_dump")
     monkeypatch.setenv("PATH", str(bin_dir))
     (tmp_path / "PATH").mkdir()
+    failing = _args(tmp_path / "PATH" / "a.dump")
     with pytest.raises(CliError) as refused:  # the tool ran and failed: not an environment error
-        database.cmd_backup(_args(tmp_path / "PATH" / "a.dump"))
+        database.cmd_backup(failing)
     assert refused.value.code == EXIT_USER_ERROR
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    absent = _args(tmp_path / "b.dump")
     with pytest.raises(CliError) as missing:
-        database.cmd_backup(_args(tmp_path / "b.dump"))
+        database.cmd_backup(absent)
     assert missing.value.code == EXIT_ENV_ERROR
 
 
@@ -87,8 +89,9 @@ def test_a_destination_error_holding_the_word_path_is_a_user_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("CULTURE_CHAT_PG_DSN", DSN)
+    nowhere = _args(tmp_path / "PATH" / "a.dump")  # the folder does not exist
     with pytest.raises(CliError) as caught:
-        database.cmd_backup(_args(tmp_path / "PATH" / "a.dump"))  # the folder does not exist
+        database.cmd_backup(nowhere)
     assert "PATH" in str(caught.value)
     assert caught.value.code == EXIT_USER_ERROR
 

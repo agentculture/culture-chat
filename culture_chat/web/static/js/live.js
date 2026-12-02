@@ -21,13 +21,13 @@ function threadUrl(room, root) {
 }
 
 function mentionsMe(event) {
-  const mentions = (event.data && event.data.mentions) || [];
+  const mentions = event.data?.mentions || [];
   return mentions.some((m) => m.kind === "person" && m.email === body.dataset.me);
 }
 
 // The node for an event in this view, or null when this view does not show it.
 function nodeFor(event) {
-  const thread = event.data && event.data.thread;
+  const thread = event.data?.thread;
   const view = body.dataset.view;
   if (view === "room" && event.type === "message.post" && !thread) {
     return message(event, body.dataset.me, threadUrl(event.room, event.id));
@@ -53,7 +53,7 @@ function add(event) {
 }
 
 function countReply(event) {
-  const root = event.data && event.data.thread;
+  const root = event.data?.thread;
   if (body.dataset.view !== "room" || event.type !== "message.post" || !root) {
     return;
   }
@@ -77,7 +77,7 @@ function showCounts() {
 }
 
 export function applyEvent(frame) {
-  const event = frame && frame.event;
+  const event = frame?.event;
   if (!event) {
     return;
   }
@@ -127,7 +127,7 @@ export function refresh() {
     return refreshing;
   }
   during = [];
-  refreshing = fetch(location.href, { credentials: "same-origin", cache: "no-store" })
+  refreshing = fetch(location.pathname + location.search, { credentials: "same-origin", cache: "no-store" })
     .then((response) => (response.ok ? response.text() : null))
     .then((text) => {
       if (text !== null) {

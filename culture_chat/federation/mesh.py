@@ -106,7 +106,7 @@ class Mesh:
         """Move back, on disk, the cursor of each neighbour that sent events of a gained
         origin, and close its link so the next one resumes from there."""
         for origins in self._noted.values():
-            origins -= gained
+            origins.difference_update(gained)
         for peer in sorted(self.node.store.take_rewinds(gained)):
             link = self.links.get(peer)
             if link is not None:

@@ -25,11 +25,15 @@ export function say(text) {
 
 function payload(form) {
   const data = new FormData(form);
-  const out = { room: String(data.get("room") || ""), text: String(data.get("text") || "") };
-  ["thread", "reply_to"].forEach((name) => {
+  const field = (name) => {
     const value = data.get(name);
+    return typeof value === "string" ? value : "";
+  };
+  const out = { room: field("room"), text: field("text") };
+  ["thread", "reply_to"].forEach((name) => {
+    const value = field(name);
     if (value) {
-      out[name] = String(value);
+      out[name] = value;
     }
   });
   return out;
@@ -75,7 +79,7 @@ export function enhanceForms(afterSend) {
       return;
     }
     event.preventDefault();
-    send(form, afterSend);
+    void send(form, afterSend);
   });
   document.addEventListener("keydown", (event) => {
     const field = event.target;

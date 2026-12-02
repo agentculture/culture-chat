@@ -12,7 +12,7 @@ from culture_chat.web.response import Response
 
 
 def _serve(asset: Asset):
-    async def serve(_ctx: Context) -> Response:
+    def serve(_ctx: Context) -> Response:
         return Response(200, asset.body, asset.content_type)
 
     return serve

@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Awaitable
-from typing import Any, TypeVar
+from typing import Any
 
 from culture_chat.aio_client import AsyncSession, NodeError
 from culture_chat.web.app import Context, Refused
@@ -21,7 +21,6 @@ from culture_chat.web.pages.layout import HTML_TYPE
 from culture_chat.web.response import Response, clear_cookie, cookie_value
 from culture_chat.web.urlcodec import parse
 
-T = TypeVar("T")
 #: A page a sign-in may return to: one of the pages, with a plain query.
 _NEXT = re.compile(r"^/(?:room|thread|threads|runs)?(?:\?[A-Za-z0-9=&._%-]{0,400})?$")
 #: What a refusal's code tells the person.
@@ -107,7 +106,7 @@ async def node(ctx: Context) -> AsyncSession:
         raise Refused(as_page(refused.response)) from None
 
 
-async def ask(ctx: Context, pending: Awaitable[T]) -> T:
+async def ask[T](ctx: Context, pending: Awaitable[T]) -> T:
     """The node's answer; a refusal page with its code otherwise."""
     try:
         return await pending

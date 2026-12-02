@@ -1,6 +1,6 @@
-/* culture-chat: the pages' one stylesheet. Colours, type and layout follow the owner's approved
-   design (a wide screen: rooms, conversation, details; 390 px: one column with tabs). The design's
-   web fonts are named first but not shipped: without the font files the system's fonts show. */
+/* The one stylesheet of the culture-chat pages. It follows the approved design, which has
+   three columns on a wide screen and one column with tabs at 390 px. The web fonts the design
+   names are not shipped, so the system fonts show. */
 
 :root {
   color-scheme: dark;
@@ -488,7 +488,6 @@ time {
 
 .msg-text {
   overflow-wrap: anywhere;
-  word-break: break-word;
   min-width: 0;
 }
 
@@ -565,7 +564,6 @@ time {
 
 .run-text {
   overflow-wrap: anywhere;
-  word-break: break-word;
   min-width: 0;
   font-size: 14px;
   color: var(--muted);

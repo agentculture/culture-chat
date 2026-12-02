@@ -76,5 +76,5 @@ export function openStream(handlers) {
     later();
   }
 
-  connect();
+  void connect();
 }
