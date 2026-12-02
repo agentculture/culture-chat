@@ -20,6 +20,11 @@ another), holding no secret::
   against a live gateway).
 - ``interval_s`` (1 to 3600, default 5): the pause between two passes.
 - ``keep`` (0 to 1000, default 10): the newest messages a compaction leaves out of its stretch.
+  Every room's ``messages`` budget must be at least ``keep``: a smaller one would pass its budget
+  with nothing to compact, every pass; such a file is refused. (A ``chars`` budget passed by
+  ``keep`` messages or fewer cannot be refused ahead, since a message holds up to 16,000
+  characters and the default budget would be refused too: the program then says "nothing to
+  compact" once for that room until its load changes.)
 - ``budget`` (default 400 messages and 120,000 characters) and ``rooms``: the budget of every
   room, and of the rooms named here. Each measure is 1 to 10,000,000.
 - ``request`` (default 200 messages and 60,000 characters): the most one compaction compresses;
@@ -113,14 +118,27 @@ def parse(data: object) -> CompactConfig:
         raise ConfigError("interval_s is a number of seconds")
     if not 1 <= interval <= 3600:
         raise ConfigError("interval_s is 1 to 3600 seconds")
+    keep = _whole(data.get("keep", KEEP), "keep", 0, 1000)
+    found = parse_budgets(data)
+    _keep_fits(keep, found)
     return CompactConfig(
         gateway=loopback(data.get("gateway")),
         model=model,
         interval_s=float(interval),
-        keep=_whole(data.get("keep", KEEP), "keep", 0, 1000),
-        budgets=parse_budgets(data),
+        keep=keep,
+        budgets=found,
         request=_budget(data.get("request", {}), "request", REQUEST),
     )
+
+
+def _keep_fits(keep: int, found: Budgets) -> None:
+    named = [("budget", found.default), *((f"rooms.{r}", b) for r, b in found.rooms.items())]
+    for name, budget in named:
+        if budget.messages < keep:
+            raise ConfigError(
+                f"{name}.messages ({budget.messages}) is below keep ({keep}): the room would "
+                "pass its budget with nothing to compact; raise the budget or lower keep"
+            )
 
 
 def _read(path: Path) -> object:

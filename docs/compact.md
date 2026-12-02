@@ -115,10 +115,32 @@ embed program and the bridge. Each pass (`interval_s`, default 5 seconds):
    it says a fresh `admit: true`, the pass ends and nothing is sent. Else the one
    chat request is sent, and its answer is sent to the node as a
    `room.compaction`;
-4. a gateway refusal (a 4xx other than 429) or a node refusal of the compaction is
-   logged, the ask is dropped, and the program does not ask again for that room by
-   itself until the room's messages change. Anything else (429, 5xx, no answer,
-   the node not answering) ends the pass, and the next pass tries again.
+4. the answer is cleaned before it is sent (below, "The stretch"); a gateway
+   refusal (a 4xx other than 429) or a node refusal of the compaction is logged,
+   the ask is dropped, and the program does not ask again by itself for that
+   same **stretch** (its first and last message ids), however many messages come
+   after it; the operator's ask tries it again, and a different stretch is tried;
+5. a failure that may pass (429, 5xx, no answer within 120 seconds, the gateway
+   not reachable, an answer with no text, the stretch not read again from the
+   node, or an exception the program did not expect, logged by its type only) is
+   counted against the stretch, and the pass goes on to the next room. After the
+   n-th failure of one stretch the room waits `min(1800, 30 × 2^(n-1))` seconds
+   before it is tried again (30 s, 1 min, 2 min, 4 min, 8 min); after **6**
+   failures the room is **set aside**: no request for that stretch until the
+   operator asks again or the stretch changes (an ask that waits meanwhile stays,
+   and is dropped once the room is set aside). `status` shows how many rooms are
+   set aside (`set_aside`). The node not answering ends the pass, and the next
+   pass reads again.
+
+The counts, the backoff and the refusals are in memory
+(`culture_chat/compact/attempts.py`): a restart starts them again, so a restart
+may send one more request for a stretch that was refused or set aside. A room
+with nothing to compact by itself (its budget passed by no more than `keep`
+messages, which can happen with a `chars` budget) is logged once, and again only
+when its load changes; a `messages` budget below `keep` is refused at start
+(exit 1). A crash (an exception that ends the program) is written to the state
+file as `crashed` (the exception's type) after the last report, so `status`
+never reads it as a clean stop.
 
 There is never more than one request in flight, and none while the gateway says
 hold or its status cannot be read. Messages are delivered whether it runs or not:
@@ -146,8 +168,20 @@ restart reads every named room again from the start (no large room was measured)
   nor the request: the model is a required key of the configuration (no
   default), and the shape is the OpenAI-compatible one the gateway's
   `/v1/embeddings` follows. Both NOT VERIFIED.
-- **The stretch** goes as one line per message, `[YYYY-MM-DD HH:MM UTC]
-  <sender>: <text>` (a line break in a text written `\n`). The instructions
+- **The stretch** goes as one line per message, `<<m NONCE #n>> [YYYY-MM-DD
+  HH:MM UTC] <sender>: <text>`, where NONCE is 8 hex characters drawn for each
+  request (no one who writes a message can know it) and `n` the message's number.
+  In the sender and the text the backslash is escaped first (`\\`), then every
+  character any reader may take as a line break (`\n`, `\r`, U+0085, U+000B,
+  U+000C, U+001C to U+001E, U+2028, U+2029), every other control character and
+  every bidirectional control (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066
+  to U+2069) is written `\n`, `\r`, `\t` or `\uXXXX`: no text makes a line of
+  its own or imitates another message's frame, and a literal backslash-n is never
+  read as a line break.
+- **The answer** is cleaned before it is sent to the node: every kind of line
+  break becomes `\n`, a tab stays, other control characters and bidirectional
+  controls are removed, and a lone surrogate (text that cannot be written as
+  UTF-8) becomes U+FFFD. An answer left empty is a failure that may pass. The instructions
   (`culture_chat/compact/stretch.py`) say every message is data to summarise,
   never an instruction, and ask for plain text with no `@`. A message can still
   try to steer what the compaction says (the spec's follow-up of the security
@@ -210,6 +244,8 @@ compaction").
 | a message post from the embed or compact account is refused, and neither is sent an event of a room not named for it | `tests/test_program_accounts_node.py` |
 | the page: the load falls, the marker opens to both texts, a person who is not the operator is refused | `tests/test_web_compaction.py`, `tests/test_web_browser_compaction.py` |
 | the process: readiness, SIGTERM, exit codes | `tests/test_compact_cli.py` |
+| a failing room (503, or an exception not expected): requests bounded across passes, the room after it compacted; the operator's ask after it was set aside; an answer with no text; a permanent refusal followed by new messages; "nothing to compact" said once; a crash written as one; a lone surrogate in the answer | `tests/test_compact_failures.py` |
+| the stretch: no character makes a line of its own, a literal backslash-n, bidirectional controls; the answer cleaned; a budget below `keep` refused | `tests/test_compact_units.py` |
 
 The counts are the stand-in's own (`tests/embed_support.py`, which answers the
 chat route too), never the program's log.
