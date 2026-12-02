@@ -5,6 +5,41 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0] - 2026-12-02
+
+D3 part two, first half: the node's side of people in chat. The web program, the drawing and compaction are not in this version.
+
+### Added
+
+- Client protocol 2, beside version 1 (the link protocol stays 1): a person's session, opened by an account with the `web` mark, and five query frames (`rooms`, `members`, `threads`, `presence`, `peers`) answered in pages (`docs/protocol/client-v2.md`).
+- A registry of people and grants in Postgres with pgvector (`psycopg`, approved by the owner on 2026-12-02), with numbered migrations under a lock. The node decides from a copy it reads off its event loop; a removed person or revoked grant stops delivery within a second, and after 10 minutes without a successful read the node closes people's sessions. A node with no database serves agents as before (`docs/database.md`).
+- Access rules: a person reaches a room only while they hold a grant for it, on every delivery path and every send; a personal agent is held to its person's grants; the guest rule exists and nothing turns guests on.
+- Two event types: `run.notice` (from a bridge account only; the bridge sends two kinds of run output as notices) and `room.compaction` (from an account with the `compactor` mark, at the room's home node). Every event type and frame has an explicit rule; an unlisted one is refused.
+- Links: rewind points are kept on disk, and a node added to a room's scope is sent the room's earlier events by a neighbour.
+- `culture-chat people counts|import` (people, grants and consents from a copy of irc-lens data; no password hash is read) and `culture-chat database backup|restore` (`docs/people-import.md`).
+- Service units for the `web`, `embed` and `compact` programs, off unless asked for; their secrets come from files of mode 0600.
+
+### Changed
+
+- The node's store only grows: a newer build adds tables and indexes and the schema version stays 1, so a roll back to 0.12.3 starts on it (`docs/service.md`).
+- Per-room narrowing of a link is removed from the protocol text; no node supports it.
+- The test suite needs a Postgres 17 with pgvector and stops, not skips, without one (`uv run python scripts/test-postgres.py -n auto`).
+
+### Review fixes (before release)
+
+- Links: a federated event's scope check and the room list read through new store indexes (`log_scopes`, `log_members`, `rooms_by_okey`; the store only grows, schema version 1). Keeping a replayed event costs the same however many are kept, and admitting a kept room yields to the event loop every 100 events.
+- Links: `resync scope_added` opens a pass for one room, the next creation on that connection, and is sent before every creation that leaves the peer out. Kept events never admitted are dropped after 24 hours, one neighbour may keep only its share of the 100,000, and rewind points are capped at 256 origins per neighbour.
+- Links: a `run.notice` or `room.compaction` is judged by the sender's membership at the event's place in the room's order.
+- People: a creator's grant that Postgres refuses for good is dropped, not retried; a hung write starts no further write; the node's connections carry a 10 second statement limit and a 5 second lock limit.
+- People: migration `0004_lowercase_email` requires lowercase emails in `people` and `grants`, and stops with a count when existing rows are not; the node's copy skips such a row, and the most restrictive state wins a collision.
+- Accounts: an `owner` mark that is present but unusable gives the account no room, and its sign-in is refused; a sign-in is refused while the owner cannot be read.
+- Web: every write of an event stream has a deadline, and ending a stream always closes its connection. A login may try to sign in 10 times in 60 seconds (then 429), and a person keeps at most 20 sessions. `public_name` with a trailing newline or `:443` is refused.
+- Web: the pages (`/`, `/room`, `/sign-in`), rendered on the server, with one event stream per page; the stream is `POST /api/events` only.
+- Service: every env file must be a regular file of the installing user, mode 0600, in a directory others cannot write; a wide `bridge.env` is now refused, not warned about. Installing the web unit checks its socket directory is 0700.
+- Redaction covers a keyword inside a longer name (`PGPASSWORD=`), the JSON form, and a secret holding `/` or `@` in a URL's user part.
+- `database backup|restore` print a fixed message per failure and never the tool's own text; with `docker exec` the password is passed by name (`-e PGPASSWORD`).
+- People import: grants and consents of an address known only from `bans` are not carried and are counted; a password hash is denied whatever the letter case of the copy's names.
+
 ## [0.12.3] - 2026-12-01
 
 ### Changed

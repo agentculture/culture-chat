@@ -55,3 +55,19 @@ def json_line(payload: Any) -> str:
     """
     text = json.dumps(payload, ensure_ascii=False)
     return _JSON_RAW.sub(lambda match: f"\\u{ord(match.group(0)):04x}", text)
+
+
+def run_label(event: dict[str, Any]) -> str:
+    """`` [run <id> <kind>]`` for run output, else empty: a ``run.notice`` (kind ``notice``)
+    or a ``message.post`` that carries ``run`` (``question`` or ``result``).
+
+    Run output is untrusted text from the run bridge; the label tells a reader that it is
+    not somebody's words, and never a mention (design record Decision 9).
+    """
+    data = event.get("data") or {}
+    if event.get("type") == "run.notice":
+        return f" [run {data.get('run_id', '?')} notice]"
+    run = data.get("run") if event.get("type") == "message.post" else None
+    if isinstance(run, dict):
+        return f" [run {run.get('run_id', '?')} {run.get('kind', '?')}]"
+    return ""

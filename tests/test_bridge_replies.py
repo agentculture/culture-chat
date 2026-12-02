@@ -60,6 +60,11 @@ def test_a_reply_from_another_identity_is_shown_as_not_passed_on_and_never_answe
         assert r.core.answers(run_id) == []  # the run's event log shows no answer
         notices = [e for e in r.thread(question["id"]) if e["data"].get("reply_to") == reply]
         assert len(notices) == 1
+        # a run.notice (design record Decision 9): run output, never a mention
+        assert notices[0]["type"] == "run.notice"
+        assert notices[0]["sender"] == {"kind": "agent", "id": BRIDGE}
+        assert notices[0]["data"]["run_id"] == run_id
+        assert notices[0]["data"]["thread"] == question["id"]
         assert notices[0]["data"]["text"].startswith("Not passed on to run")
         assert "thor-bob" in notices[0]["data"]["text"]
         assert "only thor-alice may answer" in notices[0]["data"]["text"]
@@ -86,6 +91,7 @@ def test_with_the_switch_off_the_owner_is_not_passed_on_and_the_token_still_answ
         steps(bridge)
         assert r.core.answers(run_id) == []
         (notice,) = [e for e in r.thread(question["id"]) if e["data"].get("reply_to") == reply]
+        assert notice["type"] == "run.notice"
         assert "switched off passing replies" in notice["data"]["text"]
         assert r.store.counts() == {"replies_off": 1}
 
@@ -203,6 +209,7 @@ def test_a_reply_naming_an_answered_question_is_never_routed_to_another():
         assert [a["data"]["question_id"] for a in r.core.answers(run_id)] == [first]
         assert second in r.store.record(run_id)["pending"]
         (notice,) = [e for e in r.thread(question["id"]) if e["data"].get("reply_to") == late]
+        assert notice["type"] == "run.notice"
         assert "already answered" in notice["data"]["text"]
         assert r.store.counts() == {"answered": 1}
 
@@ -223,6 +230,10 @@ def test_withdrawal_text_in_run_output_changes_nothing_and_a_conflict_ends_the_w
         assert r.core.answers(run_id) == []
         assert r.store.audit_lines()[-1]["reason"] == "conflict"
         assert r.store.record(run_id)["pending"] == []
+        (refused,) = [
+            e for e in r.thread(question["id"]) if "refused the answer" in e["data"]["text"]
+        ]
+        assert refused["type"] == "run.notice"  # a notice about a reply, not a message
 
 
 def test_a_non_owner_gets_one_notice_per_question_however_often_they_post():

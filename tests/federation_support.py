@@ -82,6 +82,9 @@ class MeshNode:
     secret: str = ""
     proc: Any = None
     ready: dict = field(default_factory=dict)
+    #: Another build to run (the released 0.12.3): its import path, used as ``PYTHONPATH``
+    #: and as the working directory, so ``python -m culture_chat`` is that build.
+    build: Path | None = None
 
     @property
     def state(self) -> Path:
@@ -109,8 +112,16 @@ class MeshNode:
             + ["--listen", f"127.0.0.1:{self.port}", "--json"],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            **self._build_env(),
         )
         self.ready = json.loads(_read_line(self.proc, READY_TIMEOUT))
+
+    def _build_env(self) -> dict[str, Any]:
+        if self.build is None:
+            return {}
+        env = {k: v for k, v in os.environ.items() if k != "CULTURE_CHAT_PG_DSN"}
+        env["PYTHONPATH"] = str(self.build)  # ahead of this checkout's editable install
+        return {"env": env, "cwd": self.build}
 
     def stop(self) -> None:
         if self.proc is not None:

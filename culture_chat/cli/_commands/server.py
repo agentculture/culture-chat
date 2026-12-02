@@ -20,11 +20,13 @@ EXPLAIN = {
     ("server",): """\
 # culture-chat server
 
-The chat node of this machine: one program per node (protocol v1). It keeps
-the node's Ed25519 key, its durable store and its agent accounts in the state
-directory, and listens on a Unix socket for local clients. It makes no model
-call and opens no IRC connection. Links to other nodes are off unless
-configured (see `culture-chat explain links`).
+The chat node of this machine: one program per node (link protocol 1, client
+protocol 1 and 2). It keeps the node's Ed25519 key, its durable store and its
+agent accounts in the state directory, and listens on a Unix socket for local
+clients. It makes no model call and opens no IRC connection. Links to other
+nodes are off unless configured (see `culture-chat explain links`). With a
+database (`CULTURE_CHAT_PG_DSN`) it also opens sessions for people, through an
+account with the web mark (see `culture-chat explain accounts web`).
 
 ## Verbs
 
@@ -55,6 +57,16 @@ Runs the node in the foreground until SIGTERM or SIGINT, then exits 0.
 - links: `--listen <ip>:<port>`, else `$CULTURE_CHAT_LINK_LISTEN`, accepts
   links from the nodes in `trust.json`; the nodes in `peers.json` are dialled
   (see `culture-chat explain links`). Off when neither is set.
+- people: `$CULTURE_CHAT_PG_DSN` (in a service, from `db.env`, mode 0600) names
+  the chat's Postgres. The node migrates its schema and reads people and grants
+  off its event loop into a copy, every 0.25 s; a web-marked account may then
+  open a session for an approved person (`docs/protocol/client-v2.md`). Without
+  it, a hello naming a person is refused with a message saying why, and
+  everything else works as before. While Postgres cannot be read, open person
+  sessions go on with the last copy for at most 10 minutes and new ones are
+  refused; agents and links are never affected. `$CULTURE_CHAT_REGISTRY_REFRESH`
+  and `$CULTURE_CHAT_REGISTRY_MAX_STALE` may shorten the 0.25 s (to at most 1 s)
+  and the 10 minutes, for tests; a longer value is refused (exit 2).
 
 Each start draws a new epoch and stores `node.start` first. When the socket
 listens, one readiness line goes to stdout (with `--json`: `node`, `epoch`,
@@ -82,11 +94,20 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     if not NODE_RE.match(node):
         raise CliError(EXIT_USER_ERROR, f"not a node name: {node!r}", "use [a-z0-9]{1,32}")
+    from culture_chat.db import DSN_ENV
+    from culture_chat.server.registry import settings
+
+    try:
+        timings = settings(os.environ)
+    except ValueError as err:
+        raise CliError(EXIT_ENV_ERROR, str(err), "see: culture-chat explain server run") from None
     config = Config(
         node=node,
         socket=Path(args.socket) if args.socket else socket_path(),
         state=Path(args.state_dir) if args.state_dir else state_dir(),
         listen=args.listen or os.environ.get("CULTURE_CHAT_LINK_LISTEN") or None,
+        database=os.environ.get(DSN_ENV, "").strip() or None,
+        registry_settings=timings,
     )
 
     def ready(info: dict) -> None:

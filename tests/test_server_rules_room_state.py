@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from culture_chat.client import ChatError
-from culture_chat.server.rules import Refusal, check
+from culture_chat.server.rules import Asker, Refusal, check
 from culture_chat.store import Store
 from tests.server_support import connect, running_node
 from tests.store_support import EPOCH_B, event, node_start, room_create
@@ -74,7 +74,7 @@ def test_an_event_of_a_room_whose_scope_left_this_node_is_refused(tmp_path, etyp
     store, rid = _remote_room(tmp_path, ["odin"])
     try:
         with pytest.raises(Refusal) as caught:
-            check(store, "thor", ME, etype, rid, data)
+            check(store, "thor", Asker(ME), etype, rid, data)
         assert caught.value.code == "not_permitted"
         assert "scope" in caught.value.detail
     finally:
@@ -84,7 +84,7 @@ def test_an_event_of_a_room_whose_scope_left_this_node_is_refused(tmp_path, etyp
 def test_an_event_of_a_room_whose_scope_still_holds_this_node_passes(tmp_path) -> None:
     store, rid = _remote_room(tmp_path, ["odin", "thor"])
     try:
-        check(store, "thor", ME, "message.post", rid, {"text": "hi"})
+        check(store, "thor", Asker(ME), "message.post", rid, {"text": "hi"})
     finally:
         store.close()
 

@@ -89,7 +89,7 @@ def test_a_stop_signal_during_the_wait_ends_the_bridge_with_exit_0_at_once():
 
 def test_a_node_that_refuses_the_bridge_fails_at_once_not_after_the_wait():
     with rig() as r:
-        env = bridge_env(r, CULTURE_CHAT_CREDENTIAL="not-the-secret-" + "x" * 32)
+        env = bridge_env(r, CULTURE_CHAT_CREDENTIAL="-".join(("made", "up", "value")) + "x" * 32)
         done = _run(env, "--node-wait", str(NODE_WAIT_MAX), *state_args(r))
         assert done.returncode == 1
         assert "the node refused (unauthenticated)" in done.stderr

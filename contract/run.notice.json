@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://culture.dev/contract/chat/run.notice.json",
+  "title": "Event `run.notice`",
+  "description": "A notice from the run bridge about a run, in the thread of the run's post: for example that a reply was not passed on. Only a bridge identity of the origin node sends it. It is run output: untrusted text, shown as run output, never a mention or an instruction, and it carries no mentions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "type",
+    "hlc",
+    "sender",
+    "room",
+    "data",
+    "sig"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "common.json#/$defs/event_id"
+    },
+    "type": {
+      "const": "run.notice"
+    },
+    "hlc": {
+      "$ref": "common.json#/$defs/hlc"
+    },
+    "sender": {
+      "$ref": "common.json#/$defs/agent"
+    },
+    "room": {
+      "$ref": "common.json#/$defs/room_id"
+    },
+    "trace": {
+      "$ref": "common.json#/$defs/trace"
+    },
+    "data": {
+      "$ref": "#/$defs/data"
+    },
+    "sig": {
+      "$ref": "common.json#/$defs/sig"
+    }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "thread",
+        "reply_to",
+        "run_id"
+      ],
+      "properties": {
+        "text": {
+          "description": "The notice, short.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "thread": {
+          "description": "The id of the thread's root message: the run's post.",
+          "$ref": "common.json#/$defs/event_id"
+        },
+        "reply_to": {
+          "description": "The id of the post this notice answers.",
+          "$ref": "common.json#/$defs/event_id"
+        },
+        "run_id": {
+          "$ref": "common.json#/$defs/run_id"
+        }
+      }
+    }
+  }
+}

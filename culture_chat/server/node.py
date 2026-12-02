@@ -56,10 +56,15 @@ class Node:
         room: str | None = None,
         trace: dict[str, str] | None = None,
         request: tuple[str, str] | None = None,
+        before: Callable[[str], Any] | None = None,
     ) -> StoredEvent:
         """Create, sign, store and deliver one event from this node.
 
-        The caller has run the origin's checks (:mod:`.rules`). Size and the
+        The caller has run the origin's checks (:mod:`.rules`). ``before`` is called with the new
+        event's id just before it is stored and delivered (a room creator's grant is added to
+        the registry's copy there, so the creator is sent its own room); what it returns, when
+        callable, is called if the store then fails, so no grant is kept or written for a room
+        that was never stored. Size and the
         canonical-JSON limits are checked here, before an id is drawn, so an event
         refused by a check leaves no gap in this epoch's sequence. A failure after the
         id is drawn (an event that does not validate, which raises ``RuntimeError``, or
@@ -82,7 +87,14 @@ class Node:
         wrong = problems("event.json", event)
         if wrong:  # the checks above should make this impossible; never store such an event
             raise RuntimeError(f"built an event that does not validate: {wrong[0]}")
-        result = self.commit(event, request=request)
+        undo = before(event["id"]) if before is not None else None
+        try:
+            result = self.store.append(event, request=request)
+        except BaseException:
+            if callable(undo):  # the event is not stored: nothing may stay prepared for it
+                undo()
+            raise
+        self._offer(result, event)
         return StoredEvent(result.position, event)
 
     def commit(
@@ -98,9 +110,13 @@ class Node:
         calls it for an event it has verified, with that neighbour's cursor.
         """
         result = self.store.append(event, cursor=cursor, request=request)
+        self._offer(result, event)
+        return result
+
+    def _offer(self, result: AppendResult, event: dict[str, Any]) -> None:
+        """Offer a newly stored event to every listener (none when it was held already)."""
         if result.status == "stored":
             stored = StoredEvent(result.position, event)
             # A snapshot: a listener may add or remove listeners.
             for listener in tuple(self.listeners):
                 listener(stored)
-        return result

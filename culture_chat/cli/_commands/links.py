@@ -83,8 +83,10 @@ Adds `<node> <cert>` (as `links cert` prints them on that node) to the trust
 list. Exit 1 when the name or the key is already listed, or the cert is not an
 Ed25519 certificate. A running node reads the change within about a second. A
 neighbour that sent events of this node which were refused as `unknown_origin`
-since the running node started has its link closed (`bye` `policy`), and the
-next link asks it to replay from before the first of them, so they arrive.
+has its link closed (`bye` `policy`), and the next link asks it to replay from
+before the first of them, so they arrive. The point is kept on disk, so this
+holds across a restart, and a node admitted while the node was stopped is
+replayed when it starts.
 
     culture-chat links admit thor <cert>
 {_STATE}

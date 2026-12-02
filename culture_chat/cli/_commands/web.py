@@ -1,0 +1,105 @@
+"""``culture-chat web`` — serve the chat's page program on a Unix socket until SIGTERM."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+from culture_chat.cli._errors import EXIT_ENV_ERROR, EXIT_USER_ERROR, CliError
+from culture_chat.cli._output import emit_diagnostic, emit_result
+from culture_chat.paths import socket_path, state_dir
+
+COMMANDS = [
+    (("web",), "serve the web program on a Unix socket until SIGTERM (sign-in off unless set)"),
+]
+
+EXPLAIN = {
+    ("web",): """\
+# culture-chat web
+
+Runs the web program in the foreground until SIGTERM or SIGINT, then exits 0.
+It is a client of the node's socket and imports nothing of the node; it holds
+one node session per signed-in person (`docs/web.md`).
+
+- listens on `--listen-unix PATH` (default `<state>/web.sock`) only: a Unix
+  socket of mode 0600 in a directory of mode 0700 owned by its user (a missing
+  one is made; a wider one stops the start, exit 2). There is no TCP listener
+  and no option that makes one; the operator's proxy forwards to the socket.
+- configuration: `--config PATH` (default `<state>/web.json`), JSON with no
+  secret: `public_name` (the name the page is reached by, for example
+  `chat.example.com`), `proof` (`private_network`, or absent: sign-in off),
+  `stream_buffer` (bytes, optional). A missing file means sign-in off: only
+  `/health` answers, every personal route is refused.
+- with the proof on: the web-marked account `CULTURE_CHAT_AGENT` and its secret
+  `CULTURE_CHAT_CREDENTIAL` (in a service, from `<state>/web.env`, mode 0600),
+  the node socket (`--socket`, else `$CULTURE_CHAT_SOCKET` or the XDG path),
+  and `CULTURE_CHAT_PG_DSN` (from `db.env`) for its sessions only.
+
+Sign-in: the proxy's `Tailscale-User-Login` header names the person, believed
+only because it arrived on this socket; the node decides at `hello.person`
+whether the person is approved. A session cookie (HttpOnly, Secure,
+SameSite=Lax) holds a random id; Postgres holds only its hash; refused after 7
+days idle or 30 in all. A change or an event stream needs the page's own Origin
+and Host. Only the private network proof is built (the password proof is
+planned).
+
+Pages: `/` (the rooms the person holds a grant for), `/room`, `/thread`,
+`/threads`, `/runs`, rendered on the server with every chat text escaped, plain
+forms (`/sign-in`, `/post`, `/join`) that work without script, and the page's
+script and stylesheet from the package under `/static/<version>/`. One event
+stream per page (`POST /api/events`). A run is a card whose one control is a
+reply in the run's thread.
+
+When the socket listens, one readiness line goes to stdout (with `--json`:
+`listen`, `public_name`, `proof`). Exit 1 for an invalid configuration, 2 when
+the program cannot start (a wide directory, a live socket, no database).
+
+    culture-chat web [--listen-unix PATH] [--config PATH] [--socket PATH] [--json]
+""",
+}
+
+
+def cmd_web(args: argparse.Namespace) -> int:
+    from culture_chat.db import DSN_ENV
+    from culture_chat.web.config import ConfigError, load
+    from culture_chat.web.main import Settings, StartError, run
+
+    state = state_dir()
+    try:
+        config = load(Path(args.config) if args.config else state / "web.json")
+    except ConfigError as err:
+        raise CliError(EXIT_USER_ERROR, str(err), "see: culture-chat explain web") from None
+    settings = Settings(
+        listen=Path(args.listen_unix).absolute() if args.listen_unix else state / "web.sock",
+        config=config,
+        node_socket=Path(args.socket) if args.socket else socket_path(),
+        account=os.environ.get("CULTURE_CHAT_AGENT", ""),
+        credential=os.environ.get("CULTURE_CHAT_CREDENTIAL", ""),
+        dsn=os.environ.get(DSN_ENV, "").strip() or None,
+    )
+
+    def ready(info: dict) -> None:
+        if args.json:
+            emit_result(dict(info, listening=True), json_mode=True)
+        else:
+            emit_result(f"web listening on {info['listen']}", json_mode=False)
+        sys.stdout.flush()
+        proof = info["proof"] or "off"
+        emit_diagnostic(f"culture-chat web: sign-in {proof}; SIGTERM stops")
+
+    try:
+        run(settings, ready)
+    except StartError as err:
+        raise CliError(EXIT_ENV_ERROR, str(err), "see: culture-chat explain web") from None
+    return 0
+
+
+def register(sub: argparse._SubParsersAction) -> None:
+    p = sub.add_parser("web", help="Serve the web program on a Unix socket until SIGTERM.")
+    p.add_argument("--listen-unix", help="Unix socket to listen on (default: <state>/web.sock).")
+    p.add_argument("--config", help="Configuration file (default: <state>/web.json).")
+    p.add_argument("--socket", help="Node socket (default: $CULTURE_CHAT_SOCKET or XDG path).")
+    p.add_argument("--json", action="store_true", help="Emit structured JSON.")
+    p.set_defaults(func=cmd_web)

@@ -98,21 +98,28 @@ def signed_in(
     wait: float = 0.0,
     log: Callable[[str], None] | None = None,
     stopped: Callable[[], bool] | None = None,
+    queries: bool = False,
 ) -> Iterator[Any]:
     """A connected :class:`culture_chat.client.Client`; node errors become :class:`CliError`.
+
+    ``queries`` signs in at client protocol 2 as a :class:`culture_chat.query_client.QueryClient`,
+    which the query verbs (``rooms list``, ``peers list``, ...) need.
 
     ``wait`` seconds are spent retrying while no node is there yet (the bridge's start
     only); ``stopped`` ends that wait with :class:`culture_chat.client.WaitStopped`,
     which passes through unchanged.
     """
     from culture_chat.client import ChatError, Client, NodeUnavailable
+    from culture_chat.query_client import QueryClient
+
+    opener = QueryClient if queries else Client
 
     agent = args.agent or os.environ.get("CULTURE_CHAT_AGENT", "")
     if not agent:
         raise CliError(EXIT_USER_ERROR, "no agent", "pass --as <mesh-id> or set CULTURE_CHAT_AGENT")
     credential = _credential(args)
     try:
-        with Client.connect(
+        with opener.connect(
             agent,
             credential,
             socket_path=args.socket,

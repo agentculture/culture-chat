@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 COMMANDS = [
-    (("service", "install"), "write the server and bridge user units (and a build with --wheel)"),
+    (("service", "install"), "write the server and bridge units; web, embed, compact on request"),
     (("service", "uninstall"), "remove both units; state and releases stay"),
     (("service", "start"), "start the server, then the bridge"),
     (("service", "stop"), "stop the bridge, then the server"),
@@ -23,7 +23,8 @@ EXPLAIN = {
     ("service",): f"""\
 # culture-chat service
 
-Runs this machine's node and its run bridge as two systemd **user** units,
+Runs this machine's node and its run bridge as two systemd **user** units (and, when
+asked, `web`, `embed` and `compact` as three more),
 `culture-chat-server-<node>.service` and `culture-chat-bridge-<node>.service`.
 Both restart on failure (`Restart=on-failure`, `RestartSec=5`) and start at boot
 once `loginctl enable-linger "$USER"` was run. The bridge starts after the
@@ -66,8 +67,19 @@ account's secret>`, mode 0600; `install` warns (and still installs) when it is
 missing or not 0600. `--without-bridge` installs the server unit only.
 `--listen <ip>:<port>` puts the node's link listen address on the server unit.
 
+Off unless asked: `--with-web`, `--with-embed`, `--with-compact` also write that
+program's unit (`culture-chat-<name>-<node>.service`). `--database` makes the
+server unit name `<state>/db.env` too. Secrets come only from `EnvironmentFile=`
+files of mode 0600 under the state directory: `db.env` (database address and
+password; web, embed, the server with `--database`), `gateway.env` (the
+gateway key; embed, compact) and `web.env` (the web account and its secret).
+`install` exits 1 on one wider than 0600, warns about a missing one, and never
+reads or prints a file's content. The web unit listens on a Unix socket
+(`--web-socket`, default `<state>/web.sock`), never a port.
+
 {_COMMON}
     culture-chat service install --bridge-agent ID [--without-bridge] [--listen IP:PORT] \\
+        [--database] [--with-web] [--with-embed] [--with-compact] [--web-socket PATH] \\
         [--wheel PATH] [--label NAME] [--installer-arg ARG] [--apply]
 """,
     ("service", "uninstall"): f"""\

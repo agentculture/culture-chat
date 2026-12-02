@@ -17,21 +17,29 @@ from culture_chat.protocol import schema_subset as ss
 
 ID_BASE = "https://culture.dev/contract/chat/"
 
-#: The event types of protocol version 1; each has ``contract/<type>.json``.
+#: Event types the federation code names on their own.
+ROOM_CREATE = "room.create"
+ROOM_SCOPE = "room.scope"
+
+#: The event types of protocol version 1; each has ``contract/<type>.json``. The last two
+#: were added in D3 part two, which version 1 allows (a node that does not know a type
+#: stores and forwards it and delivers it to no client).
 EVENT_TYPES = (
     "node.start",
-    "room.create",
+    ROOM_CREATE,
     "room.update",
-    "room.scope",
+    ROOM_SCOPE,
     "member.join",
     "member.leave",
     "message.post",
     "thread.close",
     "presence.update",
+    "run.notice",
+    "room.compaction",
 )
 
 #: Types without a ``room`` field (``room.create``'s own id is the room id).
-ROOMLESS_TYPES = frozenset({"node.start", "room.create", "presence.update"})
+ROOMLESS_TYPES = frozenset({"node.start", ROOM_CREATE, "presence.update"})
 
 
 def contract_dir() -> Path:

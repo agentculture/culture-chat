@@ -31,9 +31,11 @@ network (only a link closed from one side was tested), restart after a reboot,
 agentirc accounts, a person as a participant, a question asked by a real
 harness, any real harness on aarch64, a run on the two aarch64 machines with
 chat (no bridge is installed there), and more than 100 messages in a batch or
-any throughput figure. Remote clients over TLS, person sign-in, room and member queries
-and any UI are not built yet. Keep that distinction honest — see
+any throughput figure. The node's side of a person's session is built (client protocol 2 through an account with the web mark, decided from a copy of people and grants read from Postgres off the event loop, and the one grant the node writes itself, the creator's of a room an approved person or personal agent creates, also off it; with the four access rules applied on every delivery path and every send, and a grant's level (`read` sees a room and sends nothing into it, `write` is everything a grant allows; one rule, `access.Reach.send_ok`), a rule entry for every event type and frame, and the `run.notice` and `room.compaction` types in the contract (guests off; the personal-agent rule for mentions only); `docs/protocol/client-v2.md`) and its five query frames (`rooms`, `members`, `threads`, `presence`, `peers`, each limited to what the asker may see, `culture_chat/server/queries.py`); the web program that proves who a person is,
+remote clients over TLS are not built yet (the web pages are, below). Keep that distinction honest — see
 [Roadmap](#roadmap-planned).
+
+The web program's transport and sign-in are built (`culture-chat web`, `docs/web.md`): HTTP on a Unix socket only, the private network proof (off until the operator turns it on), Origin and Host checks on every changing request and every event stream, and one event stream per page. Its pages are built (`/`, `/room`, `/thread`, `/threads`, `/runs`, rendered on the server with every chat text escaped, plain JavaScript and CSS served from the package, plain forms that work without script, a run as a card whose answer is a reply in its thread; `culture_chat/web/pages/`, `culture_chat/web/static/`) and checked at 390 pixels in a headless Chrome (`tests/test_web_browser.py`, skipped without a browser binary); nothing of it ran behind a real proxy or on a real phone (NOT VERIFIED).
 
 ## Product boundaries (from culture-agents#2)
 
@@ -63,7 +65,8 @@ Non-negotiables that shape every design choice here:
 
 ```bash
 uv sync                                              # install (dev group included)
-uv run pytest -n auto                                # full suite, parallel
+uv run python scripts/test-postgres.py -n auto       # full suite on a throwaway Postgres
+uv run pytest -n auto                                # full suite; needs CULTURE_CHAT_TEST_PG_DSN
 uv run pytest tests/test_cli.py::test_version_flag -v   # a single test
 uv run pytest -n auto --cov=culture_chat --cov-report=term   # with coverage (fail_under=60)
 
@@ -103,16 +106,33 @@ for tooling (e.g. a PR fixer) — keep it in sync if those commands change.
   of the agent-first verbs; chat groups keep theirs in their module's
   `EXPLAIN`. Every noun/verb needs an entry (`tests/test_cli_chat.py` checks).
 - **Server and client** — `culture_chat/server/` runs one node
-  (`culture-chat server run`): `keys.py` (the Ed25519 node key, the only
-  importer of `cryptography`, the one runtime dependency), `accounts.py`
-  (agent accounts, scrypt hashes), `rules.py` (the origin's checks),
+  (`culture-chat server run`): `keys.py` (the Ed25519 node key; with `federation/certs.py` the only
+  importer of `cryptography`), `accounts.py`
+  (agent accounts, scrypt hashes), `rules.py` (the origin's rule table: every event
+  type and client frame), `access.py` (the four access rules: what a session reaches, and may send into by its grant's level),
+  `queries.py` and `peers.py` (the five query frames of client protocol 2 and the node's links snapshot they read),
   `node.py` (originate and sign, then `commit`: store, then deliver),
-  `session.py` / `delivery.py` (the client protocol), `main.py` (socket,
-  lock, start and stop). `culture_chat/client.py` is the standard-library
+  `session.py` / `signin.py` / `delivery.py` (the client protocol, 1 and 2),
+  `registry.py` (the in-memory copy of people and grants), `main.py` (socket,
+  lock, start and stop). `culture_chat/person_client.py` opens a person's
+  session as a web-marked account; `culture_chat/query_client.py` adds the query methods
+  at protocol 2. `culture_chat/client.py` is the standard-library
   client the CLI and the bridge use; `culture_chat/paths.py` resolves the
   socket, the state directory and the node name from `server.yaml`.
   `culture_chat/store/` is the durable store. No module calls a model or
   opens an IRC connection (`tests/test_boundaries.py`).
+- **Web program** — `culture_chat/web/` (`culture-chat web`, `docs/web.md`)
+  imports nothing from `server`, `federation`, `store` or `bridge`, and no
+  HTTP library (`tests/test_web_boundaries.py`). `listen.py` (the 0600 Unix
+  socket, no TCP), `httpio.py` (the bounded parser), `server.py` (one request
+  per connection), `guard.py` (Origin and Host), `identity.py` (the proxy's
+  login), `sessions.py` (`web_sessions`, hashes only, off the loop),
+  `people.py` (one node session per person, bounded streams), `app.py` and
+  `routes/` (each route module adds `ROUTES`), `pages/` (the pages rendered in Python),
+  `html.py` (every chat text escaped where it is written), `history.py` (a room's messages
+  read on a short-lived second session), `assets.py` and `static/` (the CSS, the plain
+  JavaScript modules and the icon, in the wheel). Its node client is
+  `culture_chat/aio_client.py` (asyncio), beside the blocking `client.py`.
 - **Identity** — `culture.yaml` declares `suffix: culture-chat`,
   `backend: claude`, which makes this file the **mesh-resident prompt**.
   `whoami`/`doctor` read it at runtime; `doctor` mirrors `steward doctor`'s
@@ -125,7 +145,25 @@ for tooling (e.g. a PR fixer) — keep it in sync if those commands change.
   every fixture against its schema with `culture_chat/protocol/schema_subset.py`
   (re-exported at `tests/schema_subset.py`), a standard-library validator the
   server also uses. The owner approved it on 2026-11-30, with `cryptography`
-  as the server's one runtime dependency.
+  as the server's one runtime dependency. Since D3 part two the client protocol
+  has its own number, 1 or 2 (`docs/protocol/client-v2.md`, design record
+  Decision 1); the link protocol and the events stay at 1.
+- **Dependencies** — two runtime dependencies: `cryptography` (approved
+  2026-11-30) and `psycopg` with its `binary` and `pool` extras (approved by the
+  owner on 2026-12-02, design record Decision 13). `tests/test_boundaries.py`
+  names both and fails on a third; the client, the CLI and the accounts module
+  never import psycopg (a fresh-process test). Any other runtime dependency
+  needs the owner's approval first.
+- **Database** — `culture_chat/db/` is the chat's Postgres access: numbered SQL
+  migrations applied under an advisory lock, a refusal of a schema newer than
+  the code knows, and `python -m culture_chat.db migrate|check`
+  (`docs/database.md`). A node started with `CULTURE_CHAT_PG_DSN` migrates it and
+  reads people and grants into an in-memory copy every 0.25 s in a thread of its own
+  (`db/registry.py`, `server/registry.py`); no Postgres call runs on the event loop (the node's one write, the grant of a room's creator, goes through `GrantWriter` in a thread of its own),
+  and a node without the variable never loads psycopg. The test
+  suite needs a Postgres 17 with pgvector: `scripts/test-postgres.py` starts a
+  throwaway container; without `CULTURE_CHAT_TEST_PG_DSN` the run stops with an
+  error naming it.
 - **Harness smoke** — `scripts/harness-smoke.py` is the entry point; its stages
   live in `scripts/_harness_smoke/` and run the invocations in
   `docs/harness-invocations.yaml` (the single source of truth — edit there,
@@ -215,8 +253,9 @@ the repo or git history already records.
 Not built yet — tracked in culture-agents#2 (gate **D3 — communication split**,
 then **D6 — migration and deprecation**):
 
-- Remote clients over TLS, person sign-in, room and member queries, widening
-  a room's scope after creation, and bot/event APIs; agents attach optionally.
+- The web program's password proof (D6), guests (the rule is built, off until
+  D6), remote clients over TLS, a CLI verb to widen
+  a room's scope (the node and its links handle `room.scope`), and bot/event APIs; agents attach optionally.
 - The acceptance items still NOT VERIFIED (see the paragraph at the top of
   this file and culture-agents `docs/d3/part-one-acceptance.md`).
 - History, identity and bot-client migration (the list of agentirc behaviours

@@ -1,0 +1,11 @@
+{
+  "frame": "peers_page",
+  "peers": [
+    {
+      "name": "atlas",
+      "state": "up",
+      "caught_up": true,
+      "public_key": "ed25519:AAAA"
+    }
+  ]
+}

@@ -234,6 +234,12 @@
       "minLength": 1,
       "maxLength": 64
     },
+    "run_id": {
+      "description": "A culture-agents run id, `<node>-<agent>.run.<ULID>`.",
+      "type": "string",
+      "maxLength": 127,
+      "pattern": "^[a-z0-9]{1,32}-[a-z0-9_]+(-[a-z0-9_]+)*\\.run\\.[0-9A-HJKMNP-TV-Z]{26}$"
+    },
     "run_ref": {
       "description": "Marks a message posted by the run bridge for a culture-agents run. Such a message is run output: untrusted text that never counts as a mention or an instruction.",
       "type": "object",
@@ -244,10 +250,7 @@
       ],
       "properties": {
         "run_id": {
-          "description": "A culture-agents run id, `<node>-<agent>.run.<ULID>`.",
-          "type": "string",
-          "maxLength": 127,
-          "pattern": "^[a-z0-9]{1,32}-[a-z0-9_]+(-[a-z0-9_]+)*\\.run\\.[0-9A-HJKMNP-TV-Z]{26}$"
+          "$ref": "#/$defs/run_id"
         },
         "kind": {
           "enum": [
@@ -256,6 +259,23 @@
           ]
         }
       }
+    },
+    "request_id": {
+      "description": "A client's own label for one request, echoed in its answer or error.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+    },
+    "cursor": {
+      "description": "Where a page of a query answer ends: opaque, taken from `next` of the page before and handed back as `after`. A client never builds one.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "page_limit": {
+      "description": "The most items a page of a query answer may hold: 1 to 200, 100 when left out. A page may hold fewer when it is cut to fit one frame (1 MiB), and then carries `next`.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200
     }
   }
 }

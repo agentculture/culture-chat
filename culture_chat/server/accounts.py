@@ -24,7 +24,18 @@ from typing import Any
 
 MESH_ID = re.compile(r"^[a-z0-9]{1,32}-[a-z0-9_]+(-[a-z0-9_]+)*\Z")
 STATES = ("active", "suspended", "revoked")
+#: What :meth:`Accounts.owner_entry` says of an ``owner`` that is present but not a lowercase
+#: email (a hand edit): never "no owner", which would make the account an unrestricted agent.
+#: Such an account opens no session (``signin.py``) and reaches nothing (``access.py``).
+UNUSABLE_OWNER = "(unusable)"
 _SCRYPT = {"n": 2**14, "r": 8, "p": 1}
+
+
+def _is_email(text: str) -> bool:
+    """An email as ``contract/common.json`` writes one (lowercase), for a personal agent's owner."""
+    from culture_chat.protocol.contract import is_valid
+
+    return is_valid("common.json#/$defs/email", text)
 
 
 def _hash(secret: str, salt: bytes, params: dict[str, int] = _SCRYPT) -> str:
@@ -125,6 +136,25 @@ class Accounts:
             raise AccountsFileError(str(cached[1]), cached[1].key)
         return cached[1]
 
+    def load(self) -> tuple[Any, dict[str, Any] | AccountsFileError] | None:
+        """Read the file now into what :meth:`adopt` installs; changes nothing here.
+
+        Safe in a thread while the loop reads the cache: it writes no attribute. ``None`` when
+        the file cannot even be stat'ed (then :meth:`agents` reports it on the loop)."""
+        try:
+            key = self._file_key()
+        except AccountsFileError:
+            return None
+        try:
+            return key, self._read()["agents"]
+        except AccountsFileError as err:
+            return key, AccountsFileError(str(err), key)
+
+    def adopt(self, loaded: tuple[Any, dict[str, Any] | AccountsFileError] | None) -> None:
+        """Install a :meth:`load` as the cache (on the thread that owns this object)."""
+        if loaded is not None:
+            self._cache = loaded
+
     def _write(self, data: dict[str, Any]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         tmp = self.path.with_name(self.path.name + f".{os.getpid()}.tmp")
@@ -189,19 +219,50 @@ class Accounts:
         The mark lets the account post a message marked as run output
         (``docs/bridge.md``). It is local state: an imported account cannot carry it.
         """
+        self._set_mark(agent, "bridge", on, "a bridge identity")
+
+    def set_web(self, agent: str, on: bool) -> None:
+        """Mark an account added here as this node's web program, or clear the mark.
+
+        Only a session of such an account may open a session for a person, naming the proof
+        it checked (``docs/protocol/client-v2.md``). Local state, like the bridge mark.
+        """
+        self._set_mark(agent, "web", on, "the web program's account")
+
+    def set_compactor(self, agent: str, on: bool) -> None:
+        """Mark an account added here as this node's compact program, or clear the mark.
+
+        Only such an account may send a ``room.compaction``, and it sends nothing else but
+        the join and leave that make it a member (``docs/protocol/v1.md``). Local state.
+        """
+        self._set_mark(agent, "compactor", on, "the compact program's account")
+
+    def set_owner(self, agent: str, email: str | None) -> None:
+        """Make an account added here the personal agent of a person (an email), or not.
+
+        A personal agent reaches only the rooms its person holds a grant for, and takes a
+        mention only from that person (``docs/protocol/client-v2.md``). Local state.
+        """
+        if email is not None:
+            email = email.lower()
+            if not _is_email(email):
+                raise ValueError(f"not an email address: {email!r}")
+        self._set_mark(agent, "owner", email or False, "a personal agent", value=email)
+
+    def _set_mark(self, agent: str, mark: str, on: Any, what: str, value: Any = True) -> None:
         with self.edit() as data:
             entry = data["agents"].get(agent)
             if entry is None:
                 raise ValueError(f"no account for {agent}")
             if "imported" in entry:
                 raise ValueError(
-                    f"{agent} was imported: an imported account is never a bridge identity; "
-                    "add the bridge's account here with 'accounts add'"
+                    f"{agent} was imported: an imported account is never {what}; "
+                    "add that account here with 'accounts add'"
                 )
             if on:
-                entry["bridge"] = True
+                entry[mark] = value
             else:
-                entry.pop("bridge", None)
+                entry.pop(mark, None)
 
     def is_bridge(self, agent: str) -> bool:
         """Whether the account is marked as a bridge identity (as the file says now).
@@ -211,6 +272,22 @@ class Accounts:
         """
         entry = self.agents().get(agent)
         return entry is not None and self.is_bridge_entry(entry)
+
+    def is_web(self, agent: str) -> bool:
+        """Whether the account carries the web mark (as the file says now); as strict as bridge."""
+        entry = self.agents().get(agent)
+        return entry is not None and self.is_web_entry(entry)
+
+    def is_compactor(self, agent: str) -> bool:
+        """Whether the account carries the compactor mark (as the file says now)."""
+        entry = self.agents().get(agent)
+        return entry is not None and self.is_compactor_entry(entry)
+
+    def owner_of(self, agent: str) -> str | None:
+        """The person (email) whose personal agent the account is, ``None``, or
+        :data:`UNUSABLE_OWNER`."""
+        entry = self.agents().get(agent)
+        return None if entry is None else self.owner_entry(entry)
 
     def state(self, agent: str) -> str | None:
         entry = self.agents().get(agent)
@@ -249,6 +326,13 @@ class Accounts:
             dict(
                 {"agent": name, "state": agents[name]["state"]},
                 **({"bridge": True} if self.is_bridge_entry(agents[name]) else {}),
+                **({"web": True} if self.is_web_entry(agents[name]) else {}),
+                **({"compactor": True} if self.is_compactor_entry(agents[name]) else {}),
+                **(
+                    {"owner": self.owner_entry(agents[name])}
+                    if self.owner_entry(agents[name])
+                    else {}
+                ),
             )
             for name in sorted(agents)
         ]
@@ -256,3 +340,21 @@ class Accounts:
     @staticmethod
     def is_bridge_entry(entry: dict[str, Any]) -> bool:
         return entry.get("bridge") is True and "imported" not in entry
+
+    @staticmethod
+    def is_web_entry(entry: dict[str, Any]) -> bool:
+        return entry.get("web") is True and "imported" not in entry
+
+    @staticmethod
+    def is_compactor_entry(entry: dict[str, Any]) -> bool:
+        return entry.get("compactor") is True and "imported" not in entry
+
+    @staticmethod
+    def owner_entry(entry: dict[str, Any]) -> str | None:
+        """The owner's email when the entry names a valid one; ``None`` when it names none (or
+        was imported: an imported account carries no mark); :data:`UNUSABLE_OWNER` when an
+        ``owner`` is there but is not a lowercase email (a hand edit), which fails closed."""
+        if "imported" in entry or "owner" not in entry:
+            return None
+        owner = entry["owner"]
+        return owner if isinstance(owner, str) and _is_email(owner) else UNUSABLE_OWNER

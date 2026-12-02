@@ -1,0 +1,283 @@
+# The web program (`culture-chat web`)
+
+Status: the transport and sign-in are built (D3 part two, task t8): the
+program, its Unix socket, the private network proof, sessions, the
+Origin and Host guard, the security headers, and the routes that prove the
+transport. The pages are built (task t9, [below](#the-pages)), checked in a
+headless Chrome at 390 pixels; nothing of it ran behind the real proxy or on a
+real phone (NOT VERIFIED). It
+follows design record Decisions 2, 3 and 6 (culture-agents
+`docs/d3/part-two-design.md`) and the owner's answers to q7 to q9 of the part
+two spec.
+
+## What it is
+
+A third program beside the node and the bridge, in its own package
+`culture_chat/web/`, which imports nothing from the node (`server`,
+`federation`, `store`, `bridge`; `tests/test_web_boundaries.py` checks it
+in a fresh process). It speaks HTTP/1.1, written on the standard library's
+asyncio (no framework, no new dependency, no HTTP client), and is a client of
+the node's Unix socket through `culture_chat/aio_client.py`, a client that does
+not block, written beside the blocking `client.py`.
+
+## The request path
+
+1. The private network's HTTPS proxy on the machine (`tailscale serve` with a
+   `unix:` target) forwards the browser's request to the program's socket and
+   adds `Tailscale-User-Login`.
+2. `listen.py`: the socket is mode 0600 in a directory of mode 0700 owned by
+   the program's user; a wider directory stops the start. No TCP listener.
+3. `server.py`: one request per connection (`Connection: close`), at most 512
+   connections at once.
+4. `httpio.py`: the request is read with bounds and a 10-second deadline;
+   smuggling shapes are refused.
+5. `app.py`: the route is found; for a personal route the guard (`guard.py`)
+   checks Host, and for a change or a stream Origin too, before anything else.
+6. Sign-in must be on; the proxy's login is read (`identity.py`).
+7. The session cookie is looked up by its hash (`sessions.py`, in a worker
+   thread) and must belong to that login.
+8. The handler (`routes/`) asks the person's node session (`people.py`),
+   opened as `hello.person` through the web account, proof `private_network`.
+9. The node decides what the person may see and do, and answers.
+10. The response carries the security headers (`response.py`) and the
+    connection closes; an event stream stays open and is fed from the session.
+
+## Sign-in (private network proof only)
+
+Off until the operator turns it on in the configuration (`proof:
+"private_network"`). When on, a request without `Tailscale-User-Login` is
+refused (401 `no_identity`). The login is lower-cased; whether it is an
+approved person is the node's decision at `hello.person`: the web program reads
+no people and no grants (403 `not_approved` otherwise). The password proof,
+its store and mail are D6 (planned); the program opens no HTTP client.
+
+Sessions: `POST /api/session` makes one. The cookie `__Host-culture-chat-session`
+holds 32 random bytes and is `HttpOnly; Secure; SameSite=Lax; Path=/`; only
+its SHA-256 is stored, in `web_sessions`. A session is refused (and its row
+removed) after 7 days without a request or 30 days after it was made, and
+removed at sign-out (`POST /api/session/end`). It is bound to its login: a
+request whose header names another login is refused (401 `wrong_person`) and
+the session ended.
+
+Limits: every sign-in attempt costs the node one `hello.person` and, when it
+succeeds, one row. So one login may try to sign in (`POST /api/session` or the
+`POST /sign-in` form) at most **10 times in any 60 seconds**; past it the
+attempt is refused 429 `too_many_sign_ins` with `Retry-After`, before the node
+or the database is asked (`culture_chat/web/limits.py`). The count is kept in
+the program's memory, for at most 10 000 logins (quiet ones are dropped past
+that), and starts again at a restart. A person holds at most **20 live
+sessions**: a new one past it ends the oldest (its row and the streams opened
+under it).
+
+**Who can sign in.** The proof of the proxy is only that the request arrived on
+the program's 0600 Unix socket: the program believes the
+`Tailscale-User-Login` header of anything that can connect to that socket. So
+any process running as the web program's Unix user can sign in as any
+approved person. Agents, harness processes and anything else that runs
+untrusted work on the host must not run as that user; give the web program
+(and the proxy that forwards to it) a user of its own.
+
+`listen.py` checks only the socket's own directory (a directory, owned by the
+program's user, no permission for group or others); it does not walk the
+directories above it. A parent that another user may write could replace that
+directory, so keep the whole path owned by the program's user or root (the
+default, `<state>/web.sock`, is under the state directory, which `service
+install --with-web` checks is 0700).
+
+## The guard
+
+The proof is ambient, so SameSite is not relied on:
+
+- every non-GET/HEAD request and every event stream needs `Origin:
+  https://<public_name>` and `Host: <public_name>` exactly (403 `wrong_origin`
+  or `wrong_host`); a missing Origin is a refusal and Referer is never read;
+- every other personal request needs that Host (DNS rebinding);
+- `/health` answers under any Host and says nothing personal.
+
+All of it runs before the cookie is looked up and before the node is asked.
+
+## Headers on every response
+
+`Content-Security-Policy: default-src 'none'; script-src 'self'; style-src
+'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors
+'none'; base-uri 'none'; form-action 'self'` (no inline script; fonts from the
+page itself, Decision 6), `X-Content-Type-Options: nosniff`, `Referrer-Policy:
+no-referrer`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy` and
+`Cross-Origin-Resource-Policy: same-origin`, `Cache-Control: no-store`.
+
+## Routes
+
+| Route | What |
+| --- | --- |
+| `GET /health` | `{"ok": true}`; nothing personal |
+| `POST /api/session` | sign in; `{"person", "proof"}` and the cookie |
+| `POST /api/session/end` | sign out |
+| `GET /api/me` | `{"person", "proof"}` |
+| `GET /api/rooms` | the node's `rooms` query on the person's session: `{"rooms": [...]}`; each room carries `writable`, whether the person may post in it (false for a read-only grant), so a page can hide the composer |
+| `POST /api/messages` | JSON `{"room", "text", "thread"?, "reply_to"?}`; `{"id"}`; into a room the person may only read, 403 `{"error": "not_permitted", "detail": ...}` with a fixed text of the web program's (never the node's own detail) |
+| `POST /api/events` | the page's one event stream (`GET` is `405`) |
+| `GET /`, `/room?id=`, `/thread?room=&root=`, `/threads?room=`, `/runs?room=` | the pages ([below](#the-pages)) |
+| `POST /sign-in`, `/post`, `/join` | the pages' plain forms; `303` back to a page |
+| `GET /static/<version>/<name>` | the stylesheet, scripts and icon; not personal |
+
+A refusal is `{"error": <code>, "detail"?: <text>}`; a node refusal passes the
+node's code (`not_permitted` 403, `unknown_room` 404, `not_member` 409, ...).
+
+## The event stream and a slow reader
+
+One stream per page, whatever number of rooms: the person's one node session
+is subscribed to live events of every room the person may reach, and each page
+reads it through its own bounded buffer (`stream_buffer`, default 1 MiB). The
+stream starts with `retry: 3000` and `event: ready`; each event is `id:
+<position>`, `event: chat`, `data: <the node's event frame>`; a comment every
+15 seconds keeps it open.
+
+A page that stops reading never holds anyone back: the node session hands each
+event to every stream without waiting, and a stream past its buffer is closed
+at once (its connection aborted). **What the browser sees:** the stream ends;
+the page's script opens it again after a growing, jittered wait (1 second,
+doubling to 30) and the new stream starts with `ready`, when the page fetches
+what it shows again. Events between the two are not replayed (planned: replay
+by position). A person holds at most 8 streams; a ninth ends the oldest.
+
+A reader that stops reading never holds its connection: every write of a
+stream (its first event included) waits at most 30 seconds for the reader,
+and every end of a stream (behind, replaced by a ninth, sign-out, the node
+ending the person's session, the browser session's 30 days) aborts its
+connection at once, even while a write is waiting
+(`tests/test_web_stream_end.py`).
+
+The stream is `POST` only. A same-origin `EventSource` (a `GET`) sends no
+Origin header, so it could never pass the guard (seen in headless Chrome 157:
+the stream was refused); the `GET` form was removed in t9 so there is one way
+in. The page reads the stream with `fetch` and parses the event-stream format
+itself (`static/js/sse.js`, `static/js/stream.js`).
+
+## The interface for the pages
+
+- Add a module under `culture_chat/web/routes/` with `ROUTES = [Route(...)]`
+  (`app.Route(methods, path, handler, personal=True, stream=False,
+  signs_in=False)`); `app.find_routes` picks it up, nothing else changes.
+- A handler is `async def handler(ctx: app.Context) -> Response | Streaming`.
+  `ctx.login` is the person, `ctx.session` the browser session,
+  `await ctx.node()` the person's `aio_client.AsyncSession` (`rooms`, `query`,
+  `send`, `post`, `join`, `subscribe`); raise `app.Refused(response)` to refuse,
+  and turn a `NodeError` into `await ctx.app.node_refusal(ctx, err)`.
+- Responses: `response.json_response`, `response.refusal`, `response.Response`
+  (with `content_type`) for a page, script or stylesheet; the security headers
+  are added for you. A static file route can be `personal=False` (it then skips
+  the guard, the proof and the session; nothing personal may be in it).
+- The guard, the proof and the session check are not the handler's job.
+- `peers` may be asked only by an agent session with no owner: open one with
+  `AsyncSession.open(socket, account, credential)` (no `person`), never through
+  a person's session.
+
+## The pages
+
+Rendered on the server in Python (`culture_chat/web/pages/`), the standard
+library only, no template engine. Every piece of run-, agent- or
+person-originated text goes through `culture_chat/web/html.py` where it is
+written: escaped as text; a message's `http` and `https` addresses with a host
+become links with `rel="noopener noreferrer"`; nothing else (no markdown, no
+entity passed through, no other scheme). Run output (a message with `run`, a
+`run.notice`) is shown without links.
+
+- `/`: the rooms the person holds a grant for (the node's `rooms` query),
+  joined ones and the ones the person may join apart.
+- `/room?id=`: the room's top-level messages (the latest 200), each with its
+  count of replies, who is here (`presence`) and its member count; a room not
+  joined offers `Join`. A room the person may not see answers `404` with the
+  same page as a room that does not exist.
+- `/thread?room=&root=`: the root and its replies, and a composer that replies
+  in the thread (none once the thread is closed).
+- `/threads?room=`, `/runs?room=`: the phone's other two tabs: the threads with
+  a reply, and each run of the room by its latest post.
+- A run is a card (the run's id, its state, its text). A question has one
+  control: a form that posts an ordinary reply in the run's thread, `reply_to`
+  the question. Whether it reaches the run is the run bridge's decision; the page
+  never talks to the bridge or the control API.
+
+**History.** The node has no query for a room's messages, so a page reads them
+on a second, short-lived node session of the person (`People.reader`):
+`subscribe` to the one room after position 0, until `caught_up`, then close
+(`culture_chat/web/history.py`). The node applies the grants and membership to
+that replay as to live delivery. A page keeps the latest 200 events; the replay
+reads the room's whole log, so a page's time grows with the room's history (no
+large room was measured).
+
+**Sign-in.** A page asked for without a session shows a sign-in page naming the
+login the proxy stated; its form (`POST /sign-in`) makes the session and returns
+to the page. With script the form is sent by itself, at most once in 30
+seconds, so there is nothing to type.
+
+**Script.** One module (`static/js/main.js`) and its imports, plain JavaScript,
+no framework, no build step: the one event stream per page (whatever the
+number of rooms listed), new messages added with `textContent` only, a count
+"for you" on another room when a message there mentions the person, the page
+fetched again on every `ready` (the first and each after a reconnect), the forms
+sent to `/api/messages` without leaving the page, Enter to send.
+
+**Without script** every page is readable and every form posts (`/sign-in`,
+`/post`, `/join`); what is missing: no live update (reload to see new
+messages), times are shown in UTC, no count "for you", and sign-in needs one tap.
+
+**Files.** The stylesheet, scripts and icon are in the package
+(`culture_chat/web/static/`, in the wheel) and served by the program at
+`/static/<version>/<name>`, `<version>` a hash of every file. Like every
+response they carry `Cache-Control: no-store`, so no browser keeps a script
+from before an upgrade (the cost: they are fetched with every page).
+
+**Referrer.** Every response says `Referrer-Policy: no-referrer`, under which
+Chrome sends `Origin: null` with a plain form's `POST` and the guard refuses it
+(seen in headless Chrome 157). The pages therefore carry
+`<meta name="referrer" content="same-origin">`: the page's own posts keep their
+Origin, and no other site is sent a referrer. `fetch` POSTs carried the right
+Origin either way.
+
+**Layout.** The owner's approved design: on a wide screen the rooms and who is
+here, the conversation, and the latest run's details; at 720 pixels or less one
+column with the room's name, the conversation, the composer and the tabs
+(Rooms, Threads, Runs), safe-area insets kept, every control at least 44
+pixels, no fixed element, and the viewport resizing for an on-screen keyboard
+(`interactive-widget=resizes-content`). The design's two web fonts are named
+but not shipped (the system's fonts show). Left out, as not built: the mesh
+and peers panel, the drawing of a conversation, compaction and load, direct
+messages, guests, the voice view, search, a members list, the run's owner,
+harness and branch, the choices of a question as buttons, steer, log and
+cancel, and the path a message travelled.
+
+`tests/test_web_browser.py` drives a Chrome or Chromium already on `PATH` over
+the DevTools pipe (no browser library), through a stand-in for the HTTPS proxy
+(`tests/browser_support.py`); without one those tests are skipped and the
+layout is NOT VERIFIED.
+
+## Configuration and service
+
+`<state>/web.json` (see `culture-chat explain web`); the account and its secret
+come from `<state>/web.env` (`CULTURE_CHAT_AGENT`, `CULTURE_CHAT_CREDENTIAL`),
+the database from `<state>/db.env`. The unit is in [`service.md`](service.md).
+
+`public_name` must be the whole value, a lower-case host name with an optional
+port (no trailing newline or space). `:443` is refused at start: browsers drop
+the default port from `Origin` and `Host`, so a name written with it would make
+the guard refuse every request.
+
+## NOT VERIFIED
+
+Only a real proxy and a real phone can show: that `tailscale serve` forwards to
+the socket with the user statement and the original Host, replaces a forged
+statement and adds none for a tagged device; how it treats a long-lived event
+stream through a `fetch` body (and whether it speaks HTTP/2 to the browser);
+whether a phone's browser buffers a streamed `fetch` body; an event seen on a
+phone within 2 seconds; the referrer and Origin behaviour of browsers other than
+Chrome; the layout and the keyboard on a real phone (iOS Safari in particular,
+which does not resize the page for its keyboard). That another local user's
+connection is refused is the kernel's
+file-mode check; no test runs as a second user.
+
+## A person removed while a request is in flight
+
+When the node stops approving a person it closes that person's node session. A request of
+theirs that is in flight at that moment is answered 503 `node_unavailable` once; the next
+request opens a new node session, the node refuses it, and the browser session is ended with
+403 `not_approved`. No request after the node's refusal is served.

@@ -33,12 +33,16 @@ network (only a link closed from one side was tested), restart after a reboot,
 agentirc accounts, a person as a participant, a question asked by a real
 harness, any real harness on aarch64, a run on the two aarch64 machines with
 chat (no bridge is installed there), and more than 100 messages in a batch or
-any throughput figure. Remote clients over TLS, person sign-in, room and member queries
-and any UI are not built yet.
+any throughput figure. The node's side of a person's session is built (client protocol 2 through an account with the web mark, decided from a copy of people and grants read from Postgres off the event loop, and the one grant the node writes itself, the creator's of a room an approved person or personal agent creates, also off it; with the four access rules applied on every delivery path and every send, and a grant's level (`read` sees a room and sends nothing into it, `write` is everything a grant allows; one rule, `access.Reach.send_ok`), a rule entry for every event type and frame, and the `run.notice` and `room.compaction` types in the contract (guests off; the personal-agent rule for mentions only); `docs/protocol/client-v2.md`) and its five query frames (`rooms`, `members`, `threads`, `presence`, `peers`, each limited to what the asker may see, `culture_chat/server/queries.py`); the web program that proves who a person is,
+remote clients over TLS are not built yet (the web pages are, below).
+
+The web program's transport and sign-in are built (`culture-chat web`, `docs/web.md`): HTTP on a Unix socket only, the private network proof (off until the operator turns it on), Origin and Host checks on every changing request and every event stream, and one event stream per page. Its pages are built (`/`, `/room`, `/thread`, `/threads`, `/runs`, rendered on the server with every chat text escaped, plain JavaScript and CSS served from the package, plain forms that work without script, a run as a card whose answer is a reply in its thread; `culture_chat/web/pages/`, `culture_chat/web/static/`) and checked at 390 pixels in a headless Chrome (`tests/test_web_browser.py`, skipped without a browser binary); nothing of it ran behind a real proxy or on a real phone (NOT VERIFIED).
 
 The culture-chat protocol, version 1, is written in `docs/protocol/v1.md`
 with its JSON Schemas and fixtures in `contract/` (approved by the owner
 on 2026-11-30, with `cryptography` as the server's one runtime dependency).
+The owner approved `psycopg` (with its `binary` and `pool` extras) as the second
+on 2026-12-02, for the chat's Postgres database (`docs/database.md`).
 
 ## Boundaries
 
@@ -60,7 +64,8 @@ on 2026-11-30, with `cryptography` as the server's one runtime dependency).
 
 ```bash
 uv sync
-uv run pytest -n auto                                   # full suite
+uv run python scripts/test-postgres.py -n auto          # full suite on a throwaway Postgres
+uv run pytest -n auto                                   # full suite; needs CULTURE_CHAT_TEST_PG_DSN
 uv run pytest tests/test_cli.py::test_version_flag -v   # single test
 uv run black --check culture_chat tests && uv run isort --check-only culture_chat tests
 uv run flake8 culture_chat tests && uv run bandit -c pyproject.toml -r culture_chat
@@ -74,8 +79,11 @@ uv run python scripts/harness-smoke.py --stage config   # all harness configs
 
 - CLI contract: every command supports `--json`; results to stdout,
   diagnostics to stderr; exit `0` ok, `1` user error, `2` environment error.
-  The one runtime dependency is `cryptography`, imported only by the server's
-  key module; the client and the rest of the CLI use the standard library.
+  The two runtime dependencies are `cryptography` (approved 2026-11-30), imported
+  only by the server's key and certificate modules, and `psycopg` with its `binary`
+  and `pool` extras (approved 2026-12-02), imported only by
+  `culture_chat/db/connect.py`; the client, the CLI and the accounts module never
+  import psycopg (`tests/test_boundaries.py`).
 - A verb group is one module in `culture_chat/cli/_commands/` plus one name in
   `culture_chat/cli/_registry.py`'s `GROUPS`; it carries its own `EXPLAIN`.
 - Every tracked Python file stays at or under **400 lines** (CI `lint` job;

@@ -19,8 +19,10 @@ from typing import Any, Literal, NamedTuple
 
 from . import clock as hlc_rules
 from .ids import NODE_RE, content_digest, new_epoch, order_key, parse_id, raw_json
+from .linkstate import LinkState
 from .projection import apply_event
-from .reads import Cursor, StoreReads
+from .queries import StoreQueries
+from .reads import Cursor
 from .schema import DDL, PROJECTION_TABLES, SCHEMA_VERSION
 
 REQUEST_KEEP_MS = 24 * 3600 * 1000
@@ -37,7 +39,7 @@ def _now_ms() -> int:
     return int(time.time() * 1000)
 
 
-class Store(StoreReads):
+class Store(LinkState, StoreQueries):
     """One node's store. Opening it draws a fresh epoch; see :attr:`epoch`."""
 
     def __init__(self, path: str | Path, node: str, *, now: Callable[[], int] = _now_ms):

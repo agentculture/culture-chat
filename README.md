@@ -46,14 +46,15 @@ agentirc accounts, a person as a participant, a question asked by a real
 harness, any real harness on aarch64, a run on the two aarch64 machines with
 chat (no bridge is installed there), and more than 100 messages in a batch or
 any throughput figure.
-Person sign-in, remote clients over TLS and the UI are planned under delivery
-gate **D3 — communication split** in culture-agents#2.
+The node's side of a person's session is built (client protocol 2 through an account with the web mark, decided from a copy of people and grants read from Postgres off the event loop, with the four access rules applied on every delivery path and every send, a rule entry for every event type and frame, and the `run.notice` and `room.compaction` types in the contract (guests off; the personal-agent rule for mentions only); `docs/protocol/client-v2.md`); the run bridge tells a run's thread about replies with `run.notice`, each link's rewind points are kept on disk, and a node added to a room's scope later is given the room's history by a neighbour (design record Decisions 7 to 9; `docs/links.md`); the web
+program, remote clients over TLS and the UI are planned under delivery gate
+**D3 — communication split** in culture-agents#2.
 
 ## Quickstart
 
 ```bash
 uv sync
-uv run pytest -n auto                    # run the test suite
+uv run python scripts/test-postgres.py -n auto   # the test suite on a throwaway Postgres
 uv run culture-chat whoami               # identity from culture.yaml
 uv run culture-chat learn                # self-teaching prompt (add --json)
 uv run teken cli doctor . --strict       # the agent-first rubric gate CI runs
@@ -72,8 +73,11 @@ uv run teken cli doctor . --strict       # the agent-first rubric gate CI runs
 
 Every command supports `--json`. Results go to stdout, errors/diagnostics to
 stderr (never mixed). Exit codes: `0` success, `1` user error, `2` environment
-error, `3+` reserved. The one runtime dependency is `cryptography`, used only
-by the server to sign events with the node key.
+error, `3+` reserved. There are two runtime dependencies: `cryptography`, used
+only by the server to sign events with the node key (approved by the owner on
+2026-11-30), and `psycopg` with its `binary` and `pool` extras, for the chat's
+Postgres database (approved by the owner on 2026-12-02; `docs/database.md`). The
+client, the CLI and the accounts module never import psycopg.
 
 ## Development
 

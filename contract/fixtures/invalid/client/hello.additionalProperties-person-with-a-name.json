@@ -1,0 +1,14 @@
+{
+  "frame": "hello",
+  "protocol": 2,
+  "as": {
+    "kind": "agent",
+    "id": "thor-web"
+  },
+  "credential": "example-credential-placeholder",
+  "person": {
+    "email": "ann@example.com",
+    "proof": "private_network",
+    "name": "Ann"
+  }
+}

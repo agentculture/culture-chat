@@ -7,6 +7,15 @@ replays from the event after the neighbour's cursor (or the whole log, after
 ``resync``) up to the last position at that moment, sends ``caught_up``, and
 then follows the log live. Because every event is sent from the durable log,
 nothing is sent before it is stored, and replay and live events are one path.
+
+A ``room.scope`` that adds the neighbour to a room whose creation it was not sent on this
+connection starts a replay of that room (design record Decision 7, ``replay.py``): the
+sender waits until every event sent is acknowledged, sends ``resync`` ``scope_added`` and
+the room's events from its log up to that ``room.scope``, then carries on. A receiver in
+such a pass keeps aside what it cannot judge before the ``room.scope`` admits it: a pass
+is for the one room whose ``room.create`` follows the ``resync``, and it ends when that room
+is admitted or the connection ends. Admission runs on the reader (it awaits, giving the loop
+back in batches), so this link reads its next frame only after it.
 """
 
 from __future__ import annotations
@@ -17,8 +26,10 @@ import itertools
 import logging
 from typing import TYPE_CHECKING, Any
 
-from culture_chat.federation import checks
-from culture_chat.protocol.contract import problems, validator
+from culture_chat.federation import checks, replay
+from culture_chat.federation.framecheck import frame_problem
+from culture_chat.federation.sender import LinkSender
+from culture_chat.protocol.contract import ROOM_CREATE, ROOM_SCOPE, problems
 from culture_chat.protocol.framing import MAX_LINE, FrameError, decode, encode
 from culture_chat.store import Cursor, parse_id
 
@@ -27,7 +38,6 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-MAX_UNACKED = 1024
 PING_EVERY = 15.0
 SILENT_FOR = 45.0
 #: Bytes waiting in the transport's write buffer past which the link is closed: the
@@ -36,7 +46,7 @@ MAX_WRITE_BUFFER = 4 * MAX_LINE
 _ARRIVED_KEEP = 65536
 
 
-class Link:
+class Link(LinkSender):
     def __init__(
         self,
         mesh: Mesh,
@@ -56,6 +66,10 @@ class Link:
         self.acked = asyncio.Event()
         self.unacked: collections.deque[int] = collections.deque()
         self.caught_up = False  # the neighbour finished its replay to us
+        self.pass_next = False  # a resync scope_added came: the next event opens a pass
+        self.opened: set[str] = set()  # rooms whose scope_added pass is open on this link
+        self.to_admit: str | None = None  # a room.scope came: judge what is kept for it
+        self.sent_creates: set[str] = set()  # rooms whose room.create went over this link
         # ids that arrived over this connection, so they are not sent back over it; a new
         # connection starts empty, so a restored neighbour gets its own lost events back
         self.arrived: collections.OrderedDict[str, None] = collections.OrderedDict()
@@ -128,26 +142,48 @@ class Link:
                 self.close("protocol_error", err.detail)
                 return
             self._on_frame(frame)
+            if self.to_admit is not None:
+                room, self.to_admit = self.to_admit, None
+                await self._admit(room)
+
+    async def _admit(self, room: str) -> None:
+        """Judge what is kept for ``room``; its pass ends once this node holds the room
+        inside its scope."""
+        await self.mesh.admit(room)
+        held = self.store.room(room)
+        trust, me = self.mesh.trust, self.node.name
+        if held is not None and checks.in_scope(held.get("scope"), me, trust, me):
+            self.opened.discard(room)
 
     def _on_frame(self, frame: dict[str, Any]) -> None:
         kind = frame.get("frame")
-        if kind == "event":
-            self._on_event(frame)
-        elif kind == "ack":
-            self._on_ack(frame)
-        elif kind == "resume":
-            self._on_resume(frame)
-        elif kind == "caught_up":
-            self.caught_up = True
-            self.mesh.changed()
-        elif kind == "ping":
-            self._on_ping(frame)
-        elif kind == "refuse":
-            log.info("%s refused %s: %s", self.peer, frame.get("id"), frame.get("code"))
-        elif kind == "bye":
-            self.close()
-        elif kind not in ("pong", "resync"):
+        handler = LINK_FRAMES.get(kind) if isinstance(kind, str) else None
+        if handler is None:
             self.close("protocol_error", f"a link does not carry {kind!r} frames")
+        elif handler in _FRAMELESS:
+            getattr(self, handler)()
+        else:
+            getattr(self, handler)(frame)
+
+    def _on_caught_up(self) -> None:
+        self.caught_up = True
+        self.mesh.changed()
+
+    def _on_refuse(self, frame: dict[str, Any]) -> None:
+        log.info("%s refused %s: %s", self.peer, frame.get("id"), frame.get("code"))
+
+    def _on_bye(self) -> None:
+        self.close()
+
+    def _ignore(self, frame: dict[str, Any]) -> None:
+        """``pong``: any frame keeps the link alive."""
+
+    def _on_resync(self, frame: dict[str, Any]) -> None:
+        """The sender starts a new pass; ``scope_added`` says the creation of a room this node
+        was added to comes next, so what only its admission can settle is kept aside
+        (``replay.py``)."""
+        if frame.get("reason") == "scope_added":
+            self.pass_next = True
 
     def _on_ack(self, frame: dict[str, Any]) -> None:
         if problems("link.json#/$defs/ack", frame):
@@ -172,7 +208,7 @@ class Link:
         return any(t.get_name() == "sender" for t in self._tasks)
 
     def _on_event(self, frame: dict[str, Any]) -> None:
-        wrong = _frame_problem(frame)
+        wrong = frame_problem(frame)
         if wrong:
             self.close("protocol_error", f"not an event frame: {wrong}")
             return
@@ -181,15 +217,38 @@ class Link:
             return
         position, event = frame["position"], frame["event"]
         cursor = self._event_cursor(position, event)
+        self._open_pass(event)
         try:
             verdict = checks.check(
                 event, self.store, trust, self.node.name, self.node.key, via=self.peer
             )
         except checks.Refused as refused:
-            self._answer_refused(position, event, cursor, refused)
+            room = None
+            if self.opened:
+                cap = replay.neighbour_cap(trust)
+                room = replay.keepable(self.store, event, refused, self.opened, self.peer, cap)
+            if room is None:
+                self._answer_refused(position, event, cursor, refused)
+            else:  # kept aside, unstored, until a room.scope admits this node
+                self.store.hold(event, room, self.peer, cursor)
+                if event.get("type") == ROOM_SCOPE:
+                    self.to_admit = room
         else:
             self._store_event(event, verdict, cursor)
+            if verdict is None and event.get("type") == ROOM_SCOPE:
+                self.to_admit = event["room"]
         self.write({"frame": "ack", "position": position})
+
+    def _open_pass(self, event: Any) -> None:
+        """The event after a ``resync`` ``scope_added`` opens a pass for its room if it is a
+        ``room.create``; anything else opens none."""
+        if not self.pass_next:
+            return
+        self.pass_next = False
+        if not isinstance(event, dict) or not isinstance(event.get("id"), str):
+            return
+        if event.get("type") == ROOM_CREATE:
+            self.opened.add(event["id"])
 
     def _event_cursor(self, position: int, event: Any) -> Cursor | None:
         """The cursor to move past this event, or ``None`` when it has no usable id."""
@@ -231,80 +290,27 @@ class Link:
         if result.skewed:
             self.mesh.audit.skewed += 1
 
-    # -- the sender ---------------------------------------------------------------
-
-    async def _send(self, resume: dict[str, Any]) -> None:
-        start = 0
-        after = resume.get("after")
-        if after:
-            if after["position"] > self.store.last_position():
-                self.write({"frame": "resync", "reason": "position_unknown"})
-            elif self.store.id_at(after["position"]) != after["id"]:
-                self.write({"frame": "resync", "reason": "id_mismatch"})
-            else:
-                start = after["position"]
-        head = self.store.last_position()
-        await self._stream(start, head)
-        self.write({"frame": "caught_up", "position": head})
-        upto = head
-        while not self.closed:
-            self.wake.clear()
-            last = self.store.last_position()
-            if last > upto:
-                await self._stream(upto, last)
-                upto = last
-                continue
-            await self.wake.wait()
-
-    async def _stream(self, after: int, upto: int) -> None:
-        while not self.closed:
-            batch = list(itertools.islice(self.store.iter_log(after, upto), 256))
-            if not batch:
-                return
-            for stored in batch:
-                after = stored.position
-                if not self._should_send(stored):
-                    continue
-                if not await self._await_window():
-                    return
-                await self._send_event(stored)
-            await self.writer.drain()
-
-    def _should_send(self, stored: Any) -> bool:
-        """A peer the trust list still holds, not an event that arrived over this connection,
-        and one the peer's scope holds."""
-        trust = self.mesh.trust  # read again if the file changed: may close this link
-        if self.closed or trust.node_of(self.peer_der) != self.peer:
-            return False
-        if stored.event["id"] in self.arrived:
-            return False
-        return checks.wants(stored.event, self.peer, self.store, trust, self.node.name)
-
-    async def _await_window(self) -> bool:
-        """Wait until fewer than ``MAX_UNACKED`` events are unacked; ``False`` once closed."""
-        while len(self.unacked) >= MAX_UNACKED and not self.closed:
-            self.acked.clear()
-            await self.acked.wait()
-        return not self.closed
-
-    async def _send_event(self, stored: Any) -> None:
-        self.write({"frame": "event", "position": stored.position, "event": stored.event})
-        self.unacked.append(stored.position)
-        await self.writer.drain()  # waits only while the buffer is over its high-water mark
-
     async def _ping(self) -> None:
         for nonce in itertools.count():
             await asyncio.sleep(PING_EVERY)
             self.write({"frame": "ping", "nonce": nonce % 4294967296})
 
 
-def _frame_problem(frame: dict[str, Any]) -> str | None:
-    """Why an event frame breaks ``link.json``, outside its ``event``; ``None`` when it does not.
+#: The handlers that take no frame: nothing in the frame matters to them.
+_FRAMELESS = frozenset({"_on_caught_up", "_on_bye"})
 
-    The event itself is judged by :func:`checks.check`, so a bad event is refused
-    (``invalid``) and the link stays up; a bad frame around it is a protocol error.
-    """
-    for err in validator("link.json#/$defs/event").errors(frame):
-        if err.path[:1] != ("event",):
-            return f"{err.keyword} at {list(err.path)}: {err.message}"[:200]
-    return None
+#: Every frame of ``contract/link.json`` and the :class:`Link` method that takes it from a
+#: neighbour. ``hello`` is only the first frame, read before the link exists (``mesh.py``);
+#: it, a frame without an entry and an unknown one close the link with ``protocol_error``.
+LINK_FRAMES: dict[str, str | None] = {
+    "hello": None,
+    "resume": "_on_resume",
+    "resync": "_on_resync",
+    "event": "_on_event",
+    "caught_up": "_on_caught_up",
+    "ack": "_on_ack",
+    "refuse": "_on_refuse",
+    "ping": "_on_ping",
+    "pong": "_ignore",
+    "bye": "_on_bye",
+}

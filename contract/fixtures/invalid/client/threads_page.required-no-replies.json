@@ -1,0 +1,15 @@
+{
+  "frame": "threads_page",
+  "room": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.2",
+  "threads": [
+    {
+      "root": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.9",
+      "sender": {
+        "kind": "agent",
+        "id": "thor-alice"
+      },
+      "last_ms": 1,
+      "closed": false
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "frame": "threads_page",
+  "room": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.2",
+  "threads": [
+    {
+      "root": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.9",
+      "sender": {
+        "kind": "agent",
+        "id": "thor-alice"
+      },
+      "replies": 0,
+      "last_ms": 1700000000000,
+      "closed": false
+    },
+    {
+      "root": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.12",
+      "sender": {
+        "kind": "person",
+        "email": "ann@example.com"
+      },
+      "replies": 3,
+      "last_ms": 1700000005000,
+      "last_reply": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.9",
+      "closed": true,
+      "reason": "done"
+    }
+  ],
+  "next": "c1"
+}

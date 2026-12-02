@@ -10,11 +10,12 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 import sys
+from collections.abc import Awaitable
 from typing import TYPE_CHECKING, Any
 
 from culture_chat.protocol.contract import ROOMLESS_TYPES, problems
 from culture_chat.protocol.framing import FrameError, decode, encode
-from culture_chat.server import delivery
+from culture_chat.server import access, delivery, queries, rules, signin
 from culture_chat.server.accounts import AccountsFileError
 from culture_chat.server.rules import Refusal, check
 from culture_chat.store import StoredEvent
@@ -23,7 +24,6 @@ from culture_chat.store.projection import pkey
 if TYPE_CHECKING:
     from culture_chat.server.main import Server
 
-HELLO_TIMEOUT = 5.0
 _DRAIN_EVERY = 256
 #: The most unsent output a session may hold (protocol "The client protocol"): what waits
 #: in the transport's write buffer plus the live events held back during a replay.
@@ -40,12 +40,28 @@ class Closed(Exception):
 
 
 class Session:
+    #: The handler of each frame a client sends once signed in (``rules.CLIENT_FRAMES``).
+    HANDLERS = {
+        "send": "on_send",
+        "subscribe": "on_subscribe",
+        "ping": "on_ping",
+        **dict.fromkeys(rules.QUERY_FRAMES, "on_query"),
+    }
+
     def __init__(self, server: Server, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
         self.server, self.node, self.store = server, server.node, server.node.store
         self.reader, self.writer = reader, writer
         self.loop = asyncio.get_running_loop()
         self.participant: dict[str, Any] | None = None
+        #: The signed-in account; for a person's session, the web account that opened it.
         self.agent = ""
+        self.protocol = 1  # the client protocol of the hello
+        self.proof = ""  # for a person: the proof the web account named
+        self.owner: str | None = None  # for a personal agent: its person's email
+        self.guest = False  # never true in this delivery (``access.Guests``)
+        self.compactor = False  # the account's compactor mark, as last read
+        #: The rooms a person, personal agent or guest may reach; ``None`` for an agent.
+        self.reach: access.Reach | None = None
         self.sub: delivery.Subscription | None = None
         self.live = False
         #: Live events (position, encoded frame) held back while a replay runs.
@@ -135,8 +151,7 @@ class Session:
 
     async def close(self) -> None:
         if self.why:
-            who = self.agent or "a client that did not sign in"
-            _log(f"session of {who} closed by the node: {self.why}")
+            _log(f"session of {self.who} closed by the node: {self.why}")
         self.server.left(self)
         if not self.writer.is_closing():
             try:
@@ -146,79 +161,65 @@ class Session:
             self.writer.close()
 
     async def sign_in(self) -> bool:
-        try:
-            hello = await asyncio.wait_for(self.read(), HELLO_TIMEOUT)
-        except TimeoutError:
-            self.error("unauthenticated", "no hello within 5 seconds")
-            self.end("no hello within 5 seconds")
-            return False
-        if hello.get("frame") == "hello" and hello.get("protocol") != 1:
-            self.error("unsupported_version", "this node speaks protocol 1")
-            self.end("protocol error: unsupported_version")
-            return False
-        wrong = problems("client.json#/$defs/hello", hello)
-        if wrong:
-            self.error("invalid", "the first frame must be a valid hello: " + wrong[0])
-            self.end("protocol error: the first frame was not a valid hello")
-            return False
-        agent = hello["as"]["id"]
-        if agent.split("-", 1)[0] != self.node.name:
-            self.error("unauthenticated", f"this node speaks only for agents of {self.node.name}")
-            self.end(f"unauthenticated: {agent} is not an agent of {self.node.name}")
-            return False
-        loop = asyncio.get_running_loop()
-        try:
-            state = await loop.run_in_executor(
-                None, self.server.accounts.verify, agent, hello["credential"]
-            )
-        except AccountsFileError as err:
-            self.server.accounts_unusable(err)
-            self.error("unauthenticated", "the node cannot check accounts now; try again later")
-            self.end(f"unauthenticated: the accounts file is not usable, {agent} not checked")
-            return False
-        if state is None:
-            self.error("unauthenticated", "unknown agent or wrong credential")
-            self.end(f"unauthenticated: unknown agent or wrong credential for {agent}")
-            return False
-        if state != "active":
-            self.error("suspended", f"the account is {state}")
-            self.end(f"suspended: the account of {agent} is {state}")
-            return False
-        self.agent, self.participant = agent, {"kind": "agent", "id": agent}
-        self.write(
-            {
-                "frame": "welcome",
-                "node": self.node.name,
-                "epoch": self.node.epoch,
-                "participant": self.participant,
-                "head": self.store.last_position(),
-            }
-        )
-        return True
+        return await signin.sign_in(self)
+
+    @property
+    def person(self) -> str | None:
+        """The person's email when this is a person's session, else ``None``."""
+        who = self.participant or {}
+        return who.get("email") if who.get("kind") == "person" else None
+
+    @property
+    def who(self) -> str:
+        """How the log names this session: the agent, or the person and the web account."""
+        if self.person:
+            return f"{self.person} (through {self.agent})"
+        return self.agent or "a client that did not sign in"
 
     async def handle(self, frame: dict[str, Any]) -> bool:
         """Answer one frame; ``False`` ends the session."""
-        if not self.server.still_active(self.agent):
-            self.error("suspended", "the account is no longer active")
-            self.end("suspended: the account is no longer active")
+        stop = self.server.why_stop(self)
+        if stop is not None:
+            self.error(*stop)
+            self.end(f"{stop[0]}: {stop[1]}")
             return False
         kind = frame.get("frame")
-        if kind == "ping":
-            if problems("client.json#/$defs/ping", frame):
-                self.error("invalid", "a ping carries a nonce")
-            else:
-                self.write({"frame": "pong", "nonce": frame["nonce"]})
-        elif kind == "send":
-            self.on_send(frame)
-        elif kind == "subscribe":
-            await self.on_subscribe(frame)
-        else:
+        rule = rules.CLIENT_FRAMES.get(kind) if isinstance(kind, str) else None
+        if rule is None or not rule.after_hello or rule.protocol > self.protocol:
             self.error("invalid", f"a client does not send {kind!r} frames")
+        elif self.guest and not rule.guest:
+            self.error("not_permitted", f"a guest does not send {kind!r} frames")
+        elif access.role(self) not in rule.roles:
+            self.error("not_permitted", f"a {access.role(self)} does not send {kind!r} frames")
+        else:
+            done = getattr(self, self.HANDLERS[kind])(frame)
+            if done is not None:
+                await done
         return True
+
+    def on_ping(self, frame: dict[str, Any]) -> None:
+        if problems("client.json#/$defs/ping", frame):
+            self.error("invalid", "a ping carries a nonce")
+        else:
+            self.write({"frame": "pong", "nonce": frame["nonce"]})
+
+    async def on_query(self, frame: dict[str, Any]) -> None:
+        """Answer a query frame of client protocol 2 (``culture_chat/server/queries.py``)."""
+        request = frame.get("request")
+        wrong = problems(f"client.json#/$defs/{frame['frame']}", frame)
+        if wrong:
+            self.error("invalid", wrong[0], request)
+            return
+        try:
+            page = await queries.answer(self, frame)
+        except Refusal as refusal:
+            self.error(refusal.code, refusal.detail, request)
+            return
+        self.write(page)
 
     # -- send ---------------------------------------------------------------
 
-    def on_send(self, frame: dict[str, Any]) -> None:
+    def on_send(self, frame: dict[str, Any]) -> Awaitable[None] | None:
         request = frame.get("request")
         wrong = problems("client.json#/$defs/send", frame)
         if wrong:
@@ -237,17 +238,17 @@ class Session:
             if (etype in ROOMLESS_TYPES) == (room is not None):
                 need = "carries no room" if etype in ROOMLESS_TYPES else "needs a room"
                 raise Refusal("invalid", f"{etype} {need}")
-            check(
-                self.store,
-                self.node.name,
-                self.participant,
-                etype,
-                room,
-                data,
-                self._is_bridge,
-            )
+            check(self.store, self.node.name, access.asker(self), etype, room, data)
+            who = access.creator(self) if etype == "room.create" else None
+            registry = self.server.registry
             stored = self.node.originate(
-                etype, self.participant, data, room=room, trace=frame.get("trace"), request=key
+                etype,
+                self.participant,
+                data,
+                room=room,
+                trace=frame.get("trace"),
+                request=key,
+                before=(lambda id_: registry.expect(who, id_)) if who and registry else None,
             )
         except Refusal as refusal:
             self.error(refusal.code, refusal.detail, request)
@@ -257,9 +258,19 @@ class Session:
             detail = "the node could not store the event; send it again with the same request"
             self.error("invalid", detail, request)
             return
+        if who and registry:  # a person's room: say so once the grant is in the registry
+            return self._sent_after_grant(registry, who, request, stored.event["id"])
         self.write(_sent(request, stored.event["id"]))
+        return None
 
-    def _is_bridge(self) -> bool:
+    async def _sent_after_grant(self, registry, who: str, request: str, room: str) -> None:
+        """The registry holds the creator's grant (or the node keeps it, and retries): answer."""
+        await registry.record(who, room)
+        self.write(_sent(request, room))
+
+    def is_bridge(self) -> bool:
+        if self.person is not None:  # a person is never run output, whatever the account
+            return False
         try:
             return self.server.accounts.is_bridge(self.agent)
         except AccountsFileError as err:
@@ -278,7 +289,7 @@ class Session:
         if refusal is not None:
             self.error(*refusal)
             return
-        self.sub = delivery.Subscription(self.store, self.participant, rooms)
+        self.sub = delivery.Subscription(self.store, self.participant, rooms, self.reach)
         self.live, self.pending, self.pending_bytes = False, [], 0
         head = self.store.last_position()
         for count, stored in enumerate(self.store.iter_log(frame.get("after", 0), head), 1):
@@ -298,6 +309,8 @@ class Session:
     def _subscribe_refusal(self, rooms: list[str] | None) -> tuple[str, str] | None:
         """The error (code, detail) for the first room that cannot be subscribed to, if any."""
         for room in rooms or ():
+            if self.reach is not None and not self.reach.room_ok(room):  # before it is looked up
+                return "not_permitted", f"this session may not reach {room}"
             if self.store.room(room) is None:
                 return "unknown_room", f"this node holds no room {room}"
             if not self.store.is_member(room, self.participant):

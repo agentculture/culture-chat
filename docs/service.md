@@ -43,7 +43,58 @@ Give it mode 0600, owned by the user that runs the units
 (`chmod 600 <state>/bridge.env`). The unit names it without `-`, so systemd does
 not start the bridge while the file is missing, rather than restarting a bridge
 without a secret every five seconds. `install` warns (and still installs) when
-the file is missing or its mode is not 0600.
+the file is missing, and refuses it (exit 1, before anything is written) as it
+refuses every secret file below: a link, another user's file, a mode wider than
+0600, or a directory that group or others may write.
+
+### Optional programs: web, embed, compact (off by default)
+
+Three more programs have units, and none is installed unless `service install`
+is given its flag. A plain `install` writes the two units above and nothing else;
+`start`, `stop`, `uninstall` and `status` act on the units whose files exist.
+`culture-chat web` is built ([`web.md`](web.md)); `embed` and `compact` are
+built by other tasks of D3 part two (planned). This section covers their units,
+which `tests/test_service_optional_units.py` checks against the rendered text.
+
+| Unit | Flag | Runs | Secret files it names |
+|------|------|------|-----------------------|
+| `culture-chat-web-<node>.service` | `--with-web` | `culture-chat web --listen-unix <web socket>` | `<state>/db.env`, `<state>/web.env` |
+| `culture-chat-embed-<node>.service` | `--with-embed` | `culture-chat embed` | `<state>/db.env`, `<state>/gateway.env` |
+| `culture-chat-compact-<node>.service` | `--with-compact` | `culture-chat compact` | `<state>/gateway.env` |
+
+Each follows the server (`After=` and `Wants=`, never `Requires=`) and carries
+`Environment=` for the node socket and the state directory. The web unit listens
+on a Unix socket (`--web-socket`, default `<state>/web.sock`), never a TCP port;
+how a person reaches it is the operator's proxy. The program refuses to start
+when the socket's directory is wider than 0700, and makes the socket 0600;
+`install --with-web` refuses such a directory first (exit 1; a missing one is
+made 0700 by the program). Its
+configuration (the page's public name and whether the private network proof
+is on; off by default) is `<state>/web.json`, which holds no secret
+([`web.md`](web.md)). The node's own unit names
+`<state>/db.env` only with `install --database`, so an install without a database
+is unchanged. Start order is server, bridge, web, embed, compact; stop is the
+reverse.
+
+**Secrets.** `db.env` holds the database address and password, `gateway.env`
+the model gateway's key, `web.env` the web program's account and its secret
+(`CULTURE_CHAT_AGENT=<the web-marked account>`, `CULTURE_CHAT_CREDENTIAL=...`),
+as `NAME=value` lines. A unit never holds either: not
+in the file, not on a command line. `install` checks the metadata of each file
+its units name (`bridge.env` included), the same way for every one: wider than
+0600 is exit 1 with the path and the mode, before anything is written; a link, a
+directory, a file of another user, or a file in a directory that is not the
+user's (or root's) own or that group or others may write is refused the same
+way; missing is a warning (the unit will not start until the file exists). It
+never reads a file's content and no message quotes it.
+
+**Failure text.** `culture_chat/service/redact.py` turns a connection failure
+into `ClassName: text` with every URL, `USER:PASSWORD@HOST` pair and
+`password=...`-style value replaced, and any secret the caller knows removed
+wherever it appears. `service` prints every apply failure through it, and so
+do the database connection code and the node's log line when it cannot read the
+registry of people (`culture_chat/db/connect.py`). `doctor` does not report on the
+database yet (planned).
 
 Both units name `<root>/current/bin/culture-chat`. `current` is a symlink onto a
 release, so an upgrade changes what the units run without rewriting them. The
@@ -117,15 +168,56 @@ node was seen once on one real machine at the first build of this change; of the
 a real machine (NOT VERIFIED). Rooms and messages live in the state directory
 (`node.db`, `node.key`, `accounts.json`), which no verb here touches.
 
+## The store across an upgrade and a roll back
+
 A node refuses a store written by a different schema version
-(`store schema version N is not M`), so roll back only across builds that share
-one. Both builds above use schema 1.
+(`store schema version N is not M`), and it has no migration. Later builds of
+this line add to the node's store: the rewind point of each link kept on disk
+(`link_rewind`), the events of a room kept aside until a `room.scope` admits the
+node (`scope_held`, and when each was kept, `scope_held_since`), indexes, and
+events of the new types `run.notice` and `room.compaction`. A roll back must
+still start on that store, so the choice is made once, here.
+
+**Choice: the store only grows, and the schema version stays 1.** A newer build
+may add a table, add a nullable (or defaulted) column to a table, add an index or
+store an event of a new type. It may not remove, retype, rename or constrain a
+table, a column or an index that 0.12.3 has, and it may not change what an
+existing event type means. The upgrade copies nothing and the roll back restores
+nothing: the same `node.db` is used by both builds.
+
+Why not copy and restore: a restore would drop every room, message and account
+change written after the upgrade, on a node that is meant to hold a chat across
+upgrades; it needs a copy step and a restore step in the service verbs that can
+themselves fail, and a stopped node must be copied consistently. The additive
+rule needs neither, and 0.12.3 already behaves as the rule needs. Read from its
+code and shown by `tests/test_service_upgrade_store.py` against the released
+0.12.3: its schema is `CREATE ... IF NOT EXISTS`, so an extra table or column is
+not touched; its projection (`culture_chat/store/projection.py`) logs an event of
+a type it does not know and does not project it; a rebuild of its projections
+skips the same events; its reads and history return every other event as before.
+A change that cannot be additive (a new schema version) needs a copy before the
+upgrade and a restore on roll back, and the owner's decision first.
+
+What a roll back loses: no room, no message, no account and no link cursor.
+Everything written after the upgrade stays and is served by the older build. What
+the older build cannot use is the new data: it does not read the new tables, and
+it shows no compaction marker (it shows the original messages, which a
+compaction never removes) and no list of threads with no reply. That data stays
+in the file, and the newer build reads it again after the next upgrade. The
+roll back also does not undo a change in a build's behaviour toward other nodes
+(a protocol difference between the two builds is not covered here).
+
+`tests/test_store_additive.py` holds 0.12.3's tables, columns and indexes and
+fails when a change removes or alters one, or adds a column that 0.12.3's
+inserts would not fill, or moves the schema version off 1.
 
 ## What is verified
 
 | Row | Status | Where |
 |-----|--------|-------|
 | install, upgrade and roll back with two locally built wheels in temporary virtual environments; stored rooms and messages readable after each step | verified | `tests/test_service_upgrade.py` |
+| install the released 0.12.3 (built from its commit), upgrade to this checkout, add what a newer build adds to the store (two tables, an event of an unknown type), roll back; the 0.12.3 node starts and returns the rooms and every message, including those written after the upgrade, and a projection rebuild by 0.12.3 succeeds | verified (temporary directories, fake `systemctl`; the added data is written by the test, not by a newer build) | `tests/test_service_upgrade_store.py` |
+| the store only grows: 0.12.3's tables, columns and indexes are unchanged and the schema version is 1 | verified | `tests/test_store_additive.py` |
 | the units carry `Restart=on-failure` and `RestartSec=5`; a node killed with SIGKILL and restarted from the unit's own `ExecStart` has its messages | verified by an emulated supervisor (a test reads the unit's lines and restarts the child), not by systemd | `tests/test_service_upgrade.py`, `tests/test_service_units.py` |
 | dry run changes nothing; `--apply` writes the units and calls `systemctl --user` in the documented order | verified against a recording fake `systemctl` | `tests/test_service_units.py` |
 | the units written by `install --apply` are loaded, enabled and started by a real user manager (systemd 255, on 3 real machines) | seen | culture-agents `docs/d3/part-one-acceptance.md` ("Also seen"); `systemd-analyze verify` is not in the record |
@@ -138,7 +230,9 @@ one. Both builds above use schema 1.
 | the wait retries only no socket file, a stale socket and a connection closed before the hello is answered; every other dial error, a refusal and a hello timeout fail at once; only the first sign-in waits | verified with fake listeners and an injected clock, in process | `tests/test_client_wait.py`, `tests/test_bridge_sessions.py` |
 | the socket check after a start, under real systemd 255 | seen passing on one real machine, once | `service start --apply` with the fixed build: both units active, then the connect to the node's socket succeeded; the failing case was not staged |
 | a stop during the wait, the socket check's failing case and the retry rules on a real machine | NOT VERIFIED | not staged: starting the bridge unit also starts its node, so the bridge waits for a fraction of a second only |
-| the units carry `--as <bridge agent>`, `--listen` when given, and a required `EnvironmentFile`; `install` warns about a missing or open `bridge.env` | verified against the rendered units and the CLI | `tests/test_service_units.py` |
+| the optional units are off unless asked; no unit holds a password or key; an env file wider than 0600, a link, another user's, or in a directory others may write is refused; `--with-web` refuses a socket directory wider than 0700; the web unit names a Unix socket; start and stop order covers them | verified against the rendered units and the CLI with a recording fake `systemctl`; a real start of the units is NOT VERIFIED (the web program itself is tested as a process in `tests/test_web_*.py`; embed and compact do not exist yet) | `tests/test_service_optional_units.py` |
+| a failed connection is described without a password or connection string | verified for the helper and for the node's read of the registry | `tests/test_service_optional_units.py`, `tests/test_db_registry_reader.py` |
+| the units carry `--as <bridge agent>`, `--listen` when given, and a required `EnvironmentFile`; `install` warns about a missing `bridge.env` and refuses an open one or a link | verified against the rendered units and the CLI | `tests/test_service_units.py` |
 | `start`, `upgrade` and `rollback` check `is-active` after `--settle` seconds, then that the node's socket accepts a connection; a failed check puts `current` back | verified against a recording fake `systemctl` and a test socket that accepts (or none) | `tests/test_service_units.py`, `tests/test_service_upgrade.py` |
 | `culture-chat bridge run` as the unit's command, under real systemd | seen | the bridge unit ran `bridge run` as its command on one real machine, and read `activating` while its node was down; same record |
 | the `is-active` check under real systemd | seen | it ran in the upgrade above and read `activating` for the bridge unit; it proves the process is alive, not that the bridge connected |

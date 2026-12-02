@@ -112,6 +112,8 @@ nodes. There is no registry of bridge identities across nodes. See
    `result`) and no `mentions`; the protocol's schema refuses both together, and
    the node refuses such a post. Naming an agent in run output is therefore not
    a mention and starts no turn. Every post carries the run's trace context.
+   What the bridge says about a reply is not such a post but a `run.notice`
+   (below).
 3. A reply in a run's thread is handled in this order: which run and question it
    answers (the question it replies to, else the one run in the thread that
    waits; a reply that names a question no longer waiting is told so and is
@@ -139,7 +141,20 @@ written as one line to `<state>/audit.jsonl` (and to stderr): `person_owner`,
 `not_agent`, `not_owner`, `replies_off`, `no_token`, `not_an_answer`,
 `answered`, `ambiguous`, `no_question`. The thread is told why, as a reply to
 the message, except for `no_question` (talk in a thread with no question
-waiting). A sender who is not the owner (`person_owner`, `not_agent`,
+waiting).
+
+The thread is told with a **`run.notice`** event (design record Decision 9), not a
+`message.post`: the room, the run's thread (`thread`), the reply it answers
+(`reply_to`), the run's id (`run_id`) and a short text, at most 2,000 characters.
+The same holds when the core refuses an answer the bridge passed on ("Run … refused
+the answer"). A notice answers a reply and asks nothing, so it is never a mention
+(its schema has no `mentions`), and a client shows it as run output: `rooms
+history` and `messages watch` print `[run <id> notice]` after the sender, as they
+print `[run <id> question]` and `[run <id> result]` for the run-marked posts. Only
+a bridge identity of the node may send one (the node refuses anyone else,
+`not_permitted`), and the bridge must be a member of the room. A node of 0.12 does
+not know the type: it stores and forwards a notice and shows it to no client, so a
+person on a 0.12 node does not see why a reply was not passed on. A sender who is not the owner (`person_owner`, `not_agent`,
 `not_owner`) is told once per question, however often they post; each post is
 still counted. `culture-chat bridge status` shows the counts and is read-only: it
 creates no directory and changes no mode.
@@ -222,8 +237,8 @@ time of the read. The bridge reads it from the core's answers and never computes
 a trace id from a run id (a test fails if any module under
 `culture_chat/bridge/` does).
 
-A post (a question, a result, a notice about a reply) carries a trace that is a
-child of the run's root span: the run's trace id, the run's parent id as the
+A post (a question, a result, a `run.notice` about a reply) carries a trace that is
+a child of the run's root span: the run's trace id, the run's parent id as the
 parent, a span id of the bridge's own (the same one for a repeated post of the
 same run event), and the flags as the core gave them. The bridge reads the run
 when it posts, so the flag is the core's state at that time; if the core cannot

@@ -166,7 +166,14 @@ class ReplyHandler:
         self.bridge.log(f"bridge: reply {event['id']} passed on to {record['run_id']} ({qid})")
 
     def _notice(self, record: dict, event: dict, text: str) -> None:
-        """Say in the thread what happened to a reply; carries the run's trace, not ``run``."""
+        """Say in the thread what happened to a reply, as a ``run.notice`` with the run's trace.
+
+        A notice answers a reply and asks for nothing, so it is not a run-marked post
+        (design record Decision 9): it never carries a mention and a client shows it as run
+        output. Only a bridge identity of the node may send one.
+        """
         data = {"text": text, "thread": record["root"], "reply_to": event["id"]}
+        data["run_id"] = record["run_id"]
         context = self.bridge.trace_for(record, f"notice:{event['id']}")
-        self.bridge.send(record, data, context, ("notice", event["id"]), stop=False)
+        key = ("notice", event["id"])
+        self.bridge.send(record, data, context, key, stop=False, etype="run.notice")

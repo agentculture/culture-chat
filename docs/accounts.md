@@ -29,6 +29,45 @@ mark (`not_permitted` otherwise); the node reads the mark at each such post, so 
 change needs no restart. An imported account cannot be marked, and an import
 never sets it (see [the bridge](bridge.md)).
 
+### The web mark
+
+An account added here can be marked as this node's **web program** with
+`culture-chat accounts web <mesh-id> --on` (`--off` clears it): a boolean `web`
+in the entry, off by default, held to the same rules as the bridge mark (only
+`true` counts, an imported account cannot carry it, an import clears it). Only a
+session of a web-marked account may open a session for a person, at client
+protocol 2 ([`protocol/client-v2.md`](protocol/client-v2.md)). The node reads the
+mark at each sign-in, at each frame of a person's session and when the file
+changes, so clearing it closes the person sessions that account opened. A person
+has no entry in this file: people and their grants are in the chat's Postgres
+([`database.md`](database.md)).
+
+### The compactor mark
+
+`culture-chat accounts compactor <mesh-id> --on` (`--off` clears it) marks an
+account as this node's **compact program**: a boolean `compactor` in the entry,
+held to the same rules as the bridge mark. Only such an account may send a
+`room.compaction`, in a room homed on this node that it is a member of, and it
+sends nothing else but the `member.join` and `member.leave` that make it a
+member ([`protocol/v1.md`](protocol/v1.md)). The node reads the mark at each
+send. The compact program itself is later work (planned).
+
+### A personal agent's owner
+
+`culture-chat accounts owner <mesh-id> --person <email>` makes an account the
+**personal agent** of a person (`--off` makes it an ordinary agent again): an
+`owner` in the entry, the person's email in lowercase. Only an account added
+here can carry one (an imported account's is dropped). An `owner` that a hand
+edit left as anything but a lowercase email fails closed: the account opens no
+session (`not_permitted`) and reaches no room, and `accounts list` shows it as
+`owner=(unusable)`; it is never read as "no owner". A
+personal agent signs in as any agent does, reaches only the rooms its person
+holds a grant for in the registry of people (none on a node without a
+database), and is sent a post that mentions it only when its person wrote it
+([`protocol/client-v2.md`](protocol/client-v2.md), "Who may reach what"). The
+node reads the owner at each frame and when the file changes, so a change
+closes the account's open sessions.
+
 ## Importing the accounts of the IRC stack
 
 ```bash
@@ -68,8 +107,9 @@ agentirc rejects such a file as a unit.
 
 ### What is carried
 
-An import never sets the bridge mark. It clears one found on an imported entry,
-and leaves an account added here (and its mark) as it is.
+An import never sets the bridge, web or compactor mark, or an owner. It clears
+one found on an imported entry (none is honoured there anyway), and leaves an
+account added here (and its marks and owner) as it is.
 
 The id, the state, the role and the grants (carried, not enforced until part two
 of the protocol). Message history is not imported (owner, 2026-11-30).
