@@ -26,9 +26,9 @@ ROOM_SCOPE = "room.scope"
 #: stores and forwards it and delivers it to no client).
 EVENT_TYPES = (
     "node.start",
-    "room.create",
+    ROOM_CREATE,
     "room.update",
-    "room.scope",
+    ROOM_SCOPE,
     "member.join",
     "member.leave",
     "message.post",
@@ -39,7 +39,7 @@ EVENT_TYPES = (
 )
 
 #: Types without a ``room`` field (``room.create``'s own id is the room id).
-ROOMLESS_TYPES = frozenset({"node.start", "room.create", "presence.update"})
+ROOMLESS_TYPES = frozenset({"node.start", ROOM_CREATE, "presence.update"})
 
 
 def contract_dir() -> Path:
