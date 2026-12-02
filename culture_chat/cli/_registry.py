@@ -37,6 +37,7 @@ GROUPS: tuple[str, ...] = (
     "database",
     "web",
     "embed",
+    "compact",
 )
 
 

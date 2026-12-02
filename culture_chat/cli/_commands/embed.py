@@ -57,7 +57,7 @@ delivered whether it runs or not.
 }
 
 
-def _required(name: str, where: str) -> str:
+def required(name: str, where: str) -> str:
     value = os.environ.get(name, "").strip()
     if not value:
         raise CliError(EXIT_ENV_ERROR, f"{name} is not set ({where})", _SEE)
@@ -76,10 +76,10 @@ def cmd_embed(args: argparse.Namespace) -> int:
         raise CliError(EXIT_USER_ERROR, str(err), _SEE) from None
     settings = Settings(
         node_socket=Path(args.socket) if args.socket else socket_path(),
-        account=_required("CULTURE_CHAT_AGENT", OWN_ENV),
-        credential=_required("CULTURE_CHAT_CREDENTIAL", OWN_ENV),
-        key=_required(KEY_ENV, GATEWAY_FILE),
-        dsn=_required(DSN_ENV, OWN_ENV),
+        account=required("CULTURE_CHAT_AGENT", OWN_ENV),
+        credential=required("CULTURE_CHAT_CREDENTIAL", OWN_ENV),
+        key=required(KEY_ENV, GATEWAY_FILE),
+        dsn=required(DSN_ENV, OWN_ENV),
         gateway=config.gateway,
         interval_s=config.interval_s,
     )

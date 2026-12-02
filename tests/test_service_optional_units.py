@@ -40,7 +40,10 @@ def _secrets(tmp_path: Path) -> None:
     (state / "embed.env").write_text(
         f"CULTURE_CHAT_AGENT=thor-embed\nCULTURE_CHAT_CREDENTIAL={KEY}\n"
     )
-    for name in ("db.env", "gateway.env", "web.env", "embed.env"):
+    (state / "compact.env").write_text(
+        f"CULTURE_CHAT_AGENT=thor-compact\nCULTURE_CHAT_CREDENTIAL={KEY}\n"
+    )
+    for name in ("db.env", "gateway.env", "web.env", "embed.env", "compact.env"):
         (state / name).chmod(0o600)
 
 
@@ -102,6 +105,8 @@ def test_units_name_secret_files_and_hold_no_password(tmp_path, monkeypatch) -> 
     assert "embed.env" not in server + web + compact
     assert f"EnvironmentFile={state}/gateway.env\n" in embed
     assert f"EnvironmentFile={state}/gateway.env\n" in compact
+    assert f"EnvironmentFile={state}/compact.env\n" in compact  # the compactor account only
+    assert "compact.env" not in server + web + embed
     assert "db.env" not in web + embed + compact
     assert "gateway.env" not in web
     for text in (web, embed, compact):
