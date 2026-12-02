@@ -3,10 +3,13 @@
 Run text (a question's text, a run's output) is untrusted: it is posted as the
 text of a ``message.post`` carrying ``run`` and never ``mentions`` (the protocol's
 schema refuses both together), so naming an agent in it is not a mention and
-starts no turn. Nothing here reads run text for meaning. Its control characters
-(C0 but newline and tab, DEL, C1), Unicode line breaks, bidi controls and lone
-surrogates are posted as visible escapes (:func:`visible`). It is not redacted:
-whatever the run printed, a secret included, reaches every node in the room's scope.
+starts no turn. What the bridge says about a reply (not passed on, or refused by the
+core) is a ``run.notice`` (design record Decision 9): at most :data:`NOTICE_TEXT`
+characters, never a mention, shown by a client as run output. Nothing here reads run
+text for meaning. Its control characters (C0 but newline and tab, DEL, C1), Unicode line
+breaks, bidi controls and lone surrogates are posted as visible escapes (:func:`visible`).
+It is not redacted: whatever the run printed, a secret included, reaches every node in the
+room's scope.
 """
 
 from __future__ import annotations
@@ -16,6 +19,8 @@ import re
 from typing import Any
 
 MAX_TEXT = 16000
+#: The longest text of a ``run.notice`` (``contract/run.notice.json``).
+NOTICE_TEXT = 2000
 OUTPUT_TAIL = 2000
 
 #: C0 controls but tab and newline, DEL, C1, the bidi marks, embeddings, overrides and
@@ -99,11 +104,11 @@ def result_text(run_id: str, state: str, reason: str | None, output: str) -> str
 
 def notice_text(run_id: str, sender: str, reason: str, *, owner: str = "", hint: str = "") -> str:
     why = NOT_PASSED[reason].format(owner=owner, hint=hint)
-    return _clip(f"Not passed on to run {run_id}: the reply from {sender}: {why}.")
+    return _clip(f"Not passed on to run {run_id}: the reply from {sender}: {why}.", NOTICE_TEXT)
 
 
 def refused_text(run_id: str, code: str, message: str) -> str:
-    return _clip(f"Run {run_id} refused the answer ({code}): {visible(message)}")
+    return _clip(f"Run {run_id} refused the answer ({code}): {visible(message)}", NOTICE_TEXT)
 
 
 def answer_fields(question: dict[str, Any], text: str) -> tuple[dict[str, Any] | None, str]:

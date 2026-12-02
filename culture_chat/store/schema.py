@@ -44,6 +44,21 @@ CREATE TABLE IF NOT EXISTS requests (
     participant TEXT NOT NULL, request TEXT NOT NULL, event_id TEXT NOT NULL,
     created_ms INTEGER NOT NULL, PRIMARY KEY (participant, request)
 );
+-- Added in D3 part two (only added: 0.12 opens a store that has them and ignores them).
+-- Per neighbour and origin: where that neighbour's log stood before the first event of the
+-- origin this node refused as unknown_origin (NULL: from its beginning). Taken, and the
+-- neighbour's cursor moved back to it, when the trust list gains the origin (Decision 8).
+CREATE TABLE IF NOT EXISTS link_rewind (
+    neighbour TEXT NOT NULL, origin TEXT NOT NULL, position INTEGER, event_id TEXT,
+    PRIMARY KEY (neighbour, origin)
+);
+-- Events of a room replayed to this node before a room.scope admitted it (Decision 7):
+-- kept aside, never in the log and never delivered, until that room.scope is judged.
+CREATE TABLE IF NOT EXISTS scope_held (
+    id TEXT PRIMARY KEY, room TEXT NOT NULL, via TEXT NOT NULL, okey TEXT NOT NULL,
+    raw TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS scope_held_room ON scope_held (room, okey);
 -- Projections: rebuilt from the log by Store.rebuild_projections.
 CREATE TABLE IF NOT EXISTS rooms (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, home TEXT NOT NULL, owner TEXT NOT NULL,

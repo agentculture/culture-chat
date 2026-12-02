@@ -114,5 +114,5 @@ def test_a_roll_back_to_0_12_3_starts_on_a_store_a_newer_build_added_to(wheels, 
         finally:
             conn.close()
         assert "room.compact" in held
-        assert {"thread_unanswered", "link_rewind"} <= tables
+        assert {"thread_unanswered", "link_rewind", "scope_held"} <= tables
         assert version == ("1",)

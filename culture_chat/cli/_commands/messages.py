@@ -9,7 +9,7 @@ import time
 from culture_chat.cli._chat import client_args, noun, signed_in, verb
 from culture_chat.cli._errors import EXIT_USER_ERROR, CliError
 from culture_chat.cli._output import emit_result
-from culture_chat.cli._text import json_line, visible
+from culture_chat.cli._text import json_line, run_label, visible
 
 COMMANDS = [
     (("messages", "post"), "post a message, optionally in a thread and with mentions"),
@@ -70,9 +70,11 @@ Closes the thread whose root is `<thread>`; later replies are refused.
 Replays events after `--after` (default 0: everything held) of every room you
 joined, plus messages that mention you and presence of those you share a room
 with, then prints live ones. One line per event: with `--json` the event frame
-(`position`, `event`). `--room` limits it to rooms; `--mentions-only` prints only
-messages that mention you. Stops after `--count` events (exit 1 if
-`--timeout` seconds pass first) or, without `--count`, at `--timeout`.
+(`position`, `event`); in text, run output is marked `[run <id> <kind>]` after
+the sender (a `run.notice` is `notice`, never a mention). `--room` limits it to
+rooms; `--mentions-only` prints only messages that mention you. Stops after
+`--count` events (exit 1 if `--timeout` seconds pass first) or, without
+`--count`, at `--timeout`.
 
 {_SIGN_IN}
     culture-chat messages watch [--room ID] [--after N] [--count N] [--timeout S] [--json]
@@ -105,7 +107,7 @@ def _show(frame: dict, json_mode: bool) -> None:
         sender = event["sender"]
         who = sender.get("id") or sender.get("email") or sender.get("node")
         text = event["data"].get("text", event["type"])
-        line = f"{frame['position']} {event.get('room', '-')} {who}: {text}"
+        line = f"{frame['position']} {event.get('room', '-')} {who}{run_label(event)}: {text}"
         sys.stdout.write(visible(line) + "\n")
     sys.stdout.flush()
 

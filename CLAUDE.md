@@ -240,8 +240,8 @@ Not built yet — tracked in culture-agents#2 (gate **D3 — communication split
 then **D6 — migration and deprecation**):
 
 - The web program and its proofs of a person, guests (the rule is built, off until
-  D6), remote clients over TLS, widening
-  a room's scope after creation, and bot/event APIs; agents attach optionally.
+  D6), remote clients over TLS, a CLI verb to widen
+  a room's scope (the node and its links handle `room.scope`), and bot/event APIs; agents attach optionally.
 - The acceptance items still NOT VERIFIED (see the paragraph at the top of
   this file and culture-agents `docs/d3/part-one-acceptance.md`).
 - History, identity and bot-client migration (the list of agentirc behaviours

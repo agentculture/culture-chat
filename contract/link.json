@@ -96,7 +96,7 @@
       }
     },
     "resync": {
-      "description": "The sending side replays its whole log from the beginning: it could not match `resume.after` to its log, or the receiver entered a room's scope.",
+      "description": "The sending side starts a new pass: from the beginning of its log when it could not match `resume.after` to its log (`position_unknown`, `id_mismatch`); or, with `scope_added`, the receiver was added to a room's scope and the room's events follow, from its `room.create`, so the receiver keeps them aside until a `room.scope` of the room's home node admits it.",
       "type": "object",
       "additionalProperties": false,
       "required": [

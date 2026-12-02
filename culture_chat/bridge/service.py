@@ -207,8 +207,10 @@ class Bridge:
         context: dict | None,
         key: tuple,
         stop: bool = True,
+        etype: str = "message.post",
     ) -> str | None:
-        """One ``message.post`` in the run's room, joining it first if need be.
+        """One event (a ``message.post``, or a ``run.notice``) in the run's room, joining it
+        first if need be.
 
         A refusal stops serving the run when ``stop`` (run output that cannot be
         posted), else it is only audited (a notice about a reply).
@@ -217,7 +219,7 @@ class Bridge:
         for attempt in (1, 2):
             try:
                 return self.chat.send(
-                    "message.post", data, room=record["room"], trace=context, request=request
+                    etype, data, room=record["room"], trace=context, request=request
                 )
             except ChatError as err:
                 if err.code == "not_member" and attempt == 1:

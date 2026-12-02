@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from culture_chat.store.schema import DDL
 from tests.service_support import REPO, build_wheel
 
 #: The commit of release 0.12.3 (this repo has no tags). Only its own history is read.
@@ -37,20 +38,25 @@ def released_wheel(base: Path) -> Path:
 def add_what_a_newer_build_adds(db: Path) -> None:
     """Write into ``db`` what the later tasks of this delivery add, and nothing else.
 
-    Two new tables (a read of threads with no reply, link rewind points) and one event of a
-    type this build does not know (a compaction), stored in the log as a node would store it.
-    The schema version stays 1.
+    The tables this build adds, each with a row in it: link rewind points (``link_rewind``)
+    and events kept aside for a room this node was added to (``scope_held``), both created by
+    this build's own schema (``culture_chat/store/schema.py``) when it opened the store; a
+    table still planned (a read of threads with no reply); and one event of a type 0.12.3
+    does not know (a compaction), stored in the log as a node would store it. The schema
+    version stays 1.
     """
     conn = sqlite3.connect(db)
     try:
+        for stmt in DDL.split(";\n"):  # what this build creates; already there after it ran
+            if stmt.strip():
+                conn.execute(stmt)
         conn.executescript("""
             CREATE TABLE IF NOT EXISTS thread_unanswered (
                 thread TEXT PRIMARY KEY, room TEXT NOT NULL, since_okey TEXT NOT NULL
             );
-            CREATE TABLE IF NOT EXISTS link_rewind (
-                neighbour TEXT PRIMARY KEY, position INTEGER NOT NULL, event_id TEXT NOT NULL
-            );
-            INSERT INTO link_rewind VALUES ('atlas', 1, 'thor.X.1');
+            INSERT INTO link_rewind VALUES ('atlas', 'odin', 1, 'thor.X.1');
+            INSERT INTO link_rewind VALUES ('atlas', 'loki', NULL, NULL);
+            INSERT INTO scope_held VALUES ('odin.X.1', 'odin.X.1', 'atlas', 'k', '{}');
             """)
         row = conn.execute(
             "SELECT id, room, okey, raw FROM log WHERE type = 'message.post' "
