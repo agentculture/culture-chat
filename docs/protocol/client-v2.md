@@ -147,8 +147,15 @@ from its copy of the registry (`culture_chat/server/access.py`,
    read the owner (the accounts file turned unusable after the secret was checked) is
    refused with `unauthenticated`, never opened as an agent with no owner.
 4. **One registry feeds every surface.** Every decision reads the node's one
-   copy of the registry, whichever program opened the session. The agreement
-   test that runs one identity through every surface is later work (planned).
+   copy of the registry, whichever program opened the session. One test runs
+   the same identity and the same attempts through the page, the Python client
+   and a personal agent and compares the outcomes item by item
+   (`tests/test_surface_agreement.py`): rooms, join, history, post, subscribe,
+   members, threads, presence and delivery, then a revoked grant on each
+   surface. One attempt has no way in on a surface: the page has no request that
+   subscribes to one room (it follows every room through its one event stream),
+   so that row is named as not offered and its delivery is compared instead. A
+   refusal the page shows as a status, not as the node's code, matches any code.
 
 ### What a person may do
 

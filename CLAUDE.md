@@ -126,7 +126,7 @@ for tooling (e.g. a PR fixer) — keep it in sync if those commands change.
   `culture_chat/store/` is the durable store. No module opens an IRC connection,
   and none calls a model or opens an HTTP client but `culture_chat/embed/gateway.py` and
   `culture_chat/compact/gateway.py`, for which the owner lifted that ban by name
-  (`tests/test_boundaries.py`).
+  (`tests/test_boundaries.py`, and `tests/test_node_boundaries.py`, which proves each check fails on a planted violation).
 - **Embed program** — `culture_chat/embed/` (`culture-chat embed`, `docs/embed.md`):
   `config.py` (the gateway's loopback address), `admission.py` (the gateway's
   hold, read as "do not send" unless a fresh admit), `gateway.py` (the one HTTP
