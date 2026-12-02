@@ -117,15 +117,54 @@ node was seen once on one real machine at the first build of this change; of the
 a real machine (NOT VERIFIED). Rooms and messages live in the state directory
 (`node.db`, `node.key`, `accounts.json`), which no verb here touches.
 
+## The store across an upgrade and a roll back
+
 A node refuses a store written by a different schema version
-(`store schema version N is not M`), so roll back only across builds that share
-one. Both builds above use schema 1.
+(`store schema version N is not M`), and it has no migration. Later builds of
+this line add to the node's store: a read of threads that have no reply yet, the
+rewind point of each link kept on disk, and a compaction event. A roll back must
+still start on that store, so the choice is made once, here.
+
+**Choice: the store only grows, and the schema version stays 1.** A newer build
+may add a table, add a nullable (or defaulted) column to a table, add an index or
+store an event of a new type. It may not remove, retype, rename or constrain a
+table, a column or an index that 0.12.3 has, and it may not change what an
+existing event type means. The upgrade copies nothing and the roll back restores
+nothing: the same `node.db` is used by both builds.
+
+Why not copy and restore: a restore would drop every room, message and account
+change written after the upgrade, on a node that is meant to hold a chat across
+upgrades; it needs a copy step and a restore step in the service verbs that can
+themselves fail, and a stopped node must be copied consistently. The additive
+rule needs neither, and 0.12.3 already behaves as the rule needs. Read from its
+code and shown by `tests/test_service_upgrade_store.py` against the released
+0.12.3: its schema is `CREATE ... IF NOT EXISTS`, so an extra table or column is
+not touched; its projection (`culture_chat/store/projection.py`) logs an event of
+a type it does not know and does not project it; a rebuild of its projections
+skips the same events; its reads and history return every other event as before.
+A change that cannot be additive (a new schema version) needs a copy before the
+upgrade and a restore on roll back, and the owner's decision first.
+
+What a roll back loses: no room, no message, no account and no link cursor.
+Everything written after the upgrade stays and is served by the older build. What
+the older build cannot use is the new data: it does not read the new tables, and
+it shows no compaction marker (it shows the original messages, which a
+compaction never removes) and no list of threads with no reply. That data stays
+in the file, and the newer build reads it again after the next upgrade. The
+roll back also does not undo a change in a build's behaviour toward other nodes
+(a protocol difference between the two builds is not covered here).
+
+`tests/test_store_additive.py` holds 0.12.3's tables, columns and indexes and
+fails when a change removes or alters one, or adds a column that 0.12.3's
+inserts would not fill, or moves the schema version off 1.
 
 ## What is verified
 
 | Row | Status | Where |
 |-----|--------|-------|
 | install, upgrade and roll back with two locally built wheels in temporary virtual environments; stored rooms and messages readable after each step | verified | `tests/test_service_upgrade.py` |
+| install the released 0.12.3 (built from its commit), upgrade to this checkout, add what a newer build adds to the store (two tables, an event of an unknown type), roll back; the 0.12.3 node starts and returns the rooms and every message, including those written after the upgrade, and a projection rebuild by 0.12.3 succeeds | verified (temporary directories, fake `systemctl`; the added data is written by the test, not by a newer build) | `tests/test_service_upgrade_store.py` |
+| the store only grows: 0.12.3's tables, columns and indexes are unchanged and the schema version is 1 | verified | `tests/test_store_additive.py` |
 | the units carry `Restart=on-failure` and `RestartSec=5`; a node killed with SIGKILL and restarted from the unit's own `ExecStart` has its messages | verified by an emulated supervisor (a test reads the unit's lines and restarts the child), not by systemd | `tests/test_service_upgrade.py`, `tests/test_service_units.py` |
 | dry run changes nothing; `--apply` writes the units and calls `systemctl --user` in the documented order | verified against a recording fake `systemctl` | `tests/test_service_units.py` |
 | the units written by `install --apply` are loaded, enabled and started by a real user manager (systemd 255, on 3 real machines) | seen | culture-agents `docs/d3/part-one-acceptance.md` ("Also seen"); `systemd-analyze verify` is not in the record |
