@@ -73,8 +73,8 @@ server unit name `<state>/db.env` too. Secrets come only from `EnvironmentFile=`
 files of mode 0600 under the state directory: `db.env` (the node's database
 address and password; the server with `--database`), `gateway.env` (the
 gateway key; embed, compact), `web.env` (the web account, its secret and its
-database address as a `culture_chat_web` login role), `embed.env` (the same
-for the embed program, a `culture_chat_embed` login role) and `compact.env` (the
+database address as a `<database>_web` login role), `embed.env` (the same
+for the embed program, a `<database>_embed` login role) and `compact.env` (the
 compact program's account and its secret; no database).
 `install` exits 1 on one wider than 0600, warns about a missing one, and never
 reads or prints a file's content. The web unit listens on a Unix socket

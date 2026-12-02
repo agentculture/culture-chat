@@ -10,10 +10,10 @@ refused.
 - ``db.env``: the node's database address and password (the node only: its role migrates).
 - ``gateway.env``: the model gateway's key (``embed`` and ``compact``).
 - ``web.env``: the web program's account and its secret (``CULTURE_CHAT_AGENT``,
-  ``CULTURE_CHAT_CREDENTIAL``) and its database address as a login role of ``culture_chat_web``
+  ``CULTURE_CHAT_CREDENTIAL``) and its database address as a login role of ``<database>_web``
   (``CULTURE_CHAT_PG_DSN``; ``web`` only).
 - ``embed.env``: the same three for the embed program, its role a member of
-  ``culture_chat_embed`` (``embed`` only).
+  ``<database>_embed`` (``embed`` only).
 - ``compact.env``: the compact program's account and its secret (``CULTURE_CHAT_AGENT``,
   ``CULTURE_CHAT_CREDENTIAL``; ``compact`` only). It holds no database address: the compact
   program reads and writes only through the node.

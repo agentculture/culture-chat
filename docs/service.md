@@ -212,16 +212,16 @@ database address and ran as its owner role), the embed unit names `embed.env` an
 `compact.env` and `gateway.env` (0.13.0: `gateway.env`). The steps:
 
 1. Make the programs' database roles ([`database.md`](database.md), "The programs'
-   roles"): the group roles `culture_chat_web` and `culture_chat_embed` (run the two
+   roles"): the group roles `<database>_web` and `<database>_embed` (run the two
    `CREATE ROLE ... NOLOGIN` there as the superuser when the node's role may not
    create roles; else the 0.14.0 node's migration 0005 creates them), then one login
    role in each group for the web and embed programs.
 2. Create the env files the new units name, each mode 0600 in the state directory
    (only the names of their variables are given here):
    - `web.env`: `CULTURE_CHAT_AGENT`, `CULTURE_CHAT_CREDENTIAL`, `CULTURE_CHAT_PG_DSN`,
-     where `CULTURE_CHAT_PG_DSN` is the web program's login role (`culture_chat_web`),
+     where `CULTURE_CHAT_PG_DSN` is the web program's login role (`<database>_web`),
      never the node's role;
-   - `embed.env`: the same three, the embed program's login role (`culture_chat_embed`);
+   - `embed.env`: the same three, the embed program's login role (`<database>_embed`);
    - `compact.env`: `CULTURE_CHAT_AGENT`, `CULTURE_CHAT_CREDENTIAL`.
 3. Run the upgrade with the 0.14.0 command, first without `--apply`, and read the
    `rewrite` steps (each names the lines that go and come); the node applies

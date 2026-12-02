@@ -45,7 +45,7 @@ ENV_HOLDS = {
 #: Said when the web unit stops naming ``db.env``: its own role must be the one it reads.
 WEB_ROLE = (
     "culture-chat: the web unit no longer names db.env: the web program reads its database "
-    "address only from web.env, whose CULTURE_CHAT_PG_DSN must be a login role of culture_chat_web "
+    "address only from web.env, whose CULTURE_CHAT_PG_DSN must be a login role of <database>_web "
     "(docs/database.md, 'The programs' roles'), never the node's role; the web program refuses at "
     "start, exit 2, a database role that can read people"
 )

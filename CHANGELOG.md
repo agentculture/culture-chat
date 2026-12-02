@@ -12,12 +12,23 @@ D3 part two, second half: the embed program, the drawing, compaction, and what s
 ### Added
 
 - `culture-chat embed`: follows the rooms its account's `embed` mark names, sends one request at a time to the gateway's embedding lane at 256 dimensions, and sends none while the gateway says hold or its status cannot be read. The account reads those rooms and can send nothing (`docs/embed.md`).
-- Migration `0005_program_roles`: a database role for the web program (reads vectors and its own sessions; refused on people, grants and consents) and one for the embed program (writes vectors). The web and embed programs read their database address from their own env files (`web.env`, `embed.env`).
+- Migration `0005_program_roles` (Postgres 14 or newer): a role per program and per database, `<database>_web` (reads vectors and its own sessions; refused on people, grants and consents) and `<database>_embed` (writes vectors). CONNECT is taken from PUBLIC; a role that already exists with wider rights is refused, and each program refuses to start as a role that can read people. The web and embed programs read their database address from their own env files (`web.env`, `embed.env`).
 - The drawing: the page `/drawing` and `GET /api/vectors`, which gives vectors only for messages the person's own node session returned. The page receives ids and numbers and no message text. It uses embeddings-tumbler 0.13.0, copied unchanged with its hash pinned.
 - `culture-chat compact`: on a room's home node, writes one `room.compaction` event for a stretch of a room named in its account's `compactor` mark, when the room is over its budget or the operator asks (`culture-chat rooms compact <room>`, or "Compact now" on the page for an email in the web program's `operators`). One request at a time, none while the gateway says hold. No message is removed (`docs/compact.md`).
-- The page shows a room's load against its budget and a marker that opens to the compressed text and the originals.
+- The page shows a room's load against its budget and a marker with the compressed text; the originals are on the compaction's own page (`/compaction`), 100 at a time.
 - `culture-chat service status` and `culture-chat doctor` report whether Postgres answers, the age of the node's copy of people and grants, the messages waiting to be embedded, the last compaction per room and whether the gateway said hold, from small state files and the store, without a connection to Postgres or the gateway.
 - Tests: one test makes the same attempts as the same person through the web program, the Python client and a personal agent and compares the outcomes item by item; boundary tests forbid an HTTP client and a model endpoint outside the two gateway modules, and any connection to the IRC server or irc-lens.
+
+### Review fixes (before release)
+
+- Compaction: a marker owns exactly the messages from its first to its last, so a page past 200 events no longer folds later messages into it; the home node refuses a compaction whose bounds are missing, out of order, thread replies or overlapping another. A failing request backs off (30 seconds doubling to 30 minutes) and after 6 failures the room is set aside until the operator asks again; one room's failure does not stop the others. Every line break and control character of a message is escaped in what the model reads, each line carries a frame a message cannot imitate, and the model's answer is cleaned before it is stored.
+- Embed: a message that keeps failing is set aside after 5 attempts and the queue goes on; a status holding NaN or Infinity, or a freshness window over 600 seconds, reads as do not send; a key with a control character is refused at start and never quoted; a request has a total deadline; a room is read as a stream from a position kept on disk.
+- The drawing: a poll reads on from where the last one ended, 60 calls a minute per person, a cursor that always moves.
+- A session is closed when the `embed` or `compactor` mark appears on or leaves its account.
+- Status and doctor: a program whose loop made no progress reads as not responding, not as running; a program stopped on purpose is not a failure; a state file holds a fixed reason for a database failure, never the database's own text; `doctor` takes `--state-dir`.
+- `service upgrade` and `rollback` rewrite a unit whose text the target release would render differently, and stop before changing anything when an env file the new unit names is missing (`docs/service.md`, "Upgrading from 0.13.0").
+- Boundary tests: the two gateway modules may be imported only by their own programs.
+- Tests: the test browser opens a page again when the host's network changed while it loaded.
 
 ### Changed
 

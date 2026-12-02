@@ -85,7 +85,7 @@ def test_the_dry_run_names_the_rewrite_and_changes_nothing(monkeypatch) -> None:
         assert f"-EnvironmentFile={base / 'st' / 'db.env'}" in web
         assert "systemctl --user daemon-reload" in steps
         assert steps.index(web) < next(i for i, s in enumerate(steps) if s.startswith("point "))
-        assert "culture_chat_web" in done.stderr  # the role the web program must read
+        assert "<database>_web" in done.stderr  # the role the web program must read
         assert "refuses at start" in done.stderr
         assert (base / "units" / WEB).read_text() == _old_unit(base, "web")
 

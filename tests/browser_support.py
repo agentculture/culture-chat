@@ -41,6 +41,16 @@ def browser_binary() -> str | None:
 # -- the browser ----------------------------------------------------------------------
 
 
+#: How many times a page that lost a resource to a network change is opened again.
+REOPEN = 3
+NETWORK_CHANGED = "net::ERR_NETWORK_CHANGED"
+#: Whether a script or stylesheet of the page shown never arrived (status 0).
+_LOST_A_RESOURCE = (
+    "performance.getEntriesByType('resource').some((r) => r.responseStatus === 0"
+    " && ['script', 'link'].includes(r.initiatorType))"
+)
+
+
 class BrowserError(Exception):
     pass
 
@@ -147,9 +157,16 @@ class Browser:
         self.call("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
 
     def open(self, url: str) -> None:
-        self.events = [e for e in self.events if e.get("method") != "Page.loadEventFired"]
-        self.call("Page.navigate", {"url": url})
-        self.wait_event("Page.loadEventFired")
+        """Open ``url``. When the host's network interfaces change (a container starting on
+        the test machine does it), Chrome ends requests in flight with ERR_NETWORK_CHANGED, so
+        a page can arrive without its script or stylesheet: such a page is opened again, at
+        most :data:`REOPEN` times. Nothing else is retried."""
+        for _ in range(REOPEN + 1):
+            self.events = [e for e in self.events if e.get("method") != "Page.loadEventFired"]
+            self.call("Page.navigate", {"url": url})
+            self.wait_event("Page.loadEventFired")
+            if not self.eval(_LOST_A_RESOURCE):
+                return
 
     def eval(self, expression: str, timeout: float = 30.0) -> Any:
         """The value of a JavaScript expression in the page (a promise is awaited)."""
@@ -204,7 +221,7 @@ class Browser:
                 found.append(json.dumps(params.get("exceptionDetails", {}))[:500])
             elif method == "Log.entryAdded" and params.get("entry", {}).get("level") == "error":
                 found.append(params["entry"].get("text", "")[:500])
-        return found
+        return [text for text in found if NETWORK_CHANGED not in text]  # the host's, see open()
 
     def close(self) -> None:
         try:
