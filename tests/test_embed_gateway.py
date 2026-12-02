@@ -33,28 +33,35 @@ def test_a_fresh_admit_is_the_only_go() -> None:
     assert read_admission(_body()).admit
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        _body(admit=False, reason="pressure"),
-        _body(admit=...),
-        _body(admit="true"),
-        _body(admit=1),
-        _body(at=...),
-        _body(at=1733100000),
-        _body(at="yesterday"),
-        _body(at=now_rfc3339(-60)),  # older than stale_after_s
-        _body(at=now_rfc3339(60)),  # stamped in the future
-        _body(stale_after_s=...),
-        _body(stale_after_s=0),
-        _body(stale_after_s="10"),
-        _body(stale_after_s=True),
-        b"not json",
-        b"[true]",
-        b"",
-    ],
-)
-def test_anything_else_says_do_not_send(body: bytes) -> None:
+STALE, FUTURE = object(), object()  # an ``at`` 60 s old, 60 s ahead, made when the test runs
+UNREADABLE = {
+    "hold": {"admit": False, "reason": "pressure"},
+    "no admit": {"admit": ...},
+    "admit a string": {"admit": "true"},
+    "admit a number": {"admit": 1},
+    "no at": {"at": ...},
+    "at a number": {"at": 1733100000},
+    "at not a time": {"at": "yesterday"},
+    "stale": {"at": STALE},
+    "from the future": {"at": FUTURE},
+    "no window": {"stale_after_s": ...},
+    "window zero": {"stale_after_s": 0},
+    "window a string": {"stale_after_s": "10"},
+    "window a boolean": {"stale_after_s": True},
+    "not json": b"not json",
+    "not an object": b"[true]",
+    "empty": b"",
+}
+
+
+@pytest.mark.parametrize("case", sorted(UNREADABLE))
+def test_anything_else_says_do_not_send(case: str) -> None:
+    given = UNREADABLE[case]
+    if isinstance(given, bytes):
+        body = given
+    else:
+        times = {STALE: now_rfc3339(-60), FUTURE: now_rfc3339(60)}
+        body = _body(**{k: times.get(v, v) if k == "at" else v for k, v in given.items()})
     found = read_admission(body)
     assert not found.admit
     assert found.reason

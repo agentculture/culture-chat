@@ -14,6 +14,8 @@ from culture_chat.cli._output import emit_diagnostic, emit_result
 from culture_chat.paths import socket_path, state_dir
 
 KEY_ENV = "CULTURE_CHAT_GATEWAY_KEY"
+#: Where each secret comes from in a service (``docs/service.md``).
+OWN_ENV, GATEWAY_FILE = "embed.env", "gateway.env"
 _SEE = "see: culture-chat explain embed"
 
 COMMANDS = [
@@ -74,10 +76,10 @@ def cmd_embed(args: argparse.Namespace) -> int:
         raise CliError(EXIT_USER_ERROR, str(err), _SEE) from None
     settings = Settings(
         node_socket=Path(args.socket) if args.socket else socket_path(),
-        account=_required("CULTURE_CHAT_AGENT", "embed.env"),
-        credential=_required("CULTURE_CHAT_CREDENTIAL", "embed.env"),
-        key=_required(KEY_ENV, "gateway.env"),
-        dsn=_required(DSN_ENV, "embed.env"),
+        account=_required("CULTURE_CHAT_AGENT", OWN_ENV),
+        credential=_required("CULTURE_CHAT_CREDENTIAL", OWN_ENV),
+        key=_required(KEY_ENV, GATEWAY_FILE),
+        dsn=_required(DSN_ENV, OWN_ENV),
         gateway=config.gateway,
         interval_s=config.interval_s,
     )
