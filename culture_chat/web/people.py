@@ -8,9 +8,12 @@ of the person reads that one session through its own :class:`Stream`.
 A slow reader never holds anyone back: the session's reader hands each event to every stream
 without waiting (``Stream.offer``), and each stream holds at most ``limit`` bytes not yet written
 to its page. A stream past its limit is closed at once (its connection is aborted, which drops
-what it held), so memory stays bounded and the node session goes on reading. What the browser
-sees: its event stream ends; ``EventSource`` reconnects after the ``retry`` the stream gave
-(3 seconds), and the new stream starts with a ``ready`` event, after which the page reloads what
+what it held), so memory stays bounded and the node session goes on reading. Every other end of a
+stream (replaced, sign-out, the node session closed, the browser session's end) aborts its
+connection too, and every write of a stream has a deadline (``routes/events.py``), so a reader
+that stopped reading never holds a connection. What the browser
+sees: its event stream ends; the page's script opens it again after a growing wait
+(``static/js/stream.js``), and the new stream starts with a ``ready`` event, after which the page reloads what
 it shows. Events between the two streams are not replayed (planned: replay by position).
 """
 
@@ -46,8 +49,9 @@ class Stream:
         self.limit, self.session_hash = limit, session_hash
         self.items: collections.deque[bytes] = collections.deque()
         self.size = 0
-        self.ended = ""  # why the stream ended: behind, replaced, node_closed, signed_out
+        self.ended = ""  # why: behind, replaced, node_closed, signed_out, expired
         self.wake = asyncio.Event()
+        self.done = asyncio.Event()  # set once, when the stream ends
         self.abort: Callable[[], None] | None = None  # set by the writer: drop the connection
 
     def offer(self, data: bytes) -> None:
@@ -55,20 +59,27 @@ class Stream:
         if self.ended:
             return
         if self.items and self.size + len(data) > self.limit:
-            self.end("behind", abort=True)
+            self.end("behind")
             return
         self.items.append(data)
         self.size += len(data)
         self.wake.set()
 
-    def end(self, why: str, *, abort: bool = False) -> None:
+    def end(self, why: str) -> None:
+        """End the stream and abort its connection, whatever the reason.
+
+        The connection is aborted even when the stream ends for an ordinary reason (replaced,
+        signed out, the node session closed, the browser session's end): a writer blocked on a
+        reader that stopped reading would otherwise hold the connection for ever.
+        """
         if self.ended:
             return
         self.ended = why
         self.items.clear()
         self.size = 0
         self.wake.set()
-        if abort and self.abort is not None:
+        self.done.set()
+        if self.abort is not None:
             self.abort()
 
     async def next(self, wait: float) -> bytes | None:

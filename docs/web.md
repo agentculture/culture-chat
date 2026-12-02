@@ -115,6 +115,13 @@ doubling to 30) and the new stream starts with `ready`, when the page fetches
 what it shows again. Events between the two are not replayed (planned: replay
 by position). A person holds at most 8 streams; a ninth ends the oldest.
 
+A reader that stops reading never holds its connection: every write of a
+stream (its first event included) waits at most 30 seconds for the reader,
+and every end of a stream (behind, replaced by a ninth, sign-out, the node
+ending the person's session, the browser session's 30 days) aborts its
+connection at once, even while a write is waiting
+(`tests/test_web_stream_end.py`).
+
 The stream is `POST` only. A same-origin `EventSource` (a `GET`) sends no
 Origin header, so it could never pass the guard (seen in headless Chrome 157:
 the stream was refused); the `GET` form was removed in t9 so there is one way

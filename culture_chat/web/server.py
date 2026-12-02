@@ -13,10 +13,9 @@ import contextlib
 import sys
 
 from culture_chat.web.app import App, Streaming
-from culture_chat.web.httpio import HttpError, read_request
+from culture_chat.web.httpio import WRITE_DEADLINE, HttpError, read_request
 from culture_chat.web.response import Response, refusal
 
-WRITE_DEADLINE = 30.0
 MAX_CONNECTIONS = 512
 _ERRORS = {
     400: "bad_request",
