@@ -182,3 +182,21 @@ def test_control_and_bidi_characters_in_run_text_are_posted_as_visible_escapes()
         assert "\x1b" not in result["data"]["text"]
         assert "\u202e" not in result["data"]["text"]
         assert "done \\x1b[2J\\u202ereversed\n" in result["data"]["text"]
+
+
+@pytest.mark.parametrize("cut", range(0, 8))
+def test_a_clipped_text_never_ends_inside_an_escape(cut: int) -> None:
+    from culture_chat.bridge import posts
+
+    # visible() turns each ESC into the four characters \x1b; put the cut at every offset of one.
+    refused = posts.refused_text("r1", "c", "a" * (posts.NOTICE_TEXT - 60 - cut) + "\x1b" * 40)
+    assert len(refused) <= posts.NOTICE_TEXT
+    assert refused.endswith("…")
+    assert "\\" not in refused[:-1].replace("\\x1b", "")  # every escape is whole
+    assert "\\x1b" in refused
+
+
+def test_a_short_text_is_not_clipped() -> None:
+    from culture_chat.bridge import posts
+
+    assert posts.refused_text("r1", "c", "short") == "Run r1 refused the answer (c): short"

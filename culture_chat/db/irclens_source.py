@@ -46,6 +46,7 @@ class SourceError(DatabaseError, ValueError):
 @dataclass
 class Source:
     people: dict[str, dict] = field(default_factory=dict)  # email -> {state, nickname}
+    users: set[str] = field(default_factory=set)  # the addresses with a row in ``users``
     grants: list[tuple[str, str, str, str]] = field(default_factory=list)
     consents: list[tuple[str, str, str, int, bool]] = field(default_factory=list)
     ip_only_bans: int = 0
@@ -54,7 +55,14 @@ class Source:
 
 
 def _deny_password_hash(action, arg1, arg2, _db, _trigger) -> int:
-    if action == sqlite3.SQLITE_READ and arg1 == "passwords" and arg2 == "hash":
+    # SQLite hands over table and column names as declared, so compare folded to lower case.
+    if (
+        action == sqlite3.SQLITE_READ
+        and isinstance(arg1, str)
+        and isinstance(arg2, str)
+        and arg1.lower() == "passwords"
+        and arg2.lower() == "hash"
+    ):
         return sqlite3.SQLITE_DENY
     return sqlite3.SQLITE_OK
 
@@ -109,6 +117,7 @@ def _read_users(con: sqlite3.Connection, src: Source) -> None:
                 notes.get("unknown_state_treated_as_removed", 0) + 1
             )
         old = src.people.get(email)
+        src.users.add(email)
         src.people[email] = {
             "state": _worse(old["state"], mapped) if old else mapped,
             "nickname": (nickname or "") if not old else old["nickname"],

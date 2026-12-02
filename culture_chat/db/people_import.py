@@ -92,13 +92,14 @@ def _write_people(conn: Any, src: Source) -> dict[str, int]:
 def _wanted_grants(src: Source, rooms: dict[str, str]) -> tuple[dict[tuple[str, str], str], dict]:
     """The grants to carry, (email, room id) to level, and why the others are not carried.
 
-    Two channels that map to one room carry the higher level.
+    Two grants of one address and room (channels that map to one room, addresses that differ
+    only in letter case) are one grant at the higher level; the extra one is counted.
     """
     skipped: dict[str, int] = {}
     wanted: dict[tuple[str, str], str] = {}
     unknown = 0
     for email, kind, resource, level in src.grants:
-        if email not in src.people:
+        if email not in src.users:  # an address only in ``bans`` has a person but no row here
             _bump(skipped, "person_not_in_users")
         elif kind != "channel":
             _bump(skipped, "not_a_channel_grant")
@@ -107,6 +108,8 @@ def _wanted_grants(src: Source, rooms: dict[str, str]) -> tuple[dict[tuple[str, 
         else:
             unknown += level not in LEVELS
             key = (email, rooms[resource])
+            if key in wanted:
+                _bump(skipped, "duplicate_after_normalising")  # same address and room
             wanted[key] = _higher(wanted.get(key), LEVELS.get(level, READ))
     return wanted, {"skipped": skipped, "unknown": unknown}
 
@@ -136,8 +139,8 @@ def _write_grants(conn: Any, src: Source, rooms: dict[str, str]) -> dict[str, An
 def _write_consents(conn: Any, src: Source) -> dict[str, int]:
     done = {"added": 0, "unchanged": 0, "not_carried": 0}
     for email, tos, privacy, ts, train in src.consents:
-        if email not in src.people:
-            done["not_carried"] += 1  # a guest's consent: the guest is not a person here
+        if email not in src.users:
+            done["not_carried"] += 1  # a guest's, or an address only in bans: no row in users
             continue
         row = conn.execute(
             "INSERT INTO consents (email, tos_version, privacy_version, train, consented_at) "

@@ -35,6 +35,10 @@ class BackupError(DatabaseError):
     """A backup or restore was refused or failed; the text says why and holds no secret."""
 
 
+class ToolMissingError(BackupError):
+    """The tool is not installed or cannot be run: an environment error."""
+
+
 def _tool(name: str, override: str | None) -> list[str]:
     if override:
         command = shlex.split(override)
@@ -43,7 +47,7 @@ def _tool(name: str, override: str | None) -> list[str]:
         return command
     found = shutil.which(name)
     if found is None:
-        raise BackupError(f"{name} is not on PATH; {HOW_TO_RUN}")
+        raise ToolMissingError(f"{name} is not on PATH; {HOW_TO_RUN}")
     return [found]
 
 
@@ -76,18 +80,65 @@ def _env(dsn: str, tool_dsn: str | None) -> tuple[str, dict[str, str]]:
     return shown, {**os.environ, **extra}
 
 
-def _run(command: Sequence[str], env: dict[str, str], **streams: Any) -> None:
+#: What the tools' messages say, in the order to look for it, and what is said instead. A
+#: libpq message names the host, the address, the port and the user, so the tool's own text is
+#: never shown: only a fixed message for a shape known to be safe, else none.
+_KNOWN_FAILURES = (
+    ("password authentication failed", "the server refused the password"),
+    ("no pg_hba.conf entry", "the server has no entry that lets this client in"),
+    ("no password supplied", "the server asked for a password and none was supplied"),
+    ("connection refused", "the connection was refused: no server answers at the address"),
+    ("could not translate host name", "the host name could not be resolved"),
+    ("name or service not known", "the host name could not be resolved"),
+    ("timeout expired", "the connection timed out"),
+    ("timed out", "the connection timed out"),
+    ('role "', "the role does not exist"),  # only with "does not exist": see _why
+    ('database "', "the database does not exist"),
+    ("server version mismatch", "the tool's version differs from the server's: use PostgreSQL 17"),
+    ("permission denied", "the role lacks a permission the tool needs"),
+    ("already exists", "an object already exists in the target database"),
+)
+
+
+def _why(stderr: str) -> str:
+    """A fixed message for the failure the tool reported, or an empty string."""
+    low = " ".join(stderr.lower().split())
+    for needle, message in _KNOWN_FAILURES:
+        if needle in low and (needle[-1] != '"' or "does not exist" in low):
+            return message
+    return ""
+
+
+def _with_password_by_name(command: list[str], env: dict[str, str]) -> list[str]:
+    """``command``, with ``PGPASSWORD`` passed to a ``docker exec`` by name.
+
+    ``docker exec`` runs the tool in a container, which does not get the client's environment:
+    ``-e PGPASSWORD`` (no value) makes the client hand over its own value, so the password is
+    never on a command line.
+    """
+    if "PGPASSWORD" not in env or "PGPASSWORD" in command or len(command) < 2:
+        return command
+    if Path(command[0]).name not in ("docker", "podman") or command[1] != "exec":
+        return command
+    return [command[0], "exec", "-e", "PGPASSWORD", *command[2:]]
+
+
+def _run(command: Sequence[str], env: dict[str, str], name: str, **streams: Any) -> None:
     try:
         done = subprocess.run(  # noqa: S603 - the command is the operator's own
-            list(command), env=env, stderr=subprocess.PIPE, timeout=TOOL_TIMEOUT, **streams
+            _with_password_by_name(list(command), env),
+            env=env,
+            stderr=subprocess.PIPE,
+            timeout=TOOL_TIMEOUT,
+            **streams,
         )
     except FileNotFoundError:
-        raise BackupError(f"{command[0]} could not be run; {HOW_TO_RUN}") from None
+        raise ToolMissingError(f"{name} could not be run; {HOW_TO_RUN}") from None
     except subprocess.TimeoutExpired:
-        raise BackupError(f"{command[0]} did not finish in {TOOL_TIMEOUT} seconds") from None
+        raise BackupError(f"{name} did not finish in {TOOL_TIMEOUT} seconds") from None
     if done.returncode != 0:
-        lines = done.stderr.decode("utf-8", "replace").strip().splitlines()
-        raise BackupError(f"{command[0]} failed: {lines[-1] if lines else done.returncode}")
+        why = _why(done.stderr.decode("utf-8", "replace"))
+        raise BackupError(f"{name} failed: {why or f'failed (exit {done.returncode})'}")
 
 
 def dump(
@@ -104,6 +155,7 @@ def dump(
             _run(
                 [*command, "--format=custom", "--no-owner", "--no-privileges", f"--dbname={shown}"],
                 env,
+                "pg_dump",
                 stdout=out,
             )
     except BaseException:
@@ -147,6 +199,7 @@ def restore(
             [*command, "--single-transaction", "--exit-on-error", "--no-owner",
              "--clean", "--if-exists", f"--dbname={shown}"],
             env,
+            "pg_restore",
             stdin=handle,
         )  # fmt: skip
     return {

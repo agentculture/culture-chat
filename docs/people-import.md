@@ -62,9 +62,12 @@ level (the chat's grants have a level, `read` or `write`, `protocol/client-v2.md
 | any other | `read`, never `write`; counted as `unknown_level_carried_as_read` |
 
 Nothing is dropped for its level. A grant of another kind, or of a person with no row in
-`users`, is not carried. Each is counted in the report under `not_carried_by_reason`, so
-carried plus not carried equals the copy's grants (two channels that map to one room are
-one grant and carry the higher level). The report's `grants` also shows `added`, `updated`
+`users` (an address found only in `bans` has a person here, but no row in `users`, so its
+grants and its consents are not carried), is not carried. Each is counted in the report under
+`not_carried_by_reason`, so carried plus not carried equals the copy's grants. Grants of one
+address and room, whether from two channels that map to one room or from addresses that
+differ only in letter case, are one grant at the higher level; each extra one is counted as
+`duplicate_after_normalising`. The report's `grants` also shows `added`, `updated`
 (a grant whose level changed in the copy), `unchanged` and `carried_by_level` (the grants
 this run carried per chat level, whatever happened to each). A second run changes nothing;
 a level changed in the copy is applied on the next run, as a state is.
