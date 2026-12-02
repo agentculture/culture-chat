@@ -99,8 +99,8 @@ def tables(conn) -> list[str]:
     return sorted(r[0] for r in rows)
 
 
-def reset_database(conn, keep: tuple[str, ...] = ("schema_version",)) -> None:
-    """Empty every public table but the migration ledger."""
+def reset_database(conn, keep: tuple[str, ...] = ("schema_version", "program_roles")) -> None:
+    """Empty every public table but the migration ledger and the program roles it names."""
     names = [t for t in tables(conn) if t not in keep]
     if names:
         conn.execute(f"TRUNCATE {', '.join(ident(t) for t in names)} RESTART IDENTITY CASCADE")

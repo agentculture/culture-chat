@@ -80,10 +80,10 @@ reverse.
 **Secrets.** `db.env` holds the node's database address and password (its role
 owns the schema and migrates it), `gateway.env` the model gateway's key
 (`CULTURE_CHAT_GATEWAY_KEY=...`), `web.env` the web program's account, its secret
-and its database address as a login role of `culture_chat_web`
+and its database address as a login role of `<database>_web`
 (`CULTURE_CHAT_AGENT=<the web-marked account>`, `CULTURE_CHAT_CREDENTIAL=...`,
 `CULTURE_CHAT_PG_DSN=...`), and `embed.env` the same three for the embed program
-(the embed-marked account, a login role of `culture_chat_embed`), and
+(the embed-marked account, a login role of `<database>_embed`; [`database.md`](database.md)), and
 `compact.env` the compact program's account and its secret only
 (`CULTURE_CHAT_AGENT=<the compactor-marked account>`, `CULTURE_CHAT_CREDENTIAL=...`;
 it does not touch the database), as `NAME=value` lines. Each program names only

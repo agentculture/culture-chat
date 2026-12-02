@@ -297,7 +297,7 @@ stylesheet raises the script's own 32-pixel controls).
   no large room was measured.
 
 `tests/test_web_vectors.py` runs the web program as a login role of
-`culture_chat_web`; `tests/test_web_browser_drawing.py` records, in headless
+`<database>_web`; `tests/test_web_browser_drawing.py` records, in headless
 Chrome, every request the drawing makes and every data set handed to the script,
 and finds ids and numbers and no message text.
 
@@ -347,9 +347,9 @@ under 44 pixels).
 `<state>/web.json` (see `culture-chat explain web`); the account, its secret and
 the database come from `<state>/web.env` (`CULTURE_CHAT_AGENT`,
 `CULTURE_CHAT_CREDENTIAL`, `CULTURE_CHAT_PG_DSN`). The database address is a login
-role of `culture_chat_web` ([`database.md`](database.md), "The programs' roles"):
-it keeps the program's sessions and reads vectors, and is refused on people,
-grants and consents. The program never connects as the node's role. The unit is in [`service.md`](service.md).
+role of `<database>_web`, named after the chat's database ([`database.md`](database.md),
+"The programs' roles"): it keeps the program's sessions and reads vectors, and is refused on
+people, grants and consents; the program refuses to start (exit 2) as a role with more rights. The program never connects as the node's role. The unit is in [`service.md`](service.md).
 
 `operators` (optional) names the people the page treats as the operator, at
 most 32 lowercase emails; empty by default. The web program reads the compact

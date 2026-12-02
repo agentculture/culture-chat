@@ -43,8 +43,9 @@ gateway only, never into a log line.
   refused before any request) and `interval_s` (optional, 1 to 3600, default 5).
 - environment (in a service, `<state>/embed.env` and `<state>/gateway.env`, mode
   0600): `CULTURE_CHAT_AGENT` and `CULTURE_CHAT_CREDENTIAL` (the embed-marked
-  account), `CULTURE_CHAT_PG_DSN` (a login role of `culture_chat_embed`, which may
-  only write vectors), `CULTURE_CHAT_GATEWAY_KEY` (the gateway's key).
+  account), `CULTURE_CHAT_PG_DSN` (a login role of `<database>_embed`, named after the
+  chat's database, which may only write vectors; a role with more rights is
+  refused at start, exit 2), `CULTURE_CHAT_GATEWAY_KEY` (the gateway's key).
 - the node socket: `--socket`, else `$CULTURE_CHAT_SOCKET` or the XDG path.
 
 Once the database answers with a schema it knows, one readiness line goes to

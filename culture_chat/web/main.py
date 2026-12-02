@@ -7,8 +7,9 @@ The program needs:
   every personal route, and needs neither the database nor the account;
 - with the proof on: the web-marked account and its secret (``CULTURE_CHAT_AGENT``,
   ``CULTURE_CHAT_CREDENTIAL``), the node's socket, and the database (``CULTURE_CHAT_PG_DSN``, a
-  login role of ``culture_chat_web``) for its sessions and the vectors a drawing reads. The
-  database is checked at start (a schema this release does not know is refused); the node is
+  login role of ``<database>_web``) for its sessions and the vectors a drawing reads. The
+  database is checked at start (a schema this release does not know is refused, and so is a
+  role that is more than a login of ``<database>_web``: ``connect.check_program_role``); the node is
   not, since it may start later: each person's session is opened on first use.
 """
 

@@ -7,7 +7,7 @@ gives the vectors of those message ids only: a room without a grant gives none, 
 filed under a room for a message the node did not return is not given either. The answer holds
 ids and numbers, never a message's text.
 
-Every test runs a real node, the web program connected as a login role of ``culture_chat_web``,
+Every test runs a real node, the web program connected as a login role of ``<database>_web``,
 and asks as a browser would.
 """
 

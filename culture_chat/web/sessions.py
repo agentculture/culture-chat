@@ -77,12 +77,14 @@ class Sessions:
 
     @classmethod
     def open(cls, dsn: str) -> Sessions:
-        """Connect, refuse a schema this release does not know, and keep a small pool."""
-        from culture_chat.db.connect import connect, open_pool
+        """Connect, refuse a schema this release does not know and a role that is more than a
+        login of the web role (``connect.check_program_role``), and keep a small pool."""
+        from culture_chat.db.connect import check_program_role, connect, open_pool
         from culture_chat.db.migrations import require_current
 
         with connect(dsn) as conn:
             require_current(conn)
+            check_program_role(conn, "web")
         return cls(open_pool(dsn, min_size=1, max_size=4))
 
     @property

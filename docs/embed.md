@@ -70,7 +70,7 @@ it.
 
 Written to the `vectors` table (`message_id`, `room`, `embedding vector(256)`,
 `model`), one row per message id; a second write of an id changes nothing. The
-program connects as a login role of `culture_chat_embed`
+program connects as a login role of `<database>_embed`, named after the chat's database
 ([`database.md`](database.md), "The programs' roles"), which may only insert
 vectors and read their message ids; it never migrates and refuses a schema it does
 not know. Vectors are not events and are not sent over links.
