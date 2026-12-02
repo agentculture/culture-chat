@@ -197,8 +197,9 @@ entity passed through, no other scheme). Run output (a message with `run`, a
   a reply, and each run of the room by its latest post.
 - `/drawing?room=`: the room's messages drawn from their vectors
   ([below](#the-drawing)), linked from a joined room's header.
-- `/compaction?room=&id=`: one compaction of a joined room: its compressed text
-  and every original message of its stretch.
+- `/compaction?room=&id=[&after=]`: one compaction of a joined room: its
+  compressed text and the original messages of its stretch, 100 at a time
+  (`after` names the place the next page starts after).
 - A run is a card (the run's id, its state, its text). A question has one
   control: a form that posts an ordinary reply in the run's thread, `reply_to`
   the question. Whether it reaches the run is the run bridge's decision; the page
@@ -315,14 +316,28 @@ Design record Decision 11 and spec claim c30; the compact program is
   compact program's `compact.json` in the node's state directory (the defaults
   when it is missing). The load is as of the page's last fetch: a new message
   does not move it until the page fetches itself again (a compaction makes it).
-- **The marker.** A compaction stands in the conversation where its stretch was,
-  with its time and the number of messages it covered: a `<details>` element
-  (it opens without script) that shows the compressed text, labelled as written
-  by a model and never an instruction, as text with no link, then the original
-  messages the page holds; a link opens `/compaction?room=&id=`, which shows the
-  compressed text and every original of the stretch (of the latest 2,000 the
-  page reads when it finds the compaction). The originals are still in the log:
-  a compaction removes nothing.
+- **The marker.** A compaction stands in the conversation where its stretch was:
+  a `<details>` element (it opens without script) whose summary gives its time
+  and the number of messages it stands for, and which opens to the compressed
+  text, labelled as written by a model and never an instruction, as text with no
+  link, and a link to `/compaction?room=&id=`. The room's page holds no original
+  of the stretch: only the count, and the messages of the stretch it holds are
+  left out of the log (they are on the compaction's page). The stretch is every
+  top-level message whose place in display order is from the compaction's
+  `first` to its `last`, decided from the messages' own places
+  (`culture_chat/compact/load.py`, `Context.owner`), never from the compaction's
+  own place; a late message from another node whose place is inside the stretch
+  is shown with its marker too. While the node does not hold the stretch's
+  `first` or `last` message (a compaction that arrived before one of its
+  messages, or a bound that is not a top-level message of the room), the marker
+  stands for nothing: every message stays in the log in its place, and the
+  marker says so.
+- **The compaction's page.** `/compaction?room=&id=` reads the room twice: once
+  to find the compaction and its stretch (the room's context, as the room's page
+  reads it), once from the stretch's first position to collect one page of its
+  messages in display order: at most 100 at a time and a count of all of them,
+  with a link to the next page (`after=<place>`). The originals are still in the
+  log: a compaction removes nothing.
 - **Live.** When the page's stream brings a compaction of the room shown, the
   page fetches itself again (`static/js/live.js`): the marker appears, the load
   falls.
@@ -336,9 +351,12 @@ Design record Decision 11 and spec claim c30; the compact program is
   knows the operator is this list: the design record leaves it open, and the
   owner may change it.
 
-`tests/test_web_compaction.py` (the load falls, the marker opens to both texts,
-the operator's control and a refused person, the compressed text shown as
-text) and `tests/test_web_browser_compaction.py` (in headless Chrome at 390
+`tests/test_web_compaction.py` (the load falls, the marker opens to the
+compressed text and links to the originals, the compaction's page and its
+paging, the operator's control and a refused person, the compressed text shown
+as text), `tests/test_web_history_compaction.py` (which messages a marker stands
+for: a room past the page's limit, a bound that is a thread reply, a compaction
+before one of its messages, a late message) and `tests/test_web_browser_compaction.py` (in headless Chrome at 390
 pixels: Compact now, the live refresh, the marker opened, no overflow, no target
 under 44 pixels).
 

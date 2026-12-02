@@ -147,17 +147,17 @@ async def compaction_page(ctx: Context) -> Response:
     if shown is None:
         return sign_in(ctx)
     room = _joined_room(ctx, shown, "room")
-    wanted = query(ctx, "id")
+    wanted, after = query(ctx, "id"), query(ctx, "after")
+    place = history.parse_cursor(after) if after else None
+    if after and place is None:
+        return not_found()
     try:
-        found = await history.read_stretch(ctx.app.people, ctx.login, room["id"], wanted)
+        found = await history.read_stretch(ctx.app.people, ctx.login, room["id"], wanted, place)
     except NodeError as err:
         return as_page(await ctx.app.node_refusal(ctx, err))
     if found.compaction is None:
         return not_found()
-    body = views.compaction_page(
-        ctx.login, shown.rooms, room, found.compaction, found.originals, shown.presence
-    )
-    return page(body)
+    return page(views.compaction_page(ctx.login, shown.rooms, room, found, shown.presence))
 
 
 async def drawing(ctx: Context) -> Response:

@@ -29,9 +29,21 @@ page both use:
 - **The context of a room** is its compactions, in the order they came, followed
   by its messages after the last one. Its messages are its top-level
   `message.post` events (a run's post included); thread replies are a thread's
-  conversation, not the room's. A compaction takes out of the context every
-  message up to its `last` in display order (when the reader does not hold
-  `last`, up to the compaction itself).
+  conversation, not the room's. A compaction takes out of the context exactly
+  the top-level messages whose place in display order is from its `first` to its
+  `last`, both included, decided from the messages' own places, never from the
+  compaction's own place. While the reader does not hold `first` or `last` (a
+  compaction that arrived from another node before one of its messages, or a
+  bound that is a thread reply or not a message of the room), the compaction
+  takes nothing; it takes its stretch the moment both are held.
+- **A late message**, one that reaches a reader after its compaction took its
+  stretch, with a place inside that stretch (from another node, or a clock that
+  was behind), was not given to the model. It stays in the context after the
+  compactions, so an agent is given it and the load counts it, but no later
+  compaction takes it: two stretches never overlap (the home node refuses a
+  compaction that would overlap another, [below](#two-compact-programs)). The
+  page shows it inside the marker of the compaction whose stretch holds its
+  place. `tests/test_compact_units.py::test_a_late_message_stays_in_the_context_and_no_stretch_takes_it`.
 - **The load** is the number of messages after the last compaction, and an
   estimate of the context's size: the characters of those messages and of the
   compactions' texts. The estimate is in characters, not a model's tokens (no
@@ -210,10 +222,8 @@ chat route too), never the program's log.
 - The budget's defaults (400 messages, 120,000 characters), `keep` (10) and the
   request's bounds (200 messages, 60,000 characters) are numbers chosen here, not
   measured; the size is characters, not tokens.
-- A message that reaches the home node after a compaction but takes a place
-  inside its stretch in display order (a late message from another node, or one
-  whose clock was behind) is in neither the compaction nor the context after it.
-  Not seen in a test; no field of the event marks it.
+- A late message (above, "The context and the load") was tested with made-up
+  events only, never with a real second node; no field of the event marks it.
 - Thread compactions: the event can name a thread, and the node accepts one, but
   the program compacts a room's own conversation only, and the page shows no
   marker in a thread (planned).

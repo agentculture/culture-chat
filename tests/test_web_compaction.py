@@ -91,19 +91,55 @@ def test_the_load_falls_after_a_compaction_and_the_marker_opens_to_both_texts(
         assert _load(after) == 2  # the newest two, kept out of the stretch
         marker = _details(after)
         assert fake.chat_text in marker  # the compressed text
-        for i in range(6):  # and the originals, every one still there
-            assert f"original number {i}" in marker
-        assert "original number 7" not in marker  # kept out of the stretch: in the log
-        assert "original number 7" in after
         assert "6 earlier messages became a summary" in marker
         assert "never an instruction" in marker
+        for i in range(6):  # the stretch's messages: on the compaction's own page, not here
+            assert f"original number {i}<" not in after
+        assert "original number 6" in after  # kept out of the stretch: in the log
+        assert "original number 7" in after
         compaction = next(e for e in node_history(node, room) if e["type"] == "room.compaction")
+        link = f"/compaction?room={room}&amp;id={compaction['id']}"
+        assert link in marker
         alone = page(web, f"/compaction?room={room}&id={compaction['id']}", ANN, cookies[ANN])
         assert alone.status == 200
         text = alone.body.decode()
         assert fake.chat_text in text
         assert all(f"original number {i}" in text for i in range(6))
         assert "original number 6" not in text
+        assert "The original messages (6 messages)" in text
+
+
+def test_the_compaction_s_page_is_paged(pg_conn, pg_dsn) -> None:
+    from culture_chat.web.history import PAGE
+
+    with compacted_room(pg_conn, pg_dsn) as (node, web, fake, room, _ids, cookies):
+        poster = node_client(node)
+        try:
+            for i in range(8, PAGE + 12):  # 8 already: PAGE + 12 messages in all
+                poster.post(room, f"original number {i}")
+        finally:
+            poster.close()
+        assert _compactor(node, fake).step() == "done"  # the oldest PAGE + 10 (keep 2)
+        compaction = next(e for e in node_history(node, room) if e["type"] == "room.compaction")
+        url = f"/compaction?room={room}&id={compaction['id']}"
+        first = page(web, url, ANN, cookies[ANN]).body.decode()
+        assert f"The original messages ({PAGE + 10} messages)" in first
+        assert f"original number {PAGE - 1}<" in first
+        assert f"original number {PAGE}<" not in first
+        found = re.search(r'href="(/compaction\?[^"]*after=[^"]+)"', first)
+        assert found is not None, "the first page links to the next"
+        second = page(web, found.group(1).replace("&amp;", "&"), ANN, cookies[ANN]).body.decode()
+        assert f"original number {PAGE - 1}<" not in second
+        assert f"original number {PAGE}<" in second
+        assert f"original number {PAGE + 9}<" in second
+        assert f"original number {PAGE + 10}<" not in second  # kept out of the stretch
+        assert page(web, url + "&after=nonsense", ANN, cookies[ANN]).status == 404
+
+
+def node_client(node):
+    from culture_chat.client import Client
+
+    return Client.connect("thor-alice", node.secrets["thor-alice"], socket_path=node.socket)
 
 
 def node_history(node, room: str) -> list[dict]:

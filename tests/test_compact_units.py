@@ -54,10 +54,21 @@ def test_a_compaction_takes_its_stretch_out_of_the_load_and_keeps_its_text() -> 
     assert [e.id for e in context.tail] == [p["id"] for p in posts[4:]]
 
 
-def test_a_compaction_whose_last_message_is_not_held_covers_what_came_before_it() -> None:
+def test_a_compaction_whose_bounds_are_not_held_takes_nothing_until_they_are() -> None:
     context = context_of([_post(3), _post(4), _post(5, wall=9_000)])
-    context.add(_compaction(6, "thor.x", "thor.y"))  # its hlc is 1006: after 3 and 4
+    compaction = _compaction(6, _post(3)["id"], _post(7)["id"])  # its hlc is 1006: after 3, 4
+    context.add(compaction)
+    assert len(context.tail) == 3  # never "up to the compaction itself"
+    assert not context.resolved(compaction["id"])
+    context.add(_post(7))  # its last comes later (wall 1007): now the stretch is 3, 4 and 7
     assert [e.id for e in context.tail] == ["thor.01ARZ3NDEKTSV4RRFFQ69G5FAV.5"]
+    assert context.covered[compaction["id"]] == 3
+
+
+def test_a_compaction_whose_bounds_are_out_of_order_takes_nothing() -> None:
+    context = context_of([_post(3), _post(4)])
+    context.add(_compaction(6, _post(4)["id"], _post(3)["id"]))
+    assert len(context.tail) == 2
 
 
 def test_thread_replies_and_thread_compactions_are_not_the_room_s_conversation() -> None:
@@ -210,3 +221,18 @@ def test_an_answer_without_text_is_a_failure() -> None:
 def test_the_chat_client_reaches_loopback_only() -> None:
     with pytest.raises(ValueError, match="loopback"):
         ChatGateway(("10.0.0.1", 4000), "k")
+
+
+def test_a_late_message_stays_in_the_context_and_no_stretch_takes_it() -> None:
+    posts = [_post(seq, wall=1_000 + 10 * seq) for seq in range(3, 8)]
+    context = context_of(posts)
+    compaction = _compaction(9, posts[0]["id"], posts[2]["id"])
+    compaction["hlc"]["wall_ms"] = 5_000
+    context.add(compaction)
+    late = _post(20, wall=1_045)  # between posts 4 and 5: inside the stretch
+    context.add(late)
+    assert [e.id for e in context.tail] == [posts[3]["id"], posts[4]["id"], late["id"]]
+    assert context.load.messages == 3  # an agent's context still holds it
+    assert context.owner(context.tail[-1].order) == compaction["id"]
+    assert late["id"] not in [e.id for e in context.stretch(0, 100, 10**6)]
+    assert context.owned(compaction["id"]) == 4

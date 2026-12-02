@@ -2,7 +2,8 @@
 
 The operator presses "Compact now", the compact program (against a stand-in gateway) compacts,
 the page's stream brings the compaction and the page fetches itself again: the load falls, the
-marker stands where the stretch was, and opening it shows the compressed text and the originals,
+marker stands where the stretch was, and opening it shows the compressed text and a link to the
+originals (on the compaction's own page),
 with no overflow and no target under 44 pixels. Skipped without a browser binary (then NOT
 VERIFIED), like ``tests/test_web_browser.py``.
 """
@@ -71,9 +72,11 @@ def test_compact_now_then_the_marker_opens_to_both_texts_at_390_pixels(pg_conn, 
                 " && document.querySelector('details.compaction').innerText"
             )
             assert fake.chat_text in opened  # the compressed text
-            assert "original 0:" in opened  # and the originals
-            assert "original 9:" in opened
-            assert "original 10:" not in opened  # the newest two stayed in the log
+            assert "The original messages of this stretch" in opened  # a link to them
+            assert "original 0:" not in opened  # the originals are on the compaction's page
+            shown = browser.eval("document.body.innerText")
+            assert "original 9:" not in shown  # the stretch's messages left the room's log
+            assert "original 10:" in shown  # the newest two stayed in the log
             found = browser.eval(LAYOUT)
             assert found["scroll"] <= 390, found
             assert found["bodyScroll"] <= 390, found
