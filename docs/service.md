@@ -172,9 +172,10 @@ a real machine (NOT VERIFIED). Rooms and messages live in the state directory
 
 A node refuses a store written by a different schema version
 (`store schema version N is not M`), and it has no migration. Later builds of
-this line add to the node's store: a read of threads that have no reply yet, the
-rewind point of each link kept on disk (`link_rewind`), the events of a room kept
-aside until a `room.scope` admits the node (`scope_held`), and a compaction event. A roll back must
+this line add to the node's store: the rewind point of each link kept on disk
+(`link_rewind`), the events of a room kept aside until a `room.scope` admits the
+node (`scope_held`, and when each was kept, `scope_held_since`), indexes, and
+events of the new types `run.notice` and `room.compaction`. A roll back must
 still start on that store, so the choice is made once, here.
 
 **Choice: the store only grows, and the schema version stays 1.** A newer build

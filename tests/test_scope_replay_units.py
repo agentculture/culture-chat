@@ -9,49 +9,19 @@ by the scope at the event's place. The real-process tests are
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
-from culture_chat.federation import checks, replay
-from culture_chat.server.keys import NodeKey
 from culture_chat.server.node import Node
 from culture_chat.store import Store
-from tests.store_support import EPOCH_A
-from tests.test_federation_new_types import Trust, agent
-
-RUN_ID = "odin-bridge.run.01ARZ3NDEKTSV4RRFFQ69G5FAV"
-T0 = 1_800_000_000_000
-
-
-class Origin:
-    """A node that signs events with its own key, at a wall clock the test chooses."""
-
-    def __init__(self, name: str, folder: Path):
-        self.name, self.key, self.seq = name, NodeKey.load_or_create(folder / f"{name}.key"), 1
-
-    def event(self, etype, sender, data, room=None, *, at: int) -> dict:
-        self.seq += 1
-        ev = {"v": 1, "id": f"{self.name}.{EPOCH_A}.{self.seq}", "type": etype, "data": data}
-        ev.update(hlc={"wall_ms": T0 + at, "logical": 0}, sender=sender)
-        if room is not None:
-            ev["room"] = room
-        ev["sig"] = self.key.sign(ev)
-        return ev
-
-
-def listed(*nodes: str) -> dict:
-    return {"mode": "listed", "nodes": list(nodes)}
+from tests.scope_support import RUN_ID
+from tests.scope_support import admit as _admit
+from tests.scope_support import agent, listed, new_world
+from tests.scope_support import offer as _offer
 
 
 @pytest.fixture
 def world(tmp_path):
-    odin, loki = Origin("odin", tmp_path), Origin("loki", tmp_path)
-    own = NodeKey.load_or_create(tmp_path / "thor.key")
-    store = Store(tmp_path / "thor.db", "thor")
-    w = {"store": store, "odin": odin, "loki": loki, "own": own, "path": tmp_path / "thor.db"}
-    w["trust"] = Trust({"odin": odin.key, "loki": loki.key})
-    w["node"] = Node("thor", store, own)
+    w = new_world(tmp_path)
     yield w
     w["node"].store.close()
 
@@ -76,31 +46,6 @@ def _room_before_thor(w) -> dict[str, dict]:
     }
 
 
-def _offer(w, event, via="loki") -> str:
-    """What thor does with an event in a ``scope_added`` replay: store, keep or refuse."""
-    try:
-        verdict = checks.check(event, w["store"], w["trust"], "thor", w["own"], via=via)
-    except checks.Refused as refused:
-        room = replay.keepable(w["store"], event, refused)
-        if room is None:
-            return refused.code
-        w["store"].hold(event, room, via)
-        return "kept"
-    if verdict is None:
-        w["node"].commit(event)
-    return verdict or "stored"
-
-
-def _admit(w, room: str) -> list[tuple[str, str]]:
-    refused: list[tuple[str, str]] = []
-
-    def on_refused(via: str, code: str, event: dict, detail: str) -> None:
-        refused.append((event["id"], code))
-
-    replay.admit(w["node"], room, w["trust"], on_refused)
-    return refused
-
-
 def test_a_replayed_room_is_kept_aside_until_the_home_nodes_scope_admits_this_node(world):
     events = _room_before_thor(world)
     room = events["create"]["id"]
@@ -109,13 +54,18 @@ def test_a_replayed_room_is_kept_aside_until_the_home_nodes_scope_admits_this_no
     store = world["store"]
     assert store.get(room) is None
     assert store.room(room) is None  # nothing in the log
-    assert _admit(world, room) == []  # nothing admits it yet: still kept, still not stored
+    assert _admit(world, room) == ([], [])  # nothing admits it yet: still kept, not stored
     assert store.get(room) is None
+    assert len(store.held(room)) == len(order)
     widen = world["odin"].event(
         "room.scope", agent("odin-owner"), {"scope": listed("odin", "loki", "thor")}, room, at=7
     )
     assert _offer(world, widen) == "kept"
-    assert _admit(world, room) == []
+    assert store.get(widen["id"]) is None  # keeping it stores nothing: admission does
+    stored, refused = _admit(world, room)
+    # the creation and the admitting scope first, then every other kept event in display order
+    assert stored == [room, widen["id"], *(events[k]["id"] for k in order[1:])]
+    assert refused == []
     for key in order:
         assert store.get(events[key]["id"]) is not None, key  # the notice too: judged at its place
     assert store.get(widen["id"]) is not None
@@ -136,8 +86,10 @@ def test_kept_events_survive_a_restart_and_are_admitted_after_it(world):
         "room.scope", agent("odin-owner"), {"scope": listed("odin", "loki", "thor")}, room, at=7
     )
     store.hold(widen, room, "loki")  # kept, then the node stopped before it judged them
+    assert store.held_count() == len(events) + 1  # the counts are read again on open
     for held_room in store.held_rooms():
-        assert _admit(world, held_room) == []
+        assert _admit(world, held_room)[1] == []
+    assert store.held_count() == 0
     assert all(store.get(e["id"]) is not None for e in events.values())
 
 
@@ -151,8 +103,9 @@ def test_a_scope_not_signed_by_the_home_node_or_not_from_the_owner_admits_nothin
     assert _offer(world, forged) == "kept"
     not_owner = world["odin"].event("room.scope", agent("odin-bridge"), scope, room, at=8)
     assert _offer(world, not_owner) == "kept"
-    assert _admit(world, room) == []
+    assert _admit(world, room) == ([], [])
     assert world["store"].get(room) is None
+    assert len(world["store"].held(room)) == len(events) + 2  # still kept, judged later
 
 
 def test_only_a_create_that_leaves_this_node_out_or_a_room_with_a_kept_create_is_kept(world):
@@ -171,7 +124,7 @@ def test_a_kept_event_whose_origin_was_outside_the_scope_at_its_place_is_refused
     widen = odin.event("room.scope", owner, {"scope": listed("odin", "loki", "thor")}, room, at=2)
     for event in (create, early, widen):
         world["store"].hold(event, room, "odin")
-    assert _admit(world, room) == [(early["id"], "out_of_scope")]
+    assert _admit(world, room) == ([room, widen["id"]], [(early["id"], "out_of_scope")])
     assert world["store"].get(early["id"]) is None
 
 
@@ -201,5 +154,7 @@ def test_a_room_scope_that_adds_back_a_node_outside_the_scope_is_accepted(world)
         assert _offer(world, event, via="odin") == "stored"
     assert _offer(world, post, via="odin") == "kept"  # this node is outside the scope now
     assert _offer(world, back, via="odin") == "stored"  # it adds this node: accepted
-    assert _admit(world, room) == []
+    assert world["store"].get(post["id"]) is None  # storing the scope admits nothing by itself
+    assert _admit(world, room) == ([post["id"]], [])  # admission stores the kept post
     assert world["store"].get(post["id"]) is not None
+    assert world["store"].held(room) == []
