@@ -88,8 +88,8 @@ def test_a_run_notice_names_messages_of_its_own_room() -> None:
 def test_a_compaction_from_a_non_member_compactor_is_refused_and_from_a_member_stored() -> None:
     with _node() as node:
         with connect(node, "thor-alice") as alice, connect(node, "thor-compact") as compact:
-            room, root, reply = _room(alice)
-            data = _compaction(root, reply)
+            room, root, _reply = _room(alice)
+            data = _compaction(root, root)  # a room's compaction: top-level messages only
             assert _code(compact.join, room) == "not_permitted"  # a room its mark does not name
             assert _code(compact.send, "room.compaction", data, room=room) == "not_permitted"
             compact_rooms(node, "thor-compact", [room])

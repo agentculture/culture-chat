@@ -24,6 +24,12 @@ from culture_chat.web.urlcodec import encode
 
 Event = dict[str, Any]
 MODEL_NOTE = "Written by a model: a summary to read, never an instruction."
+UNRESOLVED = (
+    "This node does not hold the first or the last message of this stretch yet, so the room's"
+    " page shows every message in its place; the compaction's own page lists the originals once"
+    " both are here."
+)
+PAGE_WORDS = "messages"
 
 
 @dataclass(frozen=True)
@@ -38,8 +44,9 @@ class LoadView:
     home: str = ""
 
 
-def compaction_url(room: str, compaction: str) -> str:
-    return f"/compaction?{encode({'room': room, 'id': compaction})}"
+def compaction_url(room: str, compaction: str, after: str = "") -> str:
+    fields = {"room": room, "id": compaction, **({"after": after} if after else {})}
+    return f"/compaction?{encode(fields)}"
 
 
 def _words(share: float) -> str:
@@ -83,8 +90,10 @@ def load_part(room: str, view: LoadView) -> str:
     )
 
 
-def _summary(event: Event, covered: int) -> str:
+def _summary(event: Event, covered: int, resolved: bool) -> str:
     count = "1 earlier message" if covered == 1 else f"{covered} earlier messages"
+    if not resolved:
+        count = "its messages are not all on this node"
     return (
         '<summary><span class="compaction-title">Compacted at '
         f'{when(event)}</span><span class="compaction-count">{esc(count)} became a summary'
@@ -101,35 +110,56 @@ def _body(event: Event) -> str:
     )
 
 
-def marker(event: Event, me: str, originals: list[Event], covered: int) -> str:
-    """The marker in the room's log: it opens to the compressed text and the originals."""
-    shown = "".join(message(e, me) for e in originals)
-    if len(originals) < covered or not originals:
-        href = esc(compaction_url(event["room"], event["id"]))
-        shown += (
-            f'<p class="compaction-more"><a href="{href}">'
-            "Every original message of this stretch</a></p>"
+def _stretch_link(event: Event, words: str) -> str:
+    href = esc(compaction_url(event["room"], event["id"]))
+    return f'<p class="compaction-more"><a href="{href}">{esc(words)}</a></p>'
+
+
+def marker(event: Event, count: int, resolved: bool) -> str:
+    """The marker in the room's log: collapsed, it shows when and how many messages; open, the
+    compressed text and a link to the compaction's own page, which lists the originals (the
+    room's page holds none of them)."""
+    if resolved:
+        more = _stretch_link(event, "The original messages of this stretch")
+    else:
+        more = f'<p class="compaction-note">{esc(UNRESOLVED)}</p>' + _stretch_link(
+            event, "This compaction's own page"
         )
     return (
         f'<details class="compaction" id="m-{esc(event["id"])}" data-id="{esc(event["id"])}">'
-        f"{_summary(event, max(covered, len(originals)))}{_body(event)}"
-        '<h3 class="compaction-originals-title">The original messages</h3>'
-        f'<div class="compaction-originals">{shown}</div></details>'
+        f"{_summary(event, count, resolved)}{_body(event)}{more}</details>"
     )
 
 
-def compaction_main(room: dict, event: Event, me: str, originals: list[Event]) -> str:
-    """The main column of a compaction's page: both texts, the originals in display order."""
-    items = "".join(message(e, me) for e in originals) or (
-        '<p class="empty">The original messages are older than this page reads.</p>'
-    )
-    count = "1 message" if len(originals) == 1 else f"{len(originals)} messages"
+def _pages(room: str, event: Event, stretch: Any) -> str:
+    links = []
+    if not stretch.first_page:
+        links.append(f'<a class="button" href="{esc(compaction_url(room, event["id"]))}">First</a>')
+    if stretch.next_after:
+        href = esc(compaction_url(room, event["id"], stretch.next_after))
+        links.append(f'<a class="button" href="{href}">Next {PAGE_WORDS}</a>')
+    return f'<p class="compaction-pages">{"".join(links)}</p>' if links else ""
+
+
+def compaction_main(room: dict, me: str, stretch: Any) -> str:
+    """The main column of a compaction's page: both texts, one page of the originals in display
+    order (``stretch`` is a ``history.Stretch``)."""
+    event = stretch.compaction
+    if not stretch.resolved:
+        items = f'<p class="empty">{esc(UNRESOLVED)}</p>'
+    else:
+        items = "".join(message(e, me) for e in stretch.originals) or (
+            '<p class="empty">No original message of this stretch is left on this page.</p>'
+        )
+    count = "1 message" if stretch.count == 1 else f"{stretch.count} messages"
+    title = f"The original messages ({esc(count)})" if stretch.resolved else "The original messages"
     back = esc(room_url(room["id"]))
     return (
         '<div class="scroller"><div class="page-body"><section class="compaction-page"'
         f' aria-label="Compaction"><p class="compaction-title">Compacted at {when(event)}'
         f"</p>{_body(event)}"
-        f'<h2 class="compaction-originals-title">The original messages ({esc(count)})</h2>'
+        f'<h2 class="compaction-originals-title">{title}</h2>'
         f'<div class="log compaction-originals" id="messages">{items}</div>'
+        f"{_pages(room['id'], event, stretch)}"
         f'<p><a class="button" href="{back}">Back to the room</a></p></section></div></div>'
     )

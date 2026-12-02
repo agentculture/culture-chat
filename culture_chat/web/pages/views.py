@@ -129,8 +129,8 @@ def _run_aside(history: History) -> str:
 
 def _log_item(event: dict, me: str, history: History) -> str:
     if event.get("type") == "room.compaction":
-        covered = history.context.covered.get(event["id"], 0)
-        return marker(event, me, history.originals.get(event["id"], []), covered)
+        found = history.marker(event["id"])
+        return marker(event, found.count, found.resolved)
     return message(event, me, replies=history.replies[event["id"]], room_view=True)
 
 
@@ -159,12 +159,12 @@ def room_page(
 
 
 def compaction_page(
-    me: str, rooms: list[Room], room: Room, event: dict, originals: list, presence: list[dict]
+    me: str, rooms: list[Room], room: Room, stretch: Any, presence: list[dict]
 ) -> bytes:
     frame = _room_frame(me, room, rooms, presence, "compaction")
     frame.title = f"Compaction in {room.get('name', '')}"
     top = head("Compaction", room.get("name", ""), _back(room))
-    main = f'<main id="main" class="page">{top}{compaction_main(room, event, me, originals)}</main>'
+    main = f'<main id="main" class="page">{top}{compaction_main(room, me, stretch)}</main>'
     return document(frame, main)
 
 

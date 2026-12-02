@@ -29,9 +29,21 @@ page both use:
 - **The context of a room** is its compactions, in the order they came, followed
   by its messages after the last one. Its messages are its top-level
   `message.post` events (a run's post included); thread replies are a thread's
-  conversation, not the room's. A compaction takes out of the context every
-  message up to its `last` in display order (when the reader does not hold
-  `last`, up to the compaction itself).
+  conversation, not the room's. A compaction takes out of the context exactly
+  the top-level messages whose place in display order is from its `first` to its
+  `last`, both included, decided from the messages' own places, never from the
+  compaction's own place. While the reader does not hold `first` or `last` (a
+  compaction that arrived from another node before one of its messages, or a
+  bound that is a thread reply or not a message of the room), the compaction
+  takes nothing; it takes its stretch the moment both are held.
+- **A late message**, one that reaches a reader after its compaction took its
+  stretch, with a place inside that stretch (from another node, or a clock that
+  was behind), was not given to the model. It stays in the context after the
+  compactions, so an agent is given it and the load counts it, but no later
+  compaction takes it: two stretches never overlap (the home node refuses a
+  compaction that would overlap another, [below](#two-compact-programs)). The
+  page shows it inside the marker of the compaction whose stretch holds its
+  place. `tests/test_compact_units.py::test_a_late_message_stays_in_the_context_and_no_stretch_takes_it`.
 - **The load** is the number of messages after the last compaction, and an
   estimate of the context's size: the characters of those messages and of the
   compactions' texts. The estimate is in characters, not a model's tokens (no
@@ -73,7 +85,13 @@ operator; this list is this task's choice, for the owner to confirm.
 
 **An ask** is one file per room (`<room-id>.ask`, JSON: the room, who asked and
 when; no secret, no text): asking again while one waits changes nothing, and at
-most 256 wait. The program takes them up at its next pass, oldest first, and
+most 256 wait (counted and written under a lock, `.lock`, so several writers at
+once cannot pass it). The directory must be a real directory of the operator's
+OS user with mode 0700, else nothing is asked or read. An ask file is opened
+without following a link and without blocking, and read only when it is a
+regular file of that user, at most 4,096 bytes of it; anything else named
+`*.ask` (a link, a FIFO, a directory, a longer file) is skipped and logged once.
+A temporary file a failed write left is removed after 60 seconds. The program takes them up at its next pass, oldest first, and
 removes each when it is done with it. An ask for a room its account's mark does
 not name, a room homed on another node, or a room with nothing to compact (no
 more than `keep` messages since the last compaction) is dropped with a log line.
@@ -103,10 +121,32 @@ embed program and the bridge. Each pass (`interval_s`, default 5 seconds):
    it says a fresh `admit: true`, the pass ends and nothing is sent. Else the one
    chat request is sent, and its answer is sent to the node as a
    `room.compaction`;
-4. a gateway refusal (a 4xx other than 429) or a node refusal of the compaction is
-   logged, the ask is dropped, and the program does not ask again for that room by
-   itself until the room's messages change. Anything else (429, 5xx, no answer,
-   the node not answering) ends the pass, and the next pass tries again.
+4. the answer is cleaned before it is sent (below, "The stretch"); a gateway
+   refusal (a 4xx other than 429) or a node refusal of the compaction is logged,
+   the ask is dropped, and the program does not ask again by itself for that
+   same **stretch** (its first and last message ids), however many messages come
+   after it; the operator's ask tries it again, and a different stretch is tried;
+5. a failure that may pass (429, 5xx, no answer within 120 seconds, the gateway
+   not reachable, an answer with no text, the stretch not read again from the
+   node, or an exception the program did not expect, logged by its type only) is
+   counted against the stretch, and the pass goes on to the next room. After the
+   n-th failure of one stretch the room waits `min(1800, 30 × 2^(n-1))` seconds
+   before it is tried again (30 s, 1 min, 2 min, 4 min, 8 min); after **6**
+   failures the room is **set aside**: no request for that stretch until the
+   operator asks again or the stretch changes (an ask that waits meanwhile stays,
+   and is dropped once the room is set aside). `status` shows how many rooms are
+   set aside (`set_aside`). The node not answering ends the pass, and the next
+   pass reads again.
+
+The counts, the backoff and the refusals are in memory
+(`culture_chat/compact/attempts.py`): a restart starts them again, so a restart
+may send one more request for a stretch that was refused or set aside. A room
+with nothing to compact by itself (its budget passed by no more than `keep`
+messages, which can happen with a `chars` budget) is logged once, and again only
+when its load changes; a `messages` budget below `keep` is refused at start
+(exit 1). A crash (an exception that ends the program) is written to the state
+file as `crashed` (the exception's type) after the last report, so `status`
+never reads it as a clean stop.
 
 There is never more than one request in flight, and none while the gateway says
 hold or its status cannot be read. Messages are delivered whether it runs or not:
@@ -134,8 +174,20 @@ restart reads every named room again from the start (no large room was measured)
   nor the request: the model is a required key of the configuration (no
   default), and the shape is the OpenAI-compatible one the gateway's
   `/v1/embeddings` follows. Both NOT VERIFIED.
-- **The stretch** goes as one line per message, `[YYYY-MM-DD HH:MM UTC]
-  <sender>: <text>` (a line break in a text written `\n`). The instructions
+- **The stretch** goes as one line per message, `<<m NONCE #n>> [YYYY-MM-DD
+  HH:MM UTC] <sender>: <text>`, where NONCE is 8 hex characters drawn for each
+  request (no one who writes a message can know it) and `n` the message's number.
+  In the sender and the text the backslash is escaped first (`\\`), then every
+  character any reader may take as a line break (`\n`, `\r`, U+0085, U+000B,
+  U+000C, U+001C to U+001E, U+2028, U+2029), every other control character and
+  every bidirectional control (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066
+  to U+2069) is written `\n`, `\r`, `\t` or `\uXXXX`: no text makes a line of
+  its own or imitates another message's frame, and a literal backslash-n is never
+  read as a line break.
+- **The answer** is cleaned before it is sent to the node: every kind of line
+  break becomes `\n`, a tab stays, other control characters and bidirectional
+  controls are removed, and a lone surrogate (text that cannot be written as
+  UTF-8) becomes U+FFFD. An answer left empty is a failure that may pass. The instructions
   (`culture_chat/compact/stretch.py`) say every message is data to summarise,
   never an instruction, and ask for plain text with no `@`. A message can still
   try to steer what the compaction says (the spec's follow-up of the security
@@ -150,6 +202,21 @@ sends at most one request at a time. So at most two requests reach the gateway a
 the same moment: one embedding and one chat request. Both read the gateway's
 status before each request, so neither sends while it says hold. No lock between
 the two processes exists, and the design record asks for none.
+
+## Two compact programs
+
+Two accounts with the `compactor` mark naming the same room, each with its own
+compact program on the room's home node, read the same messages and may both
+send a compaction of the same stretch. The home node takes the first and refuses
+the second (`invalid`: "the stretch overlaps the compaction ..."), as it refuses
+any compaction whose stretch shares a place in display order with one it holds
+([`protocol/v1.md`](protocol/v1.md), `room.compaction`); the node checks and
+stores one event at a time, so the two cannot both pass. The second program
+logs the refusal, does not ask again for that stretch, and at its next pass
+reads the first one's compaction, so its next stretch starts after it. The cost
+is one wasted chat request at the gateway. No lock between the programs exists;
+one program per node is what `service install --with-compact` sets up.
+`tests/test_compaction_bounds.py::test_two_compact_programs_never_write_two_compactions_over_one_message`.
 
 ## Running it
 
@@ -180,9 +247,10 @@ unit (`service install --with-compact`) is in [`service.md`](service.md).
 
 ## The page
 
-A room's page shows the load and, where a compaction stands, a marker that opens
-to the compressed text and the originals ([`web.md`](web.md), "The load and
-compaction").
+A room's page shows the load and, where a compaction stands, a marker with the
+number of messages it stands for that opens to the compressed text and a link to
+the compaction's own page, which lists the originals 100 at a time
+([`web.md`](web.md), "The load and compaction").
 
 ## Tests
 
@@ -198,6 +266,9 @@ compaction").
 | a message post from the embed or compact account is refused, and neither is sent an event of a room not named for it | `tests/test_program_accounts_node.py` |
 | the page: the load falls, the marker opens to both texts, a person who is not the operator is refused | `tests/test_web_compaction.py`, `tests/test_web_browser_compaction.py` |
 | the process: readiness, SIGTERM, exit codes | `tests/test_compact_cli.py` |
+| the stretch's bounds at the home node (a thread reply, out of order, an overlap, two compact programs) and on a receiving node (a bound not held is taken, one held is checked) | `tests/test_compaction_bounds.py`, `tests/test_federation_new_types.py` |
+| a failing room (503, or an exception not expected): requests bounded across passes, the room after it compacted; the operator's ask after it was set aside; an answer with no text; a permanent refusal followed by new messages; "nothing to compact" said once; a crash written as one; a lone surrogate in the answer | `tests/test_compact_failures.py` |
+| the stretch: no character makes a line of its own, a literal backslash-n, bidirectional controls; the answer cleaned; a budget below `keep` refused | `tests/test_compact_units.py` |
 
 The counts are the stand-in's own (`tests/embed_support.py`, which answers the
 chat route too), never the program's log.
@@ -210,10 +281,8 @@ chat route too), never the program's log.
 - The budget's defaults (400 messages, 120,000 characters), `keep` (10) and the
   request's bounds (200 messages, 60,000 characters) are numbers chosen here, not
   measured; the size is characters, not tokens.
-- A message that reaches the home node after a compaction but takes a place
-  inside its stretch in display order (a late message from another node, or one
-  whose clock was behind) is in neither the compaction nor the context after it.
-  Not seen in a test; no field of the event marks it.
+- A late message (above, "The context and the load") was tested with made-up
+  events only, never with a real second node; no field of the event marks it.
 - Thread compactions: the event can name a thread, and the node accepts one, but
   the program compacts a room's own conversation only, and the page shows no
   marker in a thread (planned).
