@@ -151,7 +151,7 @@ class People:
             self.account,
             self._credential,
             person=email,
-            timeout=self.timeout,
+            seconds=self.timeout,
             on_event=on_event,
         )
 
