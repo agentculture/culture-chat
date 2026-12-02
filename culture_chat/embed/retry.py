@@ -71,7 +71,7 @@ class Ledger:
 
     def failed(self, message: Message, reason: str, *, permanent: bool = False) -> Aside | None:
         """Count one failure of ``message`` alone; the :class:`Aside` when it is set aside now
-        (and the oldest one dropped past :data:`ASIDE_MAX`, if any, as the second value)."""
+        (the caller then asks :meth:`overflow` for the one that left the full list, if any)."""
         attempts = self.tries.pop(message.id, (0, 0.0))[0] + 1
         if not permanent and attempts < MAX_ATTEMPTS:
             wait = min(BACKOFF_S * 2 ** (attempts - 1), BACKOFF_MAX_S)
