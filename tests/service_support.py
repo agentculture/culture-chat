@@ -44,19 +44,19 @@ def calls(log: Path) -> list[str]:
 BUILD_INPUTS = ("pyproject.toml", "README.md", "LICENSE", "culture_chat", "contract")
 
 
-def build_wheel(base: Path, version: str) -> Path:
-    """Build a wheel of this checkout under ``version`` (offline), in its own directory."""
+def build_wheel(base: Path, version: str, source: Path = REPO) -> Path:
+    """Build a wheel of ``source`` (default: this checkout) as ``version``, offline."""
     src = base / f"src-{version}"
     src.mkdir()
     # Only what the wheel is built from (pyproject.toml: the package, the contract, the
     # readme). Copying the whole checkout raced with files other test workers create and
     # remove beside it while this runs (coverage data files), which failed a CI run.
     for name in BUILD_INPUTS:
-        source = REPO / name
-        if source.is_dir():
-            shutil.copytree(source, src / name, ignore=shutil.ignore_patterns("__pycache__"))
+        item = source / name
+        if item.is_dir():
+            shutil.copytree(item, src / name, ignore=shutil.ignore_patterns("__pycache__"))
         else:
-            shutil.copy2(source, src / name)
+            shutil.copy2(item, src / name)
     text = (src / "pyproject.toml").read_text(encoding="utf-8")
     current = next(line for line in text.splitlines() if line.startswith("version = "))
     (src / "pyproject.toml").write_text(
