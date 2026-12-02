@@ -147,7 +147,9 @@ def test_a_person_the_node_stops_approving_is_refused(pg_conn, pg_dsn) -> None:
         set_state(pg_conn, ANN, "removed")
         deadline = time.monotonic() + 10  # the node acts within one refresh of its copy
         status = 200
-        while status == 200 and time.monotonic() < deadline:
+        # A request in flight at the moment the node closes the person's session is answered
+        # 503 (try again) once; the request after it is the node's refusal.
+        while status in (200, 503) and time.monotonic() < deadline:
             status = call(web, "GET", "/api/rooms", ANN, cookie).status
         assert status == 403
         assert _rows(pg_conn) == []

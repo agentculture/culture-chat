@@ -146,3 +146,10 @@ stream (and whether it speaks HTTP/2 to the browser); that a browser's
 same-origin `EventSource` sends Origin; an event seen on a phone within 2
 seconds. That another local user's connection is refused is the kernel's
 file-mode check; no test runs as a second user.
+
+## A person removed while a request is in flight
+
+When the node stops approving a person it closes that person's node session. A request of
+theirs that is in flight at that moment is answered 503 `node_unavailable` once; the next
+request opens a new node session, the node refuses it, and the browser session is ended with
+403 `not_approved`. No request after the node's refusal is served.
