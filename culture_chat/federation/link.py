@@ -131,23 +131,24 @@ class Link:
 
     def _on_frame(self, frame: dict[str, Any]) -> None:
         kind = frame.get("frame")
-        if kind == "event":
-            self._on_event(frame)
-        elif kind == "ack":
-            self._on_ack(frame)
-        elif kind == "resume":
-            self._on_resume(frame)
-        elif kind == "caught_up":
-            self.caught_up = True
-            self.mesh.changed()
-        elif kind == "ping":
-            self._on_ping(frame)
-        elif kind == "refuse":
-            log.info("%s refused %s: %s", self.peer, frame.get("id"), frame.get("code"))
-        elif kind == "bye":
-            self.close()
-        elif kind not in ("pong", "resync"):
+        handler = LINK_FRAMES.get(kind) if isinstance(kind, str) else None
+        if handler is None:
             self.close("protocol_error", f"a link does not carry {kind!r} frames")
+        else:
+            getattr(self, handler)(frame)
+
+    def _on_caught_up(self, frame: dict[str, Any]) -> None:
+        self.caught_up = True
+        self.mesh.changed()
+
+    def _on_refuse(self, frame: dict[str, Any]) -> None:
+        log.info("%s refused %s: %s", self.peer, frame.get("id"), frame.get("code"))
+
+    def _on_bye(self, frame: dict[str, Any]) -> None:
+        self.close()
+
+    def _ignore(self, frame: dict[str, Any]) -> None:
+        """``pong`` (any frame keeps the link alive) and ``resync`` (the sender starts over)."""
 
     def _on_ack(self, frame: dict[str, Any]) -> None:
         if problems("link.json#/$defs/ack", frame):
@@ -296,6 +297,23 @@ class Link:
         for nonce in itertools.count():
             await asyncio.sleep(PING_EVERY)
             self.write({"frame": "ping", "nonce": nonce % 4294967296})
+
+
+#: Every frame of ``contract/link.json`` and the :class:`Link` method that takes it from a
+#: neighbour. ``hello`` is only the first frame, read before the link exists (``mesh.py``);
+#: it, a frame without an entry and an unknown one close the link with ``protocol_error``.
+LINK_FRAMES: dict[str, str | None] = {
+    "hello": None,
+    "resume": "_on_resume",
+    "resync": "_ignore",
+    "event": "_on_event",
+    "caught_up": "_on_caught_up",
+    "ack": "_on_ack",
+    "refuse": "_on_refuse",
+    "ping": "_on_ping",
+    "pong": "_ignore",
+    "bye": "_on_bye",
+}
 
 
 def _frame_problem(frame: dict[str, Any]) -> str | None:

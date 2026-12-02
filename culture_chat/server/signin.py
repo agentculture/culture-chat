@@ -14,6 +14,7 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 from culture_chat.protocol.contract import problems
+from culture_chat.server import access
 from culture_chat.server.accounts import AccountsFileError
 
 if TYPE_CHECKING:
@@ -59,9 +60,15 @@ async def sign_in(session: Session) -> bool:
     session.agent, session.protocol = agent, protocol
     if person is None:
         session.participant = {"kind": "agent", "id": agent}
+        session.owner = access.owner(session, agent)
+        session.compactor = _compactor(session, agent)
     else:
-        session.participant = {"kind": "person", "email": person["email"].lower()}
+        email = person["email"].lower()
+        session.participant = {"kind": "person", "email": email}
         session.proof = person["proof"]
+        guests = session.server.guests
+        session.guest = guests is not None and email in guests.people
+    session.reach = access.reach(session)
     welcome: dict[str, Any] = {"frame": "welcome"}
     if protocol >= 2:
         welcome["protocol"] = protocol
@@ -157,3 +164,11 @@ async def _person(session: Session, agent: str, person: dict[str, Any]) -> None:
         raise Refused(
             "suspended", f"the person is {state}", f"suspended: {email} is {state}, not approved"
         )
+
+
+def _compactor(session: Session, agent: str) -> bool:
+    try:
+        return session.server.accounts.is_compactor(agent)
+    except AccountsFileError as err:
+        session.server.accounts_unusable(err)
+        return True  # unknown: the account may send only what a compactor may, until read

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from culture_chat.protocol.contract import ROOMLESS_TYPES, problems
 from culture_chat.protocol.framing import FrameError, decode, encode
-from culture_chat.server import delivery, signin
+from culture_chat.server import access, delivery, rules, signin
 from culture_chat.server.accounts import AccountsFileError
 from culture_chat.server.rules import Refusal, check
 from culture_chat.store import StoredEvent
@@ -39,6 +39,9 @@ class Closed(Exception):
 
 
 class Session:
+    #: The handler of each frame a client sends once signed in (``rules.CLIENT_FRAMES``).
+    HANDLERS = {"send": "on_send", "subscribe": "on_subscribe", "ping": "on_ping"}
+
     def __init__(self, server: Server, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
         self.server, self.node, self.store = server, server.node, server.node.store
         self.reader, self.writer = reader, writer
@@ -48,6 +51,11 @@ class Session:
         self.agent = ""
         self.protocol = 1  # the client protocol of the hello
         self.proof = ""  # for a person: the proof the web account named
+        self.owner: str | None = None  # for a personal agent: its person's email
+        self.guest = False  # never true in this delivery (``access.Guests``)
+        self.compactor = False  # the account's compactor mark, as last read
+        #: The rooms a person, personal agent or guest may reach; ``None`` for an agent.
+        self.reach: access.Reach | None = None
         self.sub: delivery.Subscription | None = None
         self.live = False
         #: Live events (position, encoded frame) held back while a replay runs.
@@ -170,18 +178,22 @@ class Session:
             self.end(f"{stop[0]}: {stop[1]}")
             return False
         kind = frame.get("frame")
-        if kind == "ping":
-            if problems("client.json#/$defs/ping", frame):
-                self.error("invalid", "a ping carries a nonce")
-            else:
-                self.write({"frame": "pong", "nonce": frame["nonce"]})
-        elif kind == "send":
-            self.on_send(frame)
-        elif kind == "subscribe":
-            await self.on_subscribe(frame)
-        else:
+        rule = rules.CLIENT_FRAMES.get(kind) if isinstance(kind, str) else None
+        if rule is None or not rule.after_hello:
             self.error("invalid", f"a client does not send {kind!r} frames")
+        elif self.guest and not rule.guest:
+            self.error("not_permitted", f"a guest does not send {kind!r} frames")
+        else:
+            done = getattr(self, self.HANDLERS[kind])(frame)
+            if done is not None:
+                await done
         return True
+
+    def on_ping(self, frame: dict[str, Any]) -> None:
+        if problems("client.json#/$defs/ping", frame):
+            self.error("invalid", "a ping carries a nonce")
+        else:
+            self.write({"frame": "pong", "nonce": frame["nonce"]})
 
     # -- send ---------------------------------------------------------------
 
@@ -204,15 +216,7 @@ class Session:
             if (etype in ROOMLESS_TYPES) == (room is not None):
                 need = "carries no room" if etype in ROOMLESS_TYPES else "needs a room"
                 raise Refusal("invalid", f"{etype} {need}")
-            check(
-                self.store,
-                self.node.name,
-                self.participant,
-                etype,
-                room,
-                data,
-                self._is_bridge,
-            )
+            check(self.store, self.node.name, access.asker(self), etype, room, data)
             stored = self.node.originate(
                 etype, self.participant, data, room=room, trace=frame.get("trace"), request=key
             )
@@ -226,7 +230,7 @@ class Session:
             return
         self.write(_sent(request, stored.event["id"]))
 
-    def _is_bridge(self) -> bool:
+    def is_bridge(self) -> bool:
         if self.person is not None:  # a person is never run output, whatever the account
             return False
         try:
@@ -247,7 +251,7 @@ class Session:
         if refusal is not None:
             self.error(*refusal)
             return
-        self.sub = delivery.Subscription(self.store, self.participant, rooms, self._may_see())
+        self.sub = delivery.Subscription(self.store, self.participant, rooms, self.reach)
         self.live, self.pending, self.pending_bytes = False, [], 0
         head = self.store.last_position()
         for count, stored in enumerate(self.store.iter_log(frame.get("after", 0), head), 1):
@@ -264,16 +268,11 @@ class Session:
                 self._write_bytes(line)
         self.live = True
 
-    def _may_see(self) -> delivery.MaySee | None:
-        """For a person, the grant check delivery asks at each event (from the registry copy)."""
-        email, registry = self.person, self.server.registry
-        if email is None or registry is None:
-            return None
-        return lambda room: registry.may_see(email, room)
-
     def _subscribe_refusal(self, rooms: list[str] | None) -> tuple[str, str] | None:
         """The error (code, detail) for the first room that cannot be subscribed to, if any."""
         for room in rooms or ():
+            if self.reach is not None and not self.reach.room_ok(room):  # before it is looked up
+                return "not_permitted", f"this session may not reach {room}"
             if self.store.room(room) is None:
                 return "unknown_room", f"this node holds no room {room}"
             if not self.store.is_member(room, self.participant):

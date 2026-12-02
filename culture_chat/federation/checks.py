@@ -14,6 +14,7 @@ from culture_chat.federation.trust import TrustList
 from culture_chat.protocol.contract import EVENT_TYPES, canonical_problem, problems
 from culture_chat.protocol.framing import MAX_SIGNING_INPUT
 from culture_chat.server.keys import NodeKey
+from culture_chat.server.rules import EVENT_RULES
 from culture_chat.store import Store, parse_id, signing_input
 
 #: A duplicate: the same id with the same content. Dropped silently, never refused.
@@ -113,7 +114,7 @@ def _room_rules(
     if not in_scope(scope, origin, trust, me):
         raise Refused("out_of_scope", f"the origin {origin} is outside the room's scope")
     _relay_rule(scope, via, trust, me)
-    _authority_rules(event, etype, origin, room)
+    _authority_rules(event, etype, origin, room, store)
 
 
 def _relay_rule(scope: Any, via: str | None, trust: TrustList, me: str) -> None:
@@ -130,7 +131,9 @@ def _create_scope_rules(event: dict[str, Any], origin: str, trust: TrustList, me
         raise Refused("out_of_scope", "a listed scope must include the room's home node")
 
 
-def _authority_rules(event: dict[str, Any], etype: str, origin: str, room: dict[str, Any]) -> None:
+def _authority_rules(
+    event: dict[str, Any], etype: str, origin: str, room: dict[str, Any], store: Store
+) -> None:
     """Who may change a room, from the room as this node holds it."""
     sender = event["sender"]
     if etype in ("room.update", "room.scope"):
@@ -141,6 +144,27 @@ def _authority_rules(event: dict[str, Any], etype: str, origin: str, room: dict[
     elif etype == "member.leave":
         if event["data"].get("participant") != sender and sender != room["owner"]:
             raise Refused("not_permitted", "only the participant or the owner removes it")
+    rule = EVENT_RULES.get(etype)
+    if rule is not None and rule.mark is not None:
+        _marked_rules(event, etype, origin, room, store)
+
+
+def _marked_rules(
+    event: dict[str, Any], etype: str, origin: str, room: dict[str, Any], store: Store
+) -> None:
+    """A type only a marked account sends (``run.notice``, ``room.compaction``).
+
+    This node cannot read the origin's accounts file, so it takes the mark on the origin's
+    word, as for run output; it refuses what no origin could have created: a sender that
+    is not an agent or not a member of the room, or a compaction away from the home node.
+    """
+    sender = event["sender"]
+    if etype == "room.compaction" and origin != room["home"]:
+        raise Refused("not_home", f"only the home node {room['home']} compacts the room")
+    if sender.get("kind") != "agent":
+        raise Refused("not_permitted", f"only an agent account sends {etype}")
+    if not store.is_member(room["id"], sender):
+        raise Refused("not_permitted", f"the sender of {etype} is not a member of the room")
 
 
 def wants(event: dict[str, Any], peer: str, store: Store, trust: TrustList, me: str) -> bool:
