@@ -21,12 +21,20 @@ from typing import Any
 IDLE_DAYS = 7
 TOTAL_DAYS = 30
 TOTAL_SECONDS = TOTAL_DAYS * 24 * 3600
+#: The most live sessions one person holds; a new one past it ends the oldest.
+MAX_PER_PERSON = 20
 
 #: The SQL is written out (7 and 30 days, as IDLE_DAYS and TOTAL_DAYS say); nothing is formatted
 #: into it, and every value is a parameter.
 _CREATE = (
     "INSERT INTO web_sessions (id_hash, email, created_at, last_seen_at, ends_at) "
     "VALUES (%s, %s, now(), now(), now() + interval '30 days')"
+)
+#: The person's sessions past the newest MAX_PER_PERSON (20), removed after a new one is made.
+_TRIM = (
+    "DELETE FROM web_sessions WHERE email = %s AND id_hash NOT IN ("
+    "SELECT id_hash FROM web_sessions WHERE email = %s "
+    "ORDER BY created_at DESC, id_hash LIMIT %s) RETURNING id_hash"
 )
 _DROP_EXPIRED = (
     "DELETE FROM web_sessions WHERE id_hash = %s "
@@ -92,11 +100,18 @@ class Sessions:
             row = conn.execute(_SEEN, (id_hash,)).fetchone()
         return Session(id_hash, row[0], float(row[1])) if row else None
 
-    async def create(self, email: str) -> str:
-        """A new session for ``email``; the id to put in the cookie (never stored)."""
+    def _create(self, id_hash: str, email: str) -> list[str]:
+        with self._pool.connection() as conn:
+            conn.execute(_CREATE, (id_hash, email))
+            ended = conn.execute(_TRIM, (email, email, MAX_PER_PERSON)).fetchall()
+        return [row[0] for row in ended]
+
+    async def create(self, email: str) -> tuple[str, list[str]]:
+        """A new session for ``email``: the id to put in the cookie (never stored), and the
+        hashes of the person's oldest sessions it ended (past :data:`MAX_PER_PERSON`)."""
         session_id = new_id()
-        await asyncio.to_thread(self._run, _CREATE, (hash_id(session_id), email), fetch=False)
-        return session_id
+        ended = await asyncio.to_thread(self._create, hash_id(session_id), email)
+        return session_id, ended
 
     async def lookup(self, session_id: str) -> Session | None:
         """The live session for a cookie's id, marked seen now; ``None`` (and the row removed)

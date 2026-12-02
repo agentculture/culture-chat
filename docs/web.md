@@ -59,6 +59,31 @@ removed at sign-out (`POST /api/session/end`). It is bound to its login: a
 request whose header names another login is refused (401 `wrong_person`) and
 the session ended.
 
+Limits: every sign-in attempt costs the node one `hello.person` and, when it
+succeeds, one row. So one login may try to sign in (`POST /api/session` or the
+`POST /sign-in` form) at most **10 times in any 60 seconds**; past it the
+attempt is refused 429 `too_many_sign_ins` with `Retry-After`, before the node
+or the database is asked (`culture_chat/web/limits.py`). The count is kept in
+the program's memory, for at most 10 000 logins (quiet ones are dropped past
+that), and starts again at a restart. A person holds at most **20 live
+sessions**: a new one past it ends the oldest (its row and the streams opened
+under it).
+
+**Who can sign in.** The proof of the proxy is only that the request arrived on
+the program's 0600 Unix socket: the program believes the
+`Tailscale-User-Login` header of anything that can connect to that socket. So
+any process running as the web program's Unix user can sign in as any
+approved person. Agents, harness processes and anything else that runs
+untrusted work on the host must not run as that user; give the web program
+(and the proxy that forwards to it) a user of its own.
+
+`listen.py` checks only the socket's own directory (a directory, owned by the
+program's user, no permission for group or others); it does not walk the
+directories above it. A parent that another user may write could replace that
+directory, so keep the whole path owned by the program's user or root (the
+default, `<state>/web.sock`, is under the state directory, which `service
+install --with-web` checks is 0700).
+
 ## The guard
 
 The proof is ambient, so SameSite is not relied on:

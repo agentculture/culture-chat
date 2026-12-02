@@ -3,32 +3,42 @@
 Sign-in: the proxy's statement of the user names the person; the node decides at
 ``hello.person`` whether that person is approved (the web program reads no people). Only then
 is a session made: a random id in the cookie, its hash in ``web_sessions``. A cookie the request
-already carried is ended first. Sign-out removes the session's row and ends the streams opened
+already carried is ended first. A person holds at most 20 live sessions: a new one past it ends
+the oldest (its row and its streams). One login may try to sign in at most 10 times a minute
+(``limits.py``); past it the attempt is refused 429 before the node is asked. Sign-out removes the session's row and ends the streams opened
 under it; the person's node session is closed when no page of theirs still reads it.
 """
 
 from __future__ import annotations
 
-from culture_chat.web.app import Context, Route, me
+from culture_chat.web.app import Context, Refused, Route, me
 from culture_chat.web.response import (
     Response,
     clear_cookie,
     cookie_value,
     json_response,
+    refusal,
     set_cookie,
 )
 from culture_chat.web.sessions import TOTAL_SECONDS
 
 
 async def sign_in(ctx: Context) -> Response:
-    await ctx.node()  # refused unless the node accepts the person now
     app = ctx.app
+    wait = app.sign_ins.wait(ctx.login)
+    if wait:
+        refused = refusal(429, "too_many_sign_ins", "too many sign-ins; try again later")
+        refused.headers.append(("Retry-After", str(wait)))
+        raise Refused(refused)
+    await ctx.node()  # refused unless the node accepts the person now
     old = cookie_value(ctx.request.header("cookie"))
     if old:
         found = await app.sessions.lookup(old)
         if found is not None:
             await app.end_session(found)
-    session_id = await app.sessions.create(ctx.login)
+    session_id, ended = await app.sessions.create(ctx.login)
+    for id_hash in ended:
+        app.people.end_streams(ctx.login, id_hash)
     return json_response(200, me(ctx), [set_cookie(session_id, TOTAL_SECONDS)])
 
 
