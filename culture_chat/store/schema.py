@@ -59,12 +59,27 @@ CREATE TABLE IF NOT EXISTS scope_held (
     raw TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS scope_held_room ON scope_held (room, okey);
+-- A room's kept room.scope events, read when a room.scope may admit this node.
+CREATE INDEX IF NOT EXISTS scope_held_scopes ON scope_held (room, okey)
+    WHERE json_extract(raw, '$.type') = 'room.scope';
+-- When each kept event was kept: a kept event not admitted within a stated age is dropped.
+CREATE TABLE IF NOT EXISTS scope_held_since (
+    id TEXT PRIMARY KEY, kept_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS scope_held_by_age ON scope_held_since (kept_ms);
+-- A room's room.scope events in display order: the scope at a place (federation checks).
+CREATE INDEX IF NOT EXISTS log_scopes ON log (room, okey) WHERE type = 'room.scope';
+-- A room's joins and leaves in display order: membership at a place (federation checks).
+CREATE INDEX IF NOT EXISTS log_members ON log (room, okey)
+    WHERE type IN ('member.join', 'member.leave');
 -- Projections: rebuilt from the log by Store.rebuild_projections.
 CREATE TABLE IF NOT EXISTS rooms (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, home TEXT NOT NULL, owner TEXT NOT NULL,
     irc_channel TEXT, okey TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS rooms_by_name ON rooms (name, okey);
+-- Rooms in display order of their room.create: the `rooms` query's pages.
+CREATE INDEX IF NOT EXISTS rooms_by_okey ON rooms (okey);
 -- title, topic, archived and scope: the value set latest in display order wins.
 CREATE TABLE IF NOT EXISTS room_fields (
     room TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL, okey TEXT NOT NULL,

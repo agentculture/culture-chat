@@ -3,7 +3,8 @@
 Each read returns at most ``limit`` rows after a key, in the order of that key, so a page costs
 one indexed range read however large the table is. Nothing here decides who may see a row: the
 server filters with the same access functions delivery uses (``culture_chat/server/queries.py``).
-No write happens here, and the schema gains only an index (``log_roots``, ``schema.py``).
+No write happens here, and the schema gains only indexes (``log_roots`` and ``rooms_by_okey``,
+``schema.py``).
 """
 
 from __future__ import annotations
@@ -18,7 +19,8 @@ class StoreQueries(StoreReads):
     """The paged read methods of :class:`~culture_chat.store.store.Store`."""
 
     def room_keys(self, after: str | None, limit: int) -> list[tuple[str, str]]:
-        """``(room id, display-order key)`` of up to ``limit`` rooms after the key ``after``."""
+        """``(room id, display-order key)`` of up to ``limit`` rooms after the key ``after``:
+        one range read of the index ``rooms_by_okey``."""
         rows = self._all(
             "SELECT id, okey FROM rooms WHERE okey > ? ORDER BY okey LIMIT ?",
             (after or "", limit),
