@@ -38,6 +38,12 @@ def _is_email(text: str) -> bool:
     return is_valid("common.json#/$defs/email", text)
 
 
+def _is_room_id(text: object) -> bool:
+    from culture_chat.protocol.contract import is_valid
+
+    return isinstance(text, str) and is_valid("common.json#/$defs/room_id", text)
+
+
 def _hash(secret: str, salt: bytes, params: dict[str, int] = _SCRYPT) -> str:
     cost = {k: int(params[k]) for k in ("n", "r", "p")}
     digest = hashlib.scrypt(secret.encode("utf-8"), salt=salt, dklen=32, maxmem=2**26, **cost)
@@ -249,6 +255,16 @@ class Accounts:
                 raise ValueError(f"not an email address: {email!r}")
         self._set_mark(agent, "owner", email or False, "a personal agent", value=email)
 
+    def set_embed(self, agent: str, rooms: list[str] | None) -> None:
+        """Mark an account added here as this node's embed program, naming the room ids it may
+        read, or clear the mark (``None``). Such an account sends nothing and is sent only the
+        events of those rooms, without joining them (``docs/protocol/client-v2.md``)."""
+        if rooms is not None:
+            if not rooms or not all(_is_room_id(room) for room in rooms):
+                raise ValueError("the embed mark names one or more room ids (<node>.<epoch>.<seq>)")
+            rooms = sorted(set(rooms))
+        self._set_mark(agent, "embed", rooms is not None, "the embed program's", value=rooms)
+
     def _set_mark(self, agent: str, mark: str, on: Any, what: str, value: Any = True) -> None:
         with self.edit() as data:
             entry = data["agents"].get(agent)
@@ -282,6 +298,11 @@ class Accounts:
         """Whether the account carries the compactor mark (as the file says now)."""
         entry = self.agents().get(agent)
         return entry is not None and self.is_compactor_entry(entry)
+
+    def embed_rooms(self, agent: str) -> frozenset[str] | None:
+        """The rooms the embed mark names (as the file says now); ``None`` without the mark."""
+        entry = self.agents().get(agent)
+        return None if entry is None else self.embed_entry(entry)
 
     def owner_of(self, agent: str) -> str | None:
         """The person (email) whose personal agent the account is, ``None``, or
@@ -328,6 +349,7 @@ class Accounts:
                 **({"bridge": True} if self.is_bridge_entry(agents[name]) else {}),
                 **({"web": True} if self.is_web_entry(agents[name]) else {}),
                 **({"compactor": True} if self.is_compactor_entry(agents[name]) else {}),
+                **_embed_field(self.embed_entry(agents[name])),
                 **(
                     {"owner": self.owner_entry(agents[name])}
                     if self.owner_entry(agents[name])
@@ -350,6 +372,17 @@ class Accounts:
         return entry.get("compactor") is True and "imported" not in entry
 
     @staticmethod
+    def embed_entry(entry: dict[str, Any]) -> frozenset[str] | None:
+        """The rooms an entry's embed mark names; ``None`` without one (or imported); a mark
+        that is there but malformed (a hand edit) names no room, and still marks."""
+        if "imported" in entry or "embed" not in entry:
+            return None
+        rooms = entry["embed"]
+        if not isinstance(rooms, list) or not all(_is_room_id(room) for room in rooms):
+            return frozenset()
+        return frozenset(rooms)
+
+    @staticmethod
     def owner_entry(entry: dict[str, Any]) -> str | None:
         """The owner's email when the entry names a valid one; ``None`` when it names none (or
         was imported: an imported account carries no mark); :data:`UNUSABLE_OWNER` when an
@@ -358,3 +391,7 @@ class Accounts:
             return None
         owner = entry["owner"]
         return owner if isinstance(owner, str) and _is_email(owner) else UNUSABLE_OWNER
+
+
+def _embed_field(rooms: frozenset[str] | None) -> dict[str, Any]:
+    return {} if rooms is None else {"embed": sorted(rooms)}

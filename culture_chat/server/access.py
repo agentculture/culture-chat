@@ -56,8 +56,12 @@ class Reach:
         room_ok: Callable[[str | None], bool],
         mention_from: dict[str, Any] | None = None,
         send_ok: Callable[[str | None], bool] | None = None,
+        reader: bool = False,
     ):
         self.room_ok = room_ok
+        #: A reader (the embed account) follows the rooms it names that ``room_ok`` allows,
+        #: without joining them, and sends nothing (``delivery.Subscription``).
+        self.reader = reader
         #: Whether the session may send into a room: its grant is at level ``write``. Without a
         #: level (a guest's sandbox), the room's own test.
         self.send_ok = send_ok if send_ok is not None else room_ok
@@ -81,7 +85,25 @@ def role(session: Session) -> str:
 
 
 def reach(session: Session) -> Reach | None:
-    """The session's reach, or ``None`` for an agent with no owner (every room's rules)."""
+    """The session's reach, or ``None`` for an agent with no owner (every room's rules).
+
+    An account with the embed mark reaches only the rooms the mark names now (and, should it
+    also have an owner, only those its person may see), and may send into none."""
+    limit = _granted_reach(session)
+    if not session.embed:
+        return limit
+
+    def named(room: str | None) -> bool:
+        try:
+            session.embed_rooms = session.server.accounts.embed_rooms(session.agent) or frozenset()
+        except AccountsFileError as err:  # while it cannot be read: the last known rooms
+            session.server.accounts_unusable(err)
+        return room in session.embed_rooms and (limit is None or limit.room_ok(room))
+
+    return Reach(named, None, _nowhere, reader=True)
+
+
+def _granted_reach(session: Session) -> Reach | None:
     server = session.server
     if session.guest:
         sandbox = server.guests.sandbox

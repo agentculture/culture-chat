@@ -64,6 +64,8 @@ async def sign_in(session: Session) -> bool:
         session.participant = {"kind": "agent", "id": agent}
         session.owner = owner
         session.compactor = _compactor(session, agent)
+        rooms = _embed(session, agent)
+        session.embed, session.embed_rooms = rooms is not None, rooms or frozenset()
     else:
         email = person["email"].lower()
         session.participant = {"kind": "person", "email": email}
@@ -195,3 +197,12 @@ def _compactor(session: Session, agent: str) -> bool:
     except AccountsFileError as err:
         session.server.accounts_unusable(err)
         return True  # unknown: the account may send only what a compactor may, until read
+
+
+def _embed(session: Session, agent: str) -> frozenset[str] | None:
+    """The rooms the account's embed mark names, ``None`` without the mark."""
+    try:
+        return session.server.accounts.embed_rooms(agent)
+    except AccountsFileError as err:
+        session.server.accounts_unusable(err)
+        return frozenset()  # unknown: read as the mark naming no room, so it sends nothing

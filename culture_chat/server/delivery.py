@@ -54,6 +54,8 @@ class Subscription:
     def _rooms(self) -> set[str]:
         """The rooms this session follows now: the named ones it is still a member of and,
         for a limited session, may still reach."""
+        if self.reach is not None and self.reach.reader:
+            return {room for room in self.rooms or () if self.reach.room_ok(room)}
         current = self.store.rooms_of(self.participant)
         if self.reach is not None:
             current = {room for room in current if self.reach.room_ok(room)}
@@ -79,6 +81,8 @@ class Subscription:
         etype, data, me = event.get("type"), event.get("data") or {}, self.participant
         if etype not in DELIVERED_TYPES:
             return False
+        if self.reach is not None and self.reach.reader:
+            return self._reader_wants(event)
         if etype == "presence.update":
             return self.sees_presence(pkey(data.get("participant")))
         room = event["id"] if etype == "room.create" else event.get("room")
@@ -94,3 +98,10 @@ class Subscription:
         if self.rooms is not None and room not in self.rooms:
             return False
         return self.store.is_member(room, me)
+
+    def _reader_wants(self, event: dict[str, Any]) -> bool:
+        """A reader (the embed account) is sent the events of the rooms it named that its reach
+        allows now, member or not, and no presence."""
+        etype = event.get("type")
+        room = event["id"] if etype == "room.create" else event.get("room")
+        return etype != "presence.update" and room in self._rooms()

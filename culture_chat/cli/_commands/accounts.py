@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from culture_chat.cli import _accounts_embed
 from culture_chat.cli._chat import noun, verb
 from culture_chat.cli._errors import EXIT_USER_ERROR, CliError
 from culture_chat.cli._output import emit_result
@@ -21,12 +22,14 @@ COMMANDS = [
     (("accounts", "web"), "mark or unmark an account as this node's web program (persons)"),
     (("accounts", "compactor"), "mark or unmark an account as this node's compact program"),
     (("accounts", "owner"), "make an account a person's personal agent, or not"),
+    _accounts_embed.COMMAND,
     (("accounts", "suspend"), "suspend an account added here (its open sessions end)"),
     (("accounts", "revoke"), "revoke an account added here (its open sessions end)"),
     (("accounts", "activate"), "make a suspended account active again"),
 ]
 
 EXPLAIN = {
+    **_accounts_embed.EXPLAIN,
     ("accounts",): """\
 # culture-chat accounts
 
@@ -44,6 +47,7 @@ imported with `accounts import`; see `docs/accounts.md`.
 - `culture-chat accounts web <mesh-id> --on|--off` — mark the web program's account.
 - `culture-chat accounts compactor <mesh-id> --on|--off` — mark the compact program's account.
 - `culture-chat accounts owner <mesh-id> --person <email>|--off` — a person's personal agent.
+- `culture-chat accounts embed <mesh-id> --rooms <ids>|--off` — the embed program's account.
 - `culture-chat accounts suspend|revoke|activate <mesh-id>` — change the state of an
   account added here.
 - `culture-chat accounts overview` — list these verbs.
@@ -208,6 +212,7 @@ def cmd_list(args: argparse.Namespace) -> int:
             f"{a['agent']} {a['state']}"
             + "".join(f" {mark}" for mark in ("bridge", "web", "compactor") if a.get(mark))
             + (f" owner={a['owner']}" if a.get("owner") else "")
+            + (f" embed={','.join(a['embed'])}" if "embed" in a else "")
             for a in listed
         ] or ["(no accounts)"]
         emit_result("\n".join(lines), json_mode=False)
@@ -266,6 +271,10 @@ def cmd_owner(args: argparse.Namespace) -> int:
     text = f"{args.agent} owner {owner or 'off'}"
     emit_result({"agent": args.agent, "owner": owner} if args.json else text, json_mode=args.json)
     return 0
+
+
+def cmd_embed(args: argparse.Namespace) -> int:
+    return _accounts_embed.cmd_embed(args, _accounts, _SEE_LIST)
 
 
 def cmd_suspend(args: argparse.Namespace) -> int:
@@ -345,5 +354,6 @@ def register(sub: argparse._SubParsersAction) -> None:
         mark = marked.add_mutually_exclusive_group(required=True)
         mark.add_argument("--on", dest="on", action="store_true", help="Mark the account.")
         mark.add_argument("--off", dest="on", action="store_false", help="Clear the mark.")
+    _accounts_embed.add_verb(verbs, verb, cmd_embed)
     for p in (add, lst, imp, bridge, web, compactor, owner, *changers):
         p.add_argument("--state-dir", help="State directory (default: XDG state dir).")

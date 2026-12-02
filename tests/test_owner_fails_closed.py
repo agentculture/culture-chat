@@ -28,7 +28,7 @@ ROOM = "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.2"
 
 def _session(owner, registry=None) -> SimpleNamespace:
     server = SimpleNamespace(registry=registry or Registry(lambda: []), guests=None)
-    return SimpleNamespace(guest=False, person=None, owner=owner, server=server)
+    return SimpleNamespace(guest=False, embed=False, person=None, owner=owner, server=server)
 
 
 def test_an_unusable_owner_reaches_no_room_and_sends_into_none() -> None:
