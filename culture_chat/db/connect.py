@@ -46,6 +46,22 @@ def connect(dsn: str, *, autocommit: bool = False, **params: Any) -> psycopg.Con
         raise DatabaseError(f"could not connect to the chat database: {why}") from None
 
 
+def split_dsn(dsn: str) -> tuple[str, dict[str, str]]:
+    """``dsn`` without its password, and the libpq environment that carries the password.
+
+    For a program that runs a libpq tool (``pg_dump``): the password goes in ``PGPASSWORD`` of
+    the child, never on its command line. A DSN that cannot be parsed is returned unchanged.
+    """
+    try:
+        info = psycopg.conninfo.conninfo_to_dict(dsn)
+    except psycopg.ProgrammingError:
+        return dsn, {}
+    password = info.pop("password", None)
+    return psycopg.conninfo.make_conninfo(**info), (
+        {"PGPASSWORD": str(password)} if password else {}
+    )
+
+
 def describe(exc: BaseException, dsn: str) -> str:
     """A failure of the chat database as one line, with no address or password in it."""
     return f"the chat database failed: {redact(_reason(exc), _secrets(dsn))}"

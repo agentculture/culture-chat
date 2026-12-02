@@ -23,6 +23,7 @@ import uuid
 
 IMAGE = "pgvector/pgvector:pg17"
 TEST_DSN_ENV = "CULTURE_CHAT_TEST_PG_DSN"
+CONTAINER_ENV = "CULTURE_CHAT_TEST_PG_CONTAINER"  # the backup test runs pg_dump in it
 READY_WAIT = 90.0
 
 
@@ -77,7 +78,7 @@ def main(argv: list[str]) -> int:
         dsn = f"postgresql://postgres@127.0.0.1:{port}/postgres"
         wait_ready(dsn)
         print(f"test-postgres: {name} on 127.0.0.1:{port}", file=sys.stderr)
-        env = {**os.environ, TEST_DSN_ENV: dsn}
+        env = {**os.environ, TEST_DSN_ENV: dsn, CONTAINER_ENV: name}
         return subprocess.run([sys.executable, "-m", "pytest", *argv], env=env).returncode
     finally:
         subprocess.run(["docker", "rm", "--force", name], capture_output=True, check=False)

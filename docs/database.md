@@ -59,6 +59,8 @@ never load it: a test imports them in a fresh process and finds no psycopg modul
     is no similarity index (HNSW or IVFFlat): vectors are read by room for a drawing,
     never searched, and on the shared server such an index would compete for memory. A
     plain index on room serves the read by room.
+- `0002_consents.sql` adds `consents`: the terms and privacy versions a person accepted, the
+  training choice and the time, written by the import ([`people-import.md`](people-import.md)).
 - The first migration runs `CREATE EXTENSION IF NOT EXISTS vector`. Where the chat's
   role may not create extensions, the operator runs that statement once as the
   superuser in the chat's database before the first start.
@@ -75,6 +77,39 @@ mode 0600, never a command line or a tracked file; planned). Exit codes follow t
 contract: `0` ok, `1` usage error, `2` the database cannot be used (the variable unset,
 no answer, or a schema this release cannot use). Errors go to stderr as one line, never
 a traceback, and never print the connection string.
+
+## Backup and restore
+
+```bash
+CULTURE_CHAT_PG_DSN=... culture-chat database backup --to /safe/place/chat-2026-12-02.dump
+CULTURE_CHAT_PG_DSN=<an empty database> culture-chat database restore --from /safe/place/chat-2026-12-02.dump
+```
+
+- `backup` writes a custom-format `pg_dump` of the chat's database only (the server's other
+  databases and roles are not in it) to a **new** file of mode 0600. It refuses a path inside a
+  git checkout and a path that exists, and removes a partial file when the tool fails. The dump
+  holds people's addresses: keep it outside every repository and name its path in no tracked
+  file.
+- `restore` loads a dump in one transaction into a database that has **no tables**, and refuses
+  any other. Create the empty database first (with the `vector` extension available to the
+  role); it prints the counts of people, grants and consents read back, to compare with the
+  counts taken before the backup (`culture-chat people counts` prints the registry's).
+- The password goes to `pg_dump` and `pg_restore` in `PGPASSWORD`, never on their command line,
+  and no message holds an address or a password.
+- **Tools.** The commands need `pg_dump` and `pg_restore` of PostgreSQL 17. A host without them
+  fails at once with a message that says how to run them, in the Postgres container
+  (the way culture-library's `docs/operations/backup.md` does):
+
+  ```bash
+  culture-chat database backup --to /safe/place/chat.dump \
+      --pg-dump 'docker exec -i <postgres-container> pg_dump' \
+      --tool-dsn 'host=127.0.0.1 port=5432 user=<role> dbname=<database>'
+  ```
+
+  `--tool-dsn` is the address as the container sees it. A password is then not passed along:
+  use a role the container trusts locally, or put `-e PGPASSWORD` in the command.
+- **NOT VERIFIED:** a dump restored into an empty database **on the real machine**. The test
+  below dumps and restores on the throwaway test container only.
 
 ## Tests
 
@@ -109,6 +144,11 @@ Isolation (`tests/pg_support.py`, `tests/conftest.py`):
 - `pg_conn` gives a test that worker's database with its tables emptied (the migration
   ledger is kept);
 - `fresh_db` gives a test an empty database of its own, for the migration tests.
+
+`tests/test_db_backup.py` dumps a filled database and restores it into an empty one, then
+compares people, grants and consents. It needs `pg_dump` and `pg_restore`: on PATH, else in the
+throwaway container that `scripts/test-postgres.py` names in `CULTURE_CHAT_TEST_PG_CONTAINER`.
+With neither, the test **fails** saying NOT VERIFIED; it is never skipped.
 
 A crashed run against a server you keep can leave `culture_chat_test_*` databases
 behind; drop them by hand. The throwaway container takes them with it.
