@@ -2,7 +2,9 @@
 // script (vendor/embeddings-tumbler.js, loaded before this module). The program's /api/vectors
 // gives ids and numbers only, for the messages the person's own node session returned; no
 // message text reaches the drawing (every point's label is empty). The full set is read first,
-// then what the embed program writes is appended, every POLL_MS while the page is shown.
+// then what the embed program writes is appended, every POLL_MS while the page is shown. The
+// cursor is the last row an answer gave; an answer that does not move it ends the reading, so a
+// page never asks again and again for the same part.
 
 const POLL_MS = 15000;
 const stage = document.getElementById("drawing");
@@ -20,7 +22,7 @@ function address(since) {
 }
 
 // The rows of an answer not drawn yet, as one Float32Array (the answer is little-endian float32,
-// base64, row after row; "since" is inclusive, so an answer may repeat ids already held).
+// base64, row after row; an id already held, say after a reload of the data, is skipped).
 function fresh(answer) {
   const raw = atob(answer.vectors);
   const view = new DataView(Uint8Array.from(raw, (c) => c.codePointAt(0)).buffer);
@@ -79,23 +81,27 @@ function show(answer) {
   state.cursor = answer.cursor;
   state.messages = answer.messages;
   const drawn = state.held.size;
-  say(`${drawn} of ${state.messages} messages drawn, embedded by ${answer.model}.`);
+  const older = answer.not_drawn > 0 ? ` ${answer.not_drawn} older messages are not drawn.` : "";
+  say(`${drawn} of ${state.messages} messages drawn, embedded by ${answer.model}.${older}`);
   return true;
 }
 
-// Read from the cursor on until the program says there is no more.
+// Read from the cursor on until the program says there is no more, or an answer does not move
+// the cursor on.
 async function read() {
-  const response = await fetch(address(state.cursor), {
+  const before = state.cursor;
+  const response = await fetch(address(before), {
     credentials: "same-origin",
     cache: "no-store",
   });
   if (!response.ok) {
-    say("The vectors could not be read. The page tries again in a moment.");
+    const later = response.status === 429 ? " (too many requests)" : "";
+    say(`The vectors could not be read${later}. The page tries again in a moment.`);
     return;
   }
   const answer = await response.json();
-  if (show(answer) && answer.more === true) {
-    await read(); // the next part starts where this one ended
+  if (show(answer) && answer.more === true && answer.cursor !== before) {
+    await read(); // the next part starts after the last row of this one
   }
 }
 

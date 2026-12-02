@@ -123,3 +123,39 @@ def test_the_drawing_page_fits_390_pixels(pg_conn, pg_dsn) -> None:
     assert found["bodyScroll"] <= 390, found
     assert found["small"] == [], found["small"]
     assert problems == []
+
+
+STUCK = """(() => {
+  window.__asked = [];
+  const plain = window.fetch.bind(window);
+  window.fetch = async (url, options) => {
+    if (!String(url).includes('/api/vectors')) { return plain(url, options); }
+    window.__asked.push(String(url));
+    const answer = {room: 'r', model: 'gemma2-embed', dimension: 256, count: 0, messages: 0,
+      not_drawn: 0, ids: [], vectors: '', cursor: '5~thor.m.1', more: true};
+    return new Response(JSON.stringify(answer), {status: 200});
+  };
+})()"""
+
+
+def test_the_drawing_stops_on_an_answer_that_does_not_move_the_cursor(pg_conn, pg_dsn) -> None:
+    with web_on_node(pg_dsn) as (node, web, _):
+        alice = agent(node)
+        room = alice.create_room("stuck")
+        alice.join(room)
+        add_person(pg_conn, ANN, rooms=(room,))
+        cookie = sign_in(web, ANN)
+        assert form(web, "/join", ANN, cookie, {"room": room}).status == 303
+        rig = BrowserRig(BINARY, web.socket, ANN)
+        try:
+            browser = rig.browser
+            browser.call("Page.addScriptToEvaluateOnNewDocument", {"source": STUCK})
+            browser.open(rig.url(f"/drawing?room={room}"))
+            browser.wait_for("window.__asked && window.__asked.length >= 2")
+            browser.eval("new Promise((done) => setTimeout(() => done(true), 1000))")
+            asked = browser.eval("window.__asked")
+        finally:
+            rig.close()
+    assert len(asked) == 2
+    assert "since=0" in asked[0]
+    assert "since=5%7Ethor.m.1" in asked[1]
