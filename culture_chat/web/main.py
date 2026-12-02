@@ -6,10 +6,10 @@ The program needs:
 - its configuration (``config.py``); with no proof on it serves only ``/health`` and refuses
   every personal route, and needs neither the database nor the account;
 - with the proof on: the web-marked account and its secret (``CULTURE_CHAT_AGENT``,
-  ``CULTURE_CHAT_CREDENTIAL``), the node's socket, and the database (``CULTURE_CHAT_PG_DSN``)
-  for its sessions only. The database is checked at start (a schema this release does not know
-  is refused); the node is not, since it may start later: each person's session is opened on
-  first use.
+  ``CULTURE_CHAT_CREDENTIAL``), the node's socket, and the database (``CULTURE_CHAT_PG_DSN``, a
+  login role of ``culture_chat_web``) for its sessions and the vectors a drawing reads. The
+  database is checked at start (a schema this release does not know is refused); the node is
+  not, since it may start later: each person's session is opened on first use.
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ class Settings:
 
 def _open_sessions(settings: Settings) -> Any:
     if not settings.dsn:
-        raise StartError("sign-in is on and CULTURE_CHAT_PG_DSN is not set (db.env)")
+        raise StartError("sign-in is on and CULTURE_CHAT_PG_DSN is not set (web.env)")
     from culture_chat.db import DatabaseError
     from culture_chat.web.sessions import Sessions
 

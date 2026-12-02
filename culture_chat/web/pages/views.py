@@ -12,6 +12,7 @@ from typing import Any
 from culture_chat.web.history import History, is_run
 from culture_chat.web.html import esc
 from culture_chat.web.pages import layout
+from culture_chat.web.pages.drawing import drawing_link
 from culture_chat.web.pages.layout import Frame, document, head, room_url, thread_url
 from culture_chat.web.pages.parts import composer, hidden, message, run_card
 
@@ -137,6 +138,7 @@ def room_page(
     top = head(room.get("name", ""), _subtitle(room, members), _back())
     if history is None:
         return document(frame, f'<main id="main" class="room">{top}{_join_form(room)}</main>')
+    top = head(room.get("name", ""), _subtitle(room, members), _back(), drawing_link(room["id"]))
     items = [
         message(e, me, replies=history.replies[e["id"]], room_view=True) for e in history.shown()
     ]

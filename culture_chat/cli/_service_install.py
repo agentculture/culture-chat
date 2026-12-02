@@ -12,6 +12,7 @@ from culture_chat.service import units
 from culture_chat.service.envfiles import (
     BRIDGE_ENV,
     DATABASE_ENV,
+    EMBED_ENV,
     GATEWAY_ENV,
     WEB_ENV,
     EnvFileError,
@@ -19,10 +20,11 @@ from culture_chat.service.envfiles import (
     check_private_directory,
 )
 
-#: The secret files each optional program names, by kind.
+#: The secret files each optional program names, by kind. The web and embed programs reach the
+#: database as their own roles (migration 0005), from their own files, never ``db.env``.
 OPTIONAL_ENV = {
-    "web": (DATABASE_ENV, WEB_ENV),
-    "embed": (DATABASE_ENV, GATEWAY_ENV),
+    "web": (WEB_ENV,),
+    "embed": (EMBED_ENV, GATEWAY_ENV),
     "compact": (GATEWAY_ENV,),
 }
 

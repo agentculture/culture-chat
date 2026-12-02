@@ -75,6 +75,8 @@ class Frame:
     aside: str = ""
     tabs: str = ""
     data: dict[str, str] = field(default_factory=dict)
+    #: Further plain scripts of the program's own, run in order after the page is read.
+    scripts: tuple[str, ...] = ()
 
 
 def document(frame: Frame, main: str) -> bytes:
@@ -98,6 +100,7 @@ def document(frame: Frame, main: str) -> bytes:
         f'<link rel="icon" href="{assets.url("icon.svg")}" type="image/svg+xml">',
         f'<link rel="stylesheet" href="{assets.url("app.css")}">',
         f'<script type="module" src="{assets.url("js/main.js")}"></script>',
+        *(_script(name) for name in frame.scripts),
         "</head>",
         f'<body class="view-{esc(frame.view)} {layout}"{body_attrs}>',
         '<a class="skip" href="#main">Skip to the conversation</a>',
@@ -112,6 +115,12 @@ def document(frame: Frame, main: str) -> bytes:
         "</html>",
     ]
     return "\n".join(p for p in parts if p).encode("utf-8")
+
+
+def _script(name: str) -> str:
+    """A further script: a module for one of the pages' own, a deferred classic script else."""
+    kind = 'type="module"' if name.startswith("js/") else "defer"
+    return f'<script {kind} src="{assets.url(name)}"></script>'
 
 
 # -- the rooms and who is here ----------------------------------------------------------

@@ -6,8 +6,8 @@ after it was made (in all), and removed at sign-out. Times are the database's ow
 deleted when it is found expired, and a sweep removes the rest.
 
 Every call runs in a worker thread (``asyncio.to_thread``), never on the event loop, through the
-pool of ``culture_chat/db/connect.py`` (the only module that imports psycopg). The web program
-touches no table but this one.
+pool of ``culture_chat/db/connect.py`` (the only module that imports psycopg). Besides this
+table the web program only reads ``vectors`` (``vectors.py``), as its database role allows.
 """
 
 from __future__ import annotations
@@ -84,6 +84,11 @@ class Sessions:
         with connect(dsn) as conn:
             require_current(conn)
         return cls(open_pool(dsn, min_size=1, max_size=4))
+
+    @property
+    def pool(self) -> Any:
+        """The program's one pool; ``vectors.VectorReader`` reads through it too."""
+        return self._pool
 
     def close(self) -> None:
         self._pool.close()

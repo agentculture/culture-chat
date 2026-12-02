@@ -25,6 +25,8 @@ POOL_TIMEOUT = 10.0  # seconds to wait for a free pooled connection
 #: A read or a write that would hang fails instead, and the next attempt starts afresh.
 STATEMENT_TIMEOUT_MS = 10_000
 LOCK_TIMEOUT_MS = 5_000
+#: The driver's base error, for a module that may not import psycopg itself.
+DriverError = psycopg.Error
 
 
 def dsn_from_env(environ: Mapping[str, str] | None = None) -> str:

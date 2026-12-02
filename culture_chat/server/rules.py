@@ -324,5 +324,10 @@ CLIENT_FRAMES: dict[str, FrameRule] = {
 #: The query frames a client may send at protocol 2 (``Session.HANDLERS`` answers each).
 QUERY_FRAMES = ("rooms", "members", "threads", "presence", "peers")
 
+#: The row of the ``embed`` mark (the embed program's account): the only frames it may send
+#: after its hello. It reads the rooms its mark names and sends no event at all (no ``send``),
+#: and asks no query but ``rooms`` (``Session.handle`` refuses the rest, ``not_permitted``).
+EMBED_FRAMES = frozenset({"subscribe", "ping", "rooms"})
+
 #: The frames a guest may send after its hello.
 GUEST_FRAMES = frozenset(f for f, rule in CLIENT_FRAMES.items() if rule.after_hello and rule.guest)

@@ -7,10 +7,11 @@ its own store (`culture_chat/store/`) and is not here.
 
 **What is built today:** the database access package `culture_chat/db/`, its
 migrations, the program `python -m culture_chat.db`, the node's read of people and
-grants, and the tests below. The web program keeps its browser sessions in `web_sessions` only ([`web.md`](web.md)).
-**Not built yet (planned):** the embed and compact
-programs do not exist; the database roles per program and the status and doctor reports
-are later work.
+grants, the database roles of the web and embed programs (below), and the tests below.
+The web program keeps its browser sessions in `web_sessions` and reads `vectors` for the
+drawing ([`web.md`](web.md)); the embed program writes `vectors` ([`embed.md`](embed.md)).
+**Not built yet (planned):** the compact program and its role, and the status and doctor
+reports.
 
 ## The node
 
@@ -71,9 +72,49 @@ never load it: a test imports them in a fresh process and finds no psycopg modul
   below for what it does on a database that already holds one that is not.
 - `0002_consents.sql` adds `consents`: the terms and privacy versions a person accepted, the
   training choice and the time, written by the import ([`people-import.md`](people-import.md)).
+- `0005_program_roles.sql` creates the group roles `culture_chat_web` and
+  `culture_chat_embed` when they are missing and gives them their rights (next section).
 - The first migration runs `CREATE EXTENSION IF NOT EXISTS vector`. Where the chat's
   role may not create extensions, the operator runs that statement once as the
   superuser in the chat's database before the first start.
+
+## The programs' roles
+
+Only the node reads people and grants (design record Decision 4). The two other programs that
+touch the database connect as roles of their own, so neither can read the registry around the
+node's access check (culture-agents spec 2026-12-02, the security lens on Decisions 4 and 10):
+
+| Role (group, `NOLOGIN`) | May | May not |
+| --- | --- | --- |
+| `culture_chat_web` | read `vectors`; read, insert, update and delete `web_sessions`; read `schema_version` | read or change `people`, `grants`, `consents`; write `vectors` |
+| `culture_chat_embed` | insert into `vectors` and read its `message_id` column; read `schema_version` | read a vector's numbers, update or delete one; read anything else |
+
+Migration 0005 also revokes every right of `PUBLIC` on the chat's tables. The node keeps the
+role that owns the schema and migrates it (`db.env`). The web program still cannot tell by
+itself whether a person may see a room: it gives a room's vectors only for the messages the
+person's own node session returned ([`web.md`](web.md), "The drawing").
+
+**Setting them up.** Roles belong to the whole Postgres server, not to one database: the
+migration creates the two group roles when they are missing and otherwise uses them as they
+are. Where the chat's role may not create roles, the migration stops with a message naming
+the role and nothing of it is applied; run once as the superuser, then start the node again:
+
+```sql
+CREATE ROLE culture_chat_web NOLOGIN;
+CREATE ROLE culture_chat_embed NOLOGIN;
+```
+
+The operator then makes one login role per program and gives it its group, for example
+`CREATE ROLE <web login> LOGIN PASSWORD '...' IN ROLE culture_chat_web`, and writes that
+role's address and password as `CULTURE_CHAT_PG_DSN` into the program's own environment file:
+`<state>/web.env` for the web program, `<state>/embed.env` for the embed program (mode 0600,
+never a unit, a command line or a tracked file; [`service.md`](service.md)). Neither program
+migrates: each refuses a schema it does not know.
+
+`tests/test_db_roles.py` connects as a login role of each group: the web role is refused on
+people, grants and consents, the embed role on everything but writing vectors.
+**NOT VERIFIED:** the roles on the real machine's Postgres (whether the chat's role there may
+create roles was not checked).
 
 ## Emails are lowercase
 

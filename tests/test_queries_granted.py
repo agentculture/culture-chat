@@ -47,6 +47,7 @@ def _session(store: Store, ids: list[str]) -> SimpleNamespace:
     registry.expect(ANN, ids[1])  # a room the node added for its creator
     session = SimpleNamespace(
         guest=False,
+        embed=False,
         person=ANN,
         owner=None,
         participant={"kind": "person", "email": ANN},

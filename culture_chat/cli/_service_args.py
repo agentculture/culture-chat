@@ -50,12 +50,12 @@ def install_options(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--with-web",
         action="store_true",
-        help="Also install the web unit (off by default; needs <state>/db.env).",
+        help="Also install the web unit (off by default; needs <state>/web.env).",
     )
     p.add_argument(
         "--with-embed",
         action="store_true",
-        help="Also install the embed unit (off by default; needs db.env and gateway.env).",
+        help="Also install the embed unit (off by default; needs embed.env and gateway.env).",
     )
     p.add_argument(
         "--with-compact",
