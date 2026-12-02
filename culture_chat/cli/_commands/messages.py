@@ -52,6 +52,8 @@ Posts `text` to a room you joined and prints the event id (with `--json`:
 `thread_closed` once it is closed); `--reply-to <id>` marks what it answers;
 each `--mention <mesh-id or email>` delivers the message to that participant (to a
 person only in a room they hold a grant for; to a personal agent only from its person).
+A person, or a personal agent, whose grant is at level `read` sees the room and may post
+nothing into it (`not_permitted`: the grant is read-only).
 
 {_SIGN_IN}
     culture-chat messages post <room-id> "text" [--thread ID] [--reply-to ID] [--mention thor-bob]

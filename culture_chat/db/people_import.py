@@ -11,14 +11,21 @@ with a ban is ``banned`` whatever its user state says; an unknown state becomes 
 The node refuses every state but ``approved``, so a person who may not sign in at irc-lens
 cannot sign in after the import. Running it again changes nothing that did not change in the
 copy (``docs/people-import.md``).
+
+Grants: a ``channel`` grant is carried with its level, irc-lens ``read`` as ``read`` and
+``write`` and ``ask`` as ``write``; nothing is dropped for its level. A level that is none of
+these is carried as ``read`` and counted. A changed level in the copy is applied on the next
+run.
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any
 
-from culture_chat.db.irclens_source import WRITE_LEVELS, Source, map_rooms
+from culture_chat.db.irclens_source import LEVELS, Source, map_rooms
 
+READ, WRITE = "read", "write"
 STATES = ("approved", "invited", "removed", "banned", "deleted")
 
 
@@ -82,30 +89,47 @@ def _write_people(conn: Any, src: Source) -> dict[str, int]:
     return done
 
 
-def _write_grants(conn: Any, src: Source, rooms: dict[str, str]) -> dict[str, int]:
-    done = {"added": 0, "unchanged": 0}
+def _wanted_grants(src: Source, rooms: dict[str, str]) -> tuple[dict[tuple[str, str], str], dict]:
+    """The grants to carry, (email, room id) to level, and why the others are not carried.
+
+    Two channels that map to one room carry the higher level.
+    """
     skipped: dict[str, int] = {}
-    wanted: set[tuple[str, str]] = set()
+    wanted: dict[tuple[str, str], str] = {}
+    unknown = 0
     for email, kind, resource, level in src.grants:
         if email not in src.people:
             _bump(skipped, "person_not_in_users")
         elif kind != "channel":
             _bump(skipped, "not_a_channel_grant")
-        elif level not in WRITE_LEVELS:
-            _bump(skipped, "read_only_or_unknown_level")
         elif resource not in rooms:
             _bump(skipped, "room_not_mapped")
         else:
-            wanted.add((email, rooms[resource]))
-    for email, room in sorted(wanted):
+            unknown += level not in LEVELS
+            key = (email, rooms[resource])
+            wanted[key] = _higher(wanted.get(key), LEVELS.get(level, READ))
+    return wanted, {"skipped": skipped, "unknown": unknown}
+
+
+def _higher(old: str | None, new: str) -> str:
+    return WRITE if WRITE in (old, new) else READ
+
+
+def _write_grants(conn: Any, src: Source, rooms: dict[str, str]) -> dict[str, Any]:
+    wanted, why = _wanted_grants(src, rooms)
+    done: dict[str, Any] = {"added": 0, "updated": 0, "unchanged": 0}
+    for (email, room), level in sorted(wanted.items()):
         row = conn.execute(
-            "INSERT INTO grants (email, room) VALUES (%s, %s) ON CONFLICT DO NOTHING "
-            "RETURNING 1",
-            (email, room),
+            "INSERT INTO grants (email, room, level) VALUES (%s, %s, %s) "
+            "ON CONFLICT (email, room) DO UPDATE SET level = EXCLUDED.level "
+            "WHERE grants.level IS DISTINCT FROM EXCLUDED.level RETURNING (xmax = 0)",
+            (email, room, level),
         ).fetchone()
-        done["unchanged" if row is None else "added"] += 1
-    done["not_carried"] = sum(skipped.values())
-    done["not_carried_by_reason"] = skipped  # type: ignore[assignment]
+        done[_outcome(row)] += 1
+    done["carried_by_level"] = dict(sorted(Counter(wanted.values()).items()))
+    done["unknown_level_carried_as_read"] = why["unknown"]
+    done["not_carried"] = sum(why["skipped"].values())
+    done["not_carried_by_reason"] = why["skipped"]
     return done
 
 
@@ -161,10 +185,6 @@ def run_import(
 
 def grants_absent_from_source(conn: Any, src: Source, rooms: dict[str, str]) -> int:
     """Grants of imported people that the copy no longer has (kept; the operator revokes them)."""
-    have = {
-        (e, rooms[r])
-        for e, k, r, lv in src.grants
-        if k == "channel" and lv in WRITE_LEVELS and r in rooms
-    }
+    have = {(e, rooms[r]) for e, k, r, _lv in src.grants if k == "channel" and r in rooms}
     rows = conn.execute("SELECT email, room FROM grants").fetchall()
     return sum(1 for e, r in rows if e in src.people and (e, r) not in have)

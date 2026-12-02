@@ -51,10 +51,23 @@ An address found twice takes the most restrictive state. A re-run applies the co
 
 ## Grants and rooms
 
-A grant is carried when it is a `channel` grant at level `write` or `ask`. The chat's grant has
-no level, so a `read` grant is **not carried** (carrying it would let the person send); nor is
-a grant of another kind, or of a person with no row in `users`. Each is counted in the report
-under `not_carried_by_reason`, so carried plus not carried equals the copy's grants.
+A grant is carried when it is a `channel` grant of a person with a row in `users`, with its
+level (the chat's grants have a level, `read` or `write`, `protocol/client-v2.md`):
+
+| irc-lens level | chat level |
+| --- | --- |
+| `read` | `read`: the person sees the room and sends nothing into it |
+| `write` | `write` |
+| `ask` | `write` |
+| any other | `read`, never `write`; counted as `unknown_level_carried_as_read` |
+
+Nothing is dropped for its level. A grant of another kind, or of a person with no row in
+`users`, is not carried. Each is counted in the report under `not_carried_by_reason`, so
+carried plus not carried equals the copy's grants (two channels that map to one room are
+one grant and carry the higher level). The report's `grants` also shows `added`, `updated`
+(a grant whose level changed in the copy), `unchanged` and `carried_by_level` (the grants
+this run carried per chat level, whatever happened to each). A second run changes nothing;
+a level changed in the copy is applied on the next run, as a state is.
 irc-lens `admin` role has no counterpart in the chat's registry and is not carried.
 
 A grant's `room` is compared with a room's **id** (the id of its `room.create` event,
@@ -125,6 +138,7 @@ the training choice and the time, with no address of origin. The node does not r
 example.com addresses) with exactly four people who may not sign in: two `removed`, one
 approved in `users` but banned, one only in `bans`. It shows the counts before and after, the
 four refused by a real node (with the person sign-in helpers), the password hash never
-selected and never in any table, idempotence, the dry run, one transaction, and the room rules.
+selected and never in any table, idempotence, the dry run, one transaction, the room rules, and the levels (`read` carried as
+`read`, `write` and `ask` as `write`, a changed level applied on the next run, the counts per level).
 `tests/test_people_import_node.py` runs the import against a real node: ids from the node, a
 room created between two runs, and no node asked when the mapping file names every channel.

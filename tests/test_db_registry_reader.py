@@ -18,9 +18,9 @@ def test_it_reads_every_person_and_grant_in_one_snapshot(pg_conn, pg_dsn) -> Non
     add_person(pg_conn, BEN, state="invited")
     reader = RegistryReader(pg_dsn)
     try:
-        assert sorted(reader()) == [(ANN, "approved", ROOM), (BEN, "invited", None)]
+        assert sorted(reader()) == [(ANN, "approved", ROOM, "write"), (BEN, "invited", None, None)]
         pg_conn.execute("DELETE FROM grants")
-        assert sorted(reader()) == [(ANN, "approved", None), (BEN, "invited", None)]
+        assert sorted(reader()) == [(ANN, "approved", None, None), (BEN, "invited", None, None)]
     finally:
         reader.close()
 
@@ -46,11 +46,11 @@ def test_a_lost_connection_is_reopened_on_the_next_read(pg_conn, pg_dsn) -> None
     add_person(pg_conn, ANN)
     reader = RegistryReader(pg_dsn)
     try:
-        assert reader() == [(ANN, "approved", None)]
+        assert reader() == [(ANN, "approved", None, None)]
         pid = reader._conn.info.backend_pid
         pg_conn.execute("SELECT pg_terminate_backend(%s)", (pid,))  # the server drops it
         with pytest.raises(DatabaseError):
             reader()
-        assert reader() == [(ANN, "approved", None)]
+        assert reader() == [(ANN, "approved", None, None)]
     finally:
         reader.close()

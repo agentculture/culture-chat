@@ -16,6 +16,10 @@ depends on any of this. After :data:`MAX_STALE` seconds (10 minutes, the owner's
 listeners close every person session, and new ones are refused until a read succeeds. The
 expiry is checked on the loop on every tick, so a read that hangs cannot postpone it.
 
+A grant has a level, ``read`` or ``write`` (:meth:`Registry.may_send`): a change of level
+reaches the copy with the same read as a revoked grant, so it takes effect on open sessions
+within one refresh.
+
 A room's creator is the one grant the node itself adds. A person holds grants per room id, and
 a room's id is the id of its ``room.create`` event, so the grant cannot exist before the room.
 The node therefore (1) adds the grant to its copy at once (:meth:`Registry.expect`, before the
@@ -41,6 +45,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 #: Seconds between two reads of the registry; well under the 1 second a change may take.
 REFRESH_EVERY = 0.25
@@ -58,28 +63,39 @@ RETRY_EVERY = 1.0
 #: Seconds a creation waits for the write of the creator's grant before it is answered anyway.
 WRITE_WAIT = 3.0
 
-Row = tuple[str, str, "str | None"]  # (email, state, room or None)
+#: A grant's levels: ``read`` sees a room and sends nothing into it; ``write`` also sends.
+READ, WRITE = "read", "write"
+
+#: (email, state, room or None, level or None); a row of three, as the first release read them,
+#: is a grant at ``write``.
+Row = tuple[Any, ...]
+Level = str
 Reader = Callable[[], Iterable[Row]]
 GrantWriter = Callable[[str, str], None]  # (email, room): record the grant in Postgres
 
 
 @dataclass(frozen=True)
 class Snapshot:
-    """People by lowercase email (their state) and the rooms each holds a grant for."""
+    """People by lowercase email (their state) and, for each, the level of each room's grant."""
 
     people: Mapping[str, str] = field(default_factory=dict)
-    grants: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    grants: Mapping[str, Mapping[str, Level]] = field(default_factory=dict)
 
     @classmethod
     def of(cls, rows: Iterable[Row]) -> Snapshot:
         people: dict[str, str] = {}
-        grants: dict[str, set[str]] = {}
-        for email, state, room in rows:
+        grants: dict[str, dict[str, Level]] = {}
+        for email, state, room, *rest in rows:
             email = email.lower()
             people[email] = state
             if room is not None:
-                grants.setdefault(email, set()).add(room)
-        return cls(people, {e: frozenset(r) for e, r in grants.items()})
+                grants.setdefault(email, {})[room] = _level(rest[0] if rest else WRITE)
+        return cls(people, grants)
+
+
+def _level(text: str | None) -> Level:
+    """``write`` only when the row says so; anything else the schema would refuse is read."""
+    return WRITE if text == WRITE else READ
 
 
 def _number(environ: Mapping[str, str], name: str, default: float, top: float) -> float:
@@ -175,11 +191,27 @@ class Registry:
     def approved(self, email: str) -> bool:
         return not self.expired and self.state(email) == "approved"
 
+    def level(self, email: str, room: str | None) -> Level | None:
+        """The level of the person's grant for ``room`` in the copy, or ``None`` when it holds
+        none or the person is not approved or the copy is expired. A room's creator holds
+        ``write`` until Postgres says otherwise (:meth:`expect`)."""
+        email = email.lower()
+        if not self.approved(email):
+            return None
+        held = self.copy.grants.get(email, {}).get(room)
+        if held is None and (email, room) in self._added:
+            return WRITE
+        return held
+
     def may_see(self, email: str, room: str | None) -> bool:
         """Whether the person holds a grant for ``room`` in the copy (and the copy is usable)."""
-        email = email.lower()
-        held = room in self.copy.grants.get(email, frozenset()) or (email, room) in self._added
-        return self.approved(email) and held
+        return self.level(email, room) is not None
+
+    def may_send(self, email: str, room: str | None) -> bool:
+        """Whether the person's grant for ``room`` is at level ``write``: the one test every
+        send reads (``access.Reach.send_ok``). A ``read`` grant sees the room and sends
+        nothing into it."""
+        return self.level(email, room) == WRITE
 
     def expect(self, email: str, room: str) -> None:
         """Add the creator's grant to the copy now (on the loop, no I/O); see the module text."""

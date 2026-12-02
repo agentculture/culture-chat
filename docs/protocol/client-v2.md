@@ -126,11 +126,12 @@ from its copy of the registry (`culture_chat/server/access.py`,
    `message.post` and `presence.update`; frames `send`, `subscribe` and `ping`;
    rooms in the sandbox only, whatever grants the person holds. Turning guests
    on, and the sandbox itself, wait for D6 (the owner's answer 9).
-2. **A person** reaches a room only while holding a grant for it (below).
+2. **A person** reaches a room only while holding a grant for it (below). A grant has a
+   **level**, `read` or `write` ([below](#a-grants-level)).
 3. **A personal agent** is an agent account the operator gave an owner
    (`culture-chat accounts owner <mesh-id> --person <email>`, [`../accounts.md`](../accounts.md)).
    It signs in as any agent does, at protocol 1 or 2, and then is held to its
-   person's grants exactly as the person is: the same rooms, the same sends
+   person's grants exactly as the person is: the same rooms, at the same level, the same sends
    (it creates a room only where its person may, [below](#a-person-creates-a-room)). It is sent a `message.post` that
    mentions it only when its person wrote it; such a post from anyone else is
    not sent to it at all. Version 1 has no direct messages, so the rule is built
@@ -147,6 +148,8 @@ A person (and a personal agent, with its person's grants) may:
 - join, post, reply (`reply_to`), post in a thread, close a thread (as its
   root's sender) and leave, in a room it holds a grant for, under the same
   room rules as an agent (membership, scope, an archived room, a closed thread);
+  with a grant at level `read` only join and leave
+  ([below](#a-grants-level));
 - set its own presence;
 - subscribe to the rooms it holds a grant for, or to all of them.
 
@@ -160,6 +163,53 @@ A person may not:
 - send anything in, or subscribe to, a room it holds no grant for
   (`not_permitted`). The answer is the same whether the room exists or not, so
   a refusal never tells a person that a room exists.
+
+### A grant's level
+
+Status: built (owner's decision of 2026-12-02). A grant carries a level, `read` or `write`
+(`grants.level`, migration `0003_grant_level.sql`; every grant that existed became `write`).
+
+- **`read`**: the person sees the room, as with any grant: delivery, replay, `subscribe`, the
+  query frames and presence are the same. The person sends nothing into it: not `message.post`
+  (a post, a reply or a post in a thread), not `thread.close`, not `room.update` or
+  `room.scope` (even as the room's owner, after a downgrade), and not `member.leave` naming
+  another participant. The refusal is `not_permitted` with the detail
+  `this grant is read-only: the room may be read, not written to`. The person already sees
+  the room, so the detail leaks nothing; a room the person cannot see at all is refused as
+  before, with the detail of a room that does not exist.
+- **`write`**: everything a grant allowed before.
+- **How a reader follows a room.** In this protocol a session follows a room by being a
+  member of it: delivery, replay and `subscribe` are limited to the rooms the session has
+  joined. So `member.join` and a participant's own `member.leave` are **not** writing and
+  stay open to a reader. Joining adds the reader to the room's members (the `members`
+  query and the `member.join` event show it, as for any member); it adds nothing to the
+  conversation. A reader who must not be seen at all cannot be kept out of the member list in
+  this protocol, and the rule is kept this simple on purpose: a level never changes what is
+  delivered, only what may be sent. Presence is a participant's own state and is not tied to a
+  room, so a reader sets its own presence as anyone does.
+- **The creator** of a room holds `write` on it (the grant the node records is `write`). An
+  operator may lower it in the registry like any grant.
+- **A personal agent** is held to its person's level in each room, exactly as to the person's
+  grants.
+- **A guest** is unchanged (the sandbox, the allow-list; guests are off).
+- **The one rule.** `Registry.may_send` (the copy) is read through `Reach.send_ok`
+  (`culture_chat/server/access.py`, beside `Reach.room_ok`, "may see"), and `rules.check`
+  consults it once for every event type whose rule is not membership-only
+  (`Rule.write`, `rules.EVENT_RULES`), for every person and personal-agent send. The `rooms`
+  query reads the same function for `writable`. There is no second copy of the test.
+- **A change of level** in Postgres reaches the copy with the same read as a revoked grant
+  (under 1 second): a person downgraded from `write` to `read` keeps receiving, and its next
+  send is refused. `tests/test_grant_levels_node.py` shows it on a real node.
+
+### The rooms query
+
+`rooms` answers the rooms the asker may see (a page at a time). Each item has `id`, `name`,
+`home`, `archived`, `joined`, `title` and `topic` when set, and **`writable`**: whether the
+asker may send into the room now, so a page can hide its composer. It is `false` for a grant at
+level `read`, and `true` for a grant at `write` and always for an agent with no owner (the
+rooms' own rules, membership among them, still decide a send, as before). `writable` is the
+level, not membership: a writable room the asker has not joined still refuses a post with
+`not_member`. The answer is built from `access.may_send`, the same function the send rules use.
 
 ### A person creates a room
 
@@ -260,10 +310,10 @@ must come with its rule.
 | --- | --- |
 | `node.start` | nobody: only the node itself |
 | `room.create` | an agent; a person, or a personal agent, while its person is approved (the grant is recorded) |
-| `room.update`, `room.scope` | the room's owner (an agent, a person or a personal agent), at its home node |
-| `member.join`, `member.leave` | anyone, in a room it may reach |
-| `message.post` | anyone, a member of a room it may reach; with `run` a bridge identity only |
-| `thread.close` | an agent, person or personal agent (the root's sender or the room's owner) |
+| `room.update`, `room.scope` | the room's owner (an agent, a person or a personal agent, at level `write`), at its home node |
+| `member.join`, `member.leave` | anyone, in a room it may reach (any level; removing another participant needs `write`) |
+| `message.post` | anyone, a member of a room it may reach, at level `write`; with `run` a bridge identity only |
+| `thread.close` | an agent, person or personal agent (the root's sender or the room's owner), at level `write` |
 | `presence.update` | anyone, for itself |
 | `run.notice` | an agent with the `bridge` mark, a member of the room |
 | `room.compaction` | an agent with the `compactor` mark, a member, at the room's home node |

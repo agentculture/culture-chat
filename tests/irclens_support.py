@@ -55,7 +55,7 @@ def build(path: Path) -> Path:
     grants = [
         (addr("ben"), "channel", "#Ops", "write"),
         (addr("ben"), "channel", "#general", "ask"),
-        (addr("cat"), "channel", "#general", "read"),  # read only: not carried
+        (addr("cat"), "channel", "#general", "read"),  # read: carried as read
         (addr("dan"), "channel", "#bad name", "write"),  # unmappable
         (addr("eve"), "channel", "#Dev", "write"),  # conflicts with #dev
         (addr("eve"), "channel", "#dev", "write"),

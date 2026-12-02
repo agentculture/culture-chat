@@ -86,8 +86,8 @@ no-referrer`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy` and
 | `POST /api/session` | sign in; `{"person", "proof"}` and the cookie |
 | `POST /api/session/end` | sign out |
 | `GET /api/me` | `{"person", "proof"}` |
-| `GET /api/rooms` | the node's `rooms` query on the person's session: `{"rooms": [...]}` |
-| `POST /api/messages` | JSON `{"room", "text", "thread"?, "reply_to"?}`; `{"id"}` |
+| `GET /api/rooms` | the node's `rooms` query on the person's session: `{"rooms": [...]}`; each room carries `writable`, whether the person may post in it (false for a read-only grant), so a page can hide the composer |
+| `POST /api/messages` | JSON `{"room", "text", "thread"?, "reply_to"?}`; `{"id"}`; into a room the person may only read, 403 `{"error": "not_permitted", "detail": "this grant is read-only: ..."}` |
 | `GET` or `POST /api/events` | the page's one event stream |
 
 A refusal is `{"error": <code>, "detail"?: <text>}`; a node refusal passes the

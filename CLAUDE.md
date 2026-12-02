@@ -31,7 +31,7 @@ network (only a link closed from one side was tested), restart after a reboot,
 agentirc accounts, a person as a participant, a question asked by a real
 harness, any real harness on aarch64, a run on the two aarch64 machines with
 chat (no bridge is installed there), and more than 100 messages in a batch or
-any throughput figure. The node's side of a person's session is built (client protocol 2 through an account with the web mark, decided from a copy of people and grants read from Postgres off the event loop, and the one grant the node writes itself, the creator's of a room an approved person or personal agent creates, also off it; with the four access rules applied on every delivery path and every send, a rule entry for every event type and frame, and the `run.notice` and `room.compaction` types in the contract (guests off; the personal-agent rule for mentions only); `docs/protocol/client-v2.md`) and its five query frames (`rooms`, `members`, `threads`, `presence`, `peers`, each limited to what the asker may see, `culture_chat/server/queries.py`); the web program that proves who a person is,
+any throughput figure. The node's side of a person's session is built (client protocol 2 through an account with the web mark, decided from a copy of people and grants read from Postgres off the event loop, and the one grant the node writes itself, the creator's of a room an approved person or personal agent creates, also off it; with the four access rules applied on every delivery path and every send, and a grant's level (`read` sees a room and sends nothing into it, `write` is everything a grant allows; one rule, `access.Reach.send_ok`), a rule entry for every event type and frame, and the `run.notice` and `room.compaction` types in the contract (guests off; the personal-agent rule for mentions only); `docs/protocol/client-v2.md`) and its five query frames (`rooms`, `members`, `threads`, `presence`, `peers`, each limited to what the asker may see, `culture_chat/server/queries.py`); the web program that proves who a person is,
 remote clients over TLS and any UI are not built yet. Keep that distinction honest — see
 [Roadmap](#roadmap-planned).
 
@@ -109,7 +109,7 @@ for tooling (e.g. a PR fixer) — keep it in sync if those commands change.
   (`culture-chat server run`): `keys.py` (the Ed25519 node key; with `federation/certs.py` the only
   importer of `cryptography`), `accounts.py`
   (agent accounts, scrypt hashes), `rules.py` (the origin's rule table: every event
-  type and client frame), `access.py` (the four access rules: what a session reaches),
+  type and client frame), `access.py` (the four access rules: what a session reaches, and may send into by its grant's level),
   `queries.py` and `peers.py` (the five query frames of client protocol 2 and the node's links snapshot they read),
   `node.py` (originate and sign, then `commit`: store, then deliver),
   `session.py` / `signin.py` / `delivery.py` (the client protocol, 1 and 2),
