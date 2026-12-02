@@ -43,7 +43,9 @@ Give it mode 0600, owned by the user that runs the units
 (`chmod 600 <state>/bridge.env`). The unit names it without `-`, so systemd does
 not start the bridge while the file is missing, rather than restarting a bridge
 without a secret every five seconds. `install` warns (and still installs) when
-the file is missing or its mode is not 0600.
+the file is missing, and refuses it (exit 1, before anything is written) as it
+refuses every secret file below: a link, another user's file, a mode wider than
+0600, or a directory that group or others may write.
 
 ### Optional programs: web, embed, compact (off by default)
 
@@ -64,7 +66,9 @@ Each follows the server (`After=` and `Wants=`, never `Requires=`) and carries
 `Environment=` for the node socket and the state directory. The web unit listens
 on a Unix socket (`--web-socket`, default `<state>/web.sock`), never a TCP port;
 how a person reaches it is the operator's proxy. The program refuses to start
-when the socket's directory is wider than 0700, and makes the socket 0600. Its
+when the socket's directory is wider than 0700, and makes the socket 0600;
+`install --with-web` refuses such a directory first (exit 1; a missing one is
+made 0700 by the program). Its
 configuration (the page's public name and whether the private network proof
 is on; off by default) is `<state>/web.json`, which holds no secret
 ([`web.md`](web.md)). The node's own unit names
@@ -76,11 +80,13 @@ reverse.
 the model gateway's key, `web.env` the web program's account and its secret
 (`CULTURE_CHAT_AGENT=<the web-marked account>`, `CULTURE_CHAT_CREDENTIAL=...`),
 as `NAME=value` lines. A unit never holds either: not
-in the file, not on a command line. `install` checks only the mode of each file
-its units name: wider than 0600 is exit 1 with the path and the mode, before
-anything is written; missing is a warning (the unit will not start until the
-file exists); a link or a directory is refused. It never reads a file's content
-and no message quotes it.
+in the file, not on a command line. `install` checks the metadata of each file
+its units name (`bridge.env` included), the same way for every one: wider than
+0600 is exit 1 with the path and the mode, before anything is written; a link, a
+directory, a file of another user, or a file in a directory that is not the
+user's (or root's) own or that group or others may write is refused the same
+way; missing is a warning (the unit will not start until the file exists). It
+never reads a file's content and no message quotes it.
 
 **Failure text.** `culture_chat/service/redact.py` turns a connection failure
 into `ClassName: text` with every URL, `USER:PASSWORD@HOST` pair and
@@ -223,9 +229,9 @@ inserts would not fill, or moves the schema version off 1.
 | the wait retries only no socket file, a stale socket and a connection closed before the hello is answered; every other dial error, a refusal and a hello timeout fail at once; only the first sign-in waits | verified with fake listeners and an injected clock, in process | `tests/test_client_wait.py`, `tests/test_bridge_sessions.py` |
 | the socket check after a start, under real systemd 255 | seen passing on one real machine, once | `service start --apply` with the fixed build: both units active, then the connect to the node's socket succeeded; the failing case was not staged |
 | a stop during the wait, the socket check's failing case and the retry rules on a real machine | NOT VERIFIED | not staged: starting the bridge unit also starts its node, so the bridge waits for a fraction of a second only |
-| the optional units are off unless asked; no unit holds a password or key; an env file wider than 0600 is refused; the web unit names a Unix socket; start and stop order covers them | verified against the rendered units and the CLI with a recording fake `systemctl`; a real start of the units is NOT VERIFIED (the web program itself is tested as a process in `tests/test_web_*.py`; embed and compact do not exist yet) | `tests/test_service_optional_units.py` |
+| the optional units are off unless asked; no unit holds a password or key; an env file wider than 0600, a link, another user's, or in a directory others may write is refused; `--with-web` refuses a socket directory wider than 0700; the web unit names a Unix socket; start and stop order covers them | verified against the rendered units and the CLI with a recording fake `systemctl`; a real start of the units is NOT VERIFIED (the web program itself is tested as a process in `tests/test_web_*.py`; embed and compact do not exist yet) | `tests/test_service_optional_units.py` |
 | a failed connection is described without a password or connection string | verified for the helper and for the node's read of the registry | `tests/test_service_optional_units.py`, `tests/test_db_registry_reader.py` |
-| the units carry `--as <bridge agent>`, `--listen` when given, and a required `EnvironmentFile`; `install` warns about a missing or open `bridge.env` | verified against the rendered units and the CLI | `tests/test_service_units.py` |
+| the units carry `--as <bridge agent>`, `--listen` when given, and a required `EnvironmentFile`; `install` warns about a missing `bridge.env` and refuses an open one or a link | verified against the rendered units and the CLI | `tests/test_service_units.py` |
 | `start`, `upgrade` and `rollback` check `is-active` after `--settle` seconds, then that the node's socket accepts a connection; a failed check puts `current` back | verified against a recording fake `systemctl` and a test socket that accepts (or none) | `tests/test_service_units.py`, `tests/test_service_upgrade.py` |
 | `culture-chat bridge run` as the unit's command, under real systemd | seen | the bridge unit ran `bridge run` as its command on one real machine, and read `activating` while its node was down; same record |
 | the `is-active` check under real systemd | seen | it ran in the upgrade above and read `activating` for the bridge unit; it proves the process is alive, not that the bridge connected |

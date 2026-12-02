@@ -127,7 +127,7 @@ def test_a_dev_checkout_root_is_refused(tmp_path: Path, monkeypatch) -> None:
 def test_start_stop_and_uninstall_order_and_keep_the_state(tmp_path: Path, monkeypatch) -> None:
     log = plant_systemctl(tmp_path, monkeypatch)
     unit_dir, state = tmp_path / "units", tmp_path / "st"
-    state.mkdir()
+    state.mkdir(mode=0o700)
     (state / "node.db").write_text("rooms")
     common = ["--node", "thor", "--unit-dir", str(unit_dir), "--state-dir", str(state)]
     common += ["--root", str(tmp_path / "root"), "--socket", str(tmp_path / "s.sock")]
@@ -178,22 +178,36 @@ def test_install_needs_the_bridge_agent_unless_the_bridge_is_left_out(tmp_path, 
     assert not any("bridge" in line for line in calls(log))  # only what is installed
 
 
-def test_install_warns_about_a_missing_or_open_bridge_env(tmp_path, monkeypatch):
-    plant_systemctl(tmp_path, monkeypatch)
+def test_install_warns_about_a_missing_bridge_env_and_refuses_an_open_one(tmp_path, monkeypatch):
+    log = plant_systemctl(tmp_path, monkeypatch)
     args = _args(tmp_path, "--bridge-agent", "thor-bridge")
     out = cli("service", "install", *args)
     assert out.returncode == 0
     assert "bridge.env" in out.stderr
     assert "missing" in out.stderr
-    (tmp_path / "st").mkdir()
+    (tmp_path / "st").mkdir(mode=0o700)
     env = tmp_path / "st" / "bridge.env"
     env.write_text("CULTURE_CHAT_CREDENTIAL=x\n")
     env.chmod(0o644)
-    out = cli("service", "install", *args)
-    assert out.returncode == 0
-    assert "0600" in out.stderr
+    out = cli("service", "install", *args, "--apply")
+    assert out.returncode == 1
+    assert "0644" in out.stderr
+    assert not (tmp_path / "units").exists()
+    assert calls(log) == []
     env.chmod(0o600)
     assert "bridge.env" not in cli("service", "install", *args).stderr
+
+
+def test_install_refuses_a_bridge_env_that_is_a_link(tmp_path, monkeypatch):
+    plant_systemctl(tmp_path, monkeypatch)
+    (tmp_path / "st").mkdir(mode=0o700)
+    real = tmp_path / "real.env"
+    real.write_text("CULTURE_CHAT_CREDENTIAL=x\n")
+    real.chmod(0o600)
+    (tmp_path / "st" / "bridge.env").symlink_to(real)
+    out = cli("service", "install", *_args(tmp_path, "--bridge-agent", "thor-bridge"))
+    assert out.returncode == 1
+    assert "link" in out.stderr
 
 
 def test_replacing_a_unit_whose_content_differs_says_so(tmp_path, monkeypatch):

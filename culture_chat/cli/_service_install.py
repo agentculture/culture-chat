@@ -16,6 +16,7 @@ from culture_chat.service.envfiles import (
     WEB_ENV,
     EnvFileError,
     check_env_file,
+    check_private_directory,
 )
 
 #: The secret files each optional program names, by kind.
@@ -51,47 +52,61 @@ def unit_texts(ctx: Ctx, args: argparse.Namespace) -> dict[str, str]:
             texts[bridge] = units.render_bridge(
                 ctx.node, ctx.root, ctx.state, ctx.socket, args.bridge_agent
             )
-        web_socket = Path(args.web_socket).absolute() if args.web_socket else ctx.state / "web.sock"
+        socket = web_socket(ctx, args)
         for kind in wanted(args):
             files = tuple(ctx.state / name for name in OPTIONAL_ENV[kind])
             texts[units.optional_unit_name(kind, ctx.node)] = units.render_optional(
-                kind, ctx.node, ctx.root, ctx.state, ctx.socket, files, web_socket
+                kind, ctx.node, ctx.root, ctx.state, ctx.socket, files, socket
             )
     except units.UnitError as err:
         raise CliError(EXIT_USER_ERROR, str(err), _unit_hint()) from None
     return texts
 
 
-def check_bridge_env(ctx: Ctx) -> None:
-    """Warn (never fail) when the bridge's secret file is missing or not owner-only."""
-    path = ctx.state / BRIDGE_ENV
+def _checked(path: Path) -> bool:
+    """Whether ``path`` is present; a :class:`CliError` (exit 1) when it is not safe."""
     try:
-        mode = path.stat().st_mode & 0o777
-    except FileNotFoundError:
+        return check_env_file(path)
+    except EnvFileError as err:
+        raise CliError(
+            EXIT_USER_ERROR, str(err), f"make {path} a plain file of yours, mode 0600"
+        ) from None
+
+
+def check_bridge_env(ctx: Ctx) -> None:
+    """Refuse an unsafe bridge secret file, as every env file; warn when it is missing."""
+    path = ctx.state / BRIDGE_ENV
+    if not _checked(path):
         emit_diagnostic(
             f"culture-chat: warning: {path} is missing; the bridge unit will not start until it "
             "holds CULTURE_CHAT_CREDENTIAL=<the bridge account's secret> (mode 0600)"
         )
-        return
-    if mode != 0o600:
-        emit_diagnostic(f"culture-chat: warning: {path} has mode {mode:04o}; make it 0600")
+
+
+def web_socket(ctx: Ctx, args: argparse.Namespace) -> Path:
+    """The web program's socket: ``--web-socket``, else ``<state>/web.sock``."""
+    return Path(args.web_socket).absolute() if args.web_socket else ctx.state / "web.sock"
 
 
 def check_secret_files(ctx: Ctx, args: argparse.Namespace) -> None:
-    """Refuse a database or gateway file wider than 0600; warn about one that is missing.
+    """Refuse a secret file that is a link, another user's, or wider than 0600 (or in a
+    directory others may write); warn about one that is missing. With the web unit, refuse a
+    socket directory wider than 0700, which the web program would refuse at start.
 
-    Only the mode is read, never the content, and no message quotes the content.
+    Only metadata is read, never the content, and no message quotes the content.
     """
     paths = set(server_env_files(ctx, args))
     for kind in wanted(args):
         paths.update(ctx.state / name for name in OPTIONAL_ENV[kind])
     for path in sorted(paths):
-        try:
-            present = check_env_file(path)
-        except EnvFileError as err:
-            raise CliError(EXIT_USER_ERROR, str(err), f"chmod 600 {path}") from None
-        if not present:
+        if not _checked(path):
             emit_diagnostic(
                 f"culture-chat: warning: {path} is missing; the unit that names it will not "
                 "start until it exists (mode 0600)"
             )
+    if "web" in wanted(args):
+        directory = web_socket(ctx, args).parent
+        try:
+            check_private_directory(directory)
+        except EnvFileError as err:
+            raise CliError(EXIT_USER_ERROR, str(err), f"chmod 700 {directory}") from None

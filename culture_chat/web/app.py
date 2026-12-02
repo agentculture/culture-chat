@@ -28,6 +28,7 @@ from culture_chat.web import guard
 from culture_chat.web.config import WebConfig
 from culture_chat.web.httpio import Request
 from culture_chat.web.identity import PROOF, NoIdentity, stated_login
+from culture_chat.web.limits import SignInLimit
 from culture_chat.web.people import People
 from culture_chat.web.response import Response, clear_cookie, cookie_value, refusal
 from culture_chat.web.sessions import Session
@@ -119,6 +120,7 @@ def find_routes() -> list[Route]:
 class App:
     def __init__(self, config: WebConfig, people: People | None, sessions: Any | None):
         self.config, self.people, self.sessions = config, people, sessions
+        self.sign_ins = SignInLimit()
         self.routes: dict[str, list[Route]] = {}
         for route in find_routes():
             self.routes.setdefault(route.path, []).append(route)

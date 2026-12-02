@@ -34,6 +34,7 @@ _TEXTS = {
     "archived": "This room is archived.",
     "too_large": "The message is too long.",
     "sign_in_off": "Sign-in is not turned on.",
+    "too_many_sign_ins": "Too many sign-ins in a short time. Try again in a minute.",
 }
 
 

@@ -59,6 +59,31 @@ removed at sign-out (`POST /api/session/end`). It is bound to its login: a
 request whose header names another login is refused (401 `wrong_person`) and
 the session ended.
 
+Limits: every sign-in attempt costs the node one `hello.person` and, when it
+succeeds, one row. So one login may try to sign in (`POST /api/session` or the
+`POST /sign-in` form) at most **10 times in any 60 seconds**; past it the
+attempt is refused 429 `too_many_sign_ins` with `Retry-After`, before the node
+or the database is asked (`culture_chat/web/limits.py`). The count is kept in
+the program's memory, for at most 10 000 logins (quiet ones are dropped past
+that), and starts again at a restart. A person holds at most **20 live
+sessions**: a new one past it ends the oldest (its row and the streams opened
+under it).
+
+**Who can sign in.** The proof of the proxy is only that the request arrived on
+the program's 0600 Unix socket: the program believes the
+`Tailscale-User-Login` header of anything that can connect to that socket. So
+any process running as the web program's Unix user can sign in as any
+approved person. Agents, harness processes and anything else that runs
+untrusted work on the host must not run as that user; give the web program
+(and the proxy that forwards to it) a user of its own.
+
+`listen.py` checks only the socket's own directory (a directory, owned by the
+program's user, no permission for group or others); it does not walk the
+directories above it. A parent that another user may write could replace that
+directory, so keep the whole path owned by the program's user or root (the
+default, `<state>/web.sock`, is under the state directory, which `service
+install --with-web` checks is 0700).
+
 ## The guard
 
 The proof is ambient, so SameSite is not relied on:
@@ -89,7 +114,7 @@ no-referrer`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy` and
 | `POST /api/session/end` | sign out |
 | `GET /api/me` | `{"person", "proof"}` |
 | `GET /api/rooms` | the node's `rooms` query on the person's session: `{"rooms": [...]}`; each room carries `writable`, whether the person may post in it (false for a read-only grant), so a page can hide the composer |
-| `POST /api/messages` | JSON `{"room", "text", "thread"?, "reply_to"?}`; `{"id"}`; into a room the person may only read, 403 `{"error": "not_permitted", "detail": "this grant is read-only: ..."}` |
+| `POST /api/messages` | JSON `{"room", "text", "thread"?, "reply_to"?}`; `{"id"}`; into a room the person may only read, 403 `{"error": "not_permitted", "detail": ...}` with a fixed text of the web program's (never the node's own detail) |
 | `POST /api/events` | the page's one event stream (`GET` is `405`) |
 | `GET /`, `/room?id=`, `/thread?room=&root=`, `/threads?room=`, `/runs?room=` | the pages ([below](#the-pages)) |
 | `POST /sign-in`, `/post`, `/join` | the pages' plain forms; `303` back to a page |
@@ -114,6 +139,13 @@ the page's script opens it again after a growing, jittered wait (1 second,
 doubling to 30) and the new stream starts with `ready`, when the page fetches
 what it shows again. Events between the two are not replayed (planned: replay
 by position). A person holds at most 8 streams; a ninth ends the oldest.
+
+A reader that stops reading never holds its connection: every write of a
+stream (its first event included) waits at most 30 seconds for the reader,
+and every end of a stream (behind, replaced by a ninth, sign-out, the node
+ending the person's session, the browser session's 30 days) aborts its
+connection at once, even while a write is waiting
+(`tests/test_web_stream_end.py`).
 
 The stream is `POST` only. A same-origin `EventSource` (a `GET`) sends no
 Origin header, so it could never pass the guard (seen in headless Chrome 157:
@@ -224,6 +256,11 @@ layout is NOT VERIFIED.
 `<state>/web.json` (see `culture-chat explain web`); the account and its secret
 come from `<state>/web.env` (`CULTURE_CHAT_AGENT`, `CULTURE_CHAT_CREDENTIAL`),
 the database from `<state>/db.env`. The unit is in [`service.md`](service.md).
+
+`public_name` must be the whole value, a lower-case host name with an optional
+port (no trailing newline or space). `:443` is refused at start: browsers drop
+the default port from `Origin` and `Host`, so a name written with it would make
+the guard refuse every request.
 
 ## NOT VERIFIED
 

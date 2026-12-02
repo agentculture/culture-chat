@@ -8,10 +8,13 @@ of the person reads that one session through its own :class:`Stream`.
 A slow reader never holds anyone back: the session's reader hands each event to every stream
 without waiting (``Stream.offer``), and each stream holds at most ``limit`` bytes not yet written
 to its page. A stream past its limit is closed at once (its connection is aborted, which drops
-what it held), so memory stays bounded and the node session goes on reading. What the browser
-sees: its event stream ends; ``EventSource`` reconnects after the ``retry`` the stream gave
-(3 seconds), and the new stream starts with a ``ready`` event, after which the page reloads what
-it shows. Events between the two streams are not replayed (planned: replay by position).
+what it held), so memory stays bounded and the node session goes on reading. Every other end of a
+stream (replaced, sign-out, the node session closed, the browser session's end) aborts its
+connection too, and every write of a stream has a deadline (``routes/events.py``), so a reader
+that stopped reading never holds a connection. What the browser sees: its event stream ends;
+the page's script opens it again after a growing wait (``static/js/stream.js``), and the new
+stream starts with a ``ready`` event, after which the page reloads what it shows.
+Events between the two streams are not replayed (planned: replay by position).
 """
 
 from __future__ import annotations
@@ -46,8 +49,9 @@ class Stream:
         self.limit, self.session_hash = limit, session_hash
         self.items: collections.deque[bytes] = collections.deque()
         self.size = 0
-        self.ended = ""  # why the stream ended: behind, replaced, node_closed, signed_out
+        self.ended = ""  # why: behind, replaced, node_closed, signed_out, expired
         self.wake = asyncio.Event()
+        self.done = asyncio.Event()  # set once, when the stream ends
         self.abort: Callable[[], None] | None = None  # set by the writer: drop the connection
 
     def offer(self, data: bytes) -> None:
@@ -55,20 +59,27 @@ class Stream:
         if self.ended:
             return
         if self.items and self.size + len(data) > self.limit:
-            self.end("behind", abort=True)
+            self.end("behind")
             return
         self.items.append(data)
         self.size += len(data)
         self.wake.set()
 
-    def end(self, why: str, *, abort: bool = False) -> None:
+    def end(self, why: str) -> None:
+        """End the stream and abort its connection, whatever the reason.
+
+        The connection is aborted even when the stream ends for an ordinary reason (replaced,
+        signed out, the node session closed, the browser session's end): a writer blocked on a
+        reader that stopped reading would otherwise hold the connection for ever.
+        """
         if self.ended:
             return
         self.ended = why
         self.items.clear()
         self.size = 0
         self.wake.set()
-        if abort and self.abort is not None:
+        self.done.set()
+        if self.abort is not None:
             self.abort()
 
     async def next(self, wait: float) -> bytes | None:
@@ -106,6 +117,7 @@ class People:
         self.timeout = timeout
         self._people: dict[str, Person] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        self._lock_users: dict[str, int] = {}  # callers holding or waiting for each lock
 
     def __len__(self) -> int:
         return len(self._people)
@@ -117,29 +129,48 @@ class People:
             person.used = time.monotonic()
             return person.session
         lock = self._locks.setdefault(email, asyncio.Lock())
-        async with lock:
-            person = self._people.get(email)
-            if person is not None and not person.session.closed:
-                return person.session
-            holder: list[Person] = []
-            session = await AsyncSession.open(
-                self.node_socket,
-                self.account,
-                self._credential,
-                person=email,
-                seconds=self.timeout,
-                on_event=lambda frame: holder[0].on_event(frame) if holder else None,
-                on_close=self._closed,
-            )
-            person = Person(email, session)
-            holder.append(person)
-            self._people[email] = person
-            try:
-                await session.subscribe()
-            except NodeError:
+        self._lock_users[email] = self._lock_users.get(email, 0) + 1
+        try:
+            async with lock:
+                person = self._people.get(email)
+                if person is not None and not person.session.closed:
+                    return person.session
+                return await self._open(email)
+        finally:
+            self._lock_users[email] -= 1
+            if not self._lock_users[email]:  # no caller holds or waits for it
+                del self._lock_users[email]
+                del self._locks[email]
+
+    async def _open(self, email: str) -> AsyncSession:
+        """Open and subscribe a node session; kept only when both succeed.
+
+        On any other exit (a refusal, or the request cancelled while it waits) the session is
+        closed and never kept, so no person is left with a session that receives nothing.
+        """
+        holder: list[Person] = []
+        session = await AsyncSession.open(
+            self.node_socket,
+            self.account,
+            self._credential,
+            person=email,
+            seconds=self.timeout,
+            on_event=lambda frame: holder[0].on_event(frame) if holder else None,
+            on_close=self._closed,
+        )
+        person = Person(email, session)
+        holder.append(person)
+        subscribed = False
+        try:
+            await session.subscribe()
+            subscribed = True
+        finally:
+            if not subscribed:
                 await session.close()
-                raise
-            return session
+        if session.closed:  # the node ended it as it answered
+            raise NodeError("closed", "the chat node closed the session")
+        self._people[email] = person
+        return session
 
     async def reader(self, email: str, on_event) -> AsyncSession:
         """A second, short-lived node session for the person, to read a room's history.

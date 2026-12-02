@@ -7,7 +7,9 @@ holding no secret::
 
 - ``public_name``: the name the page is reached by, a host name with an optional port. Every
   changing request and every event stream must carry ``Origin: https://<public_name>`` and
-  ``Host: <public_name>``; every page must carry that Host.
+  ``Host: <public_name>``; every page must carry that Host. The whole value must be the name (no
+  trailing newline or space), and ``:443`` is refused: browsers drop the default port from
+  ``Origin`` and ``Host``, so a name with it would refuse every request.
 - ``proof``: ``private_network`` turns sign-in by the private network proxy's statement of the
   user on. Absent or ``null``: sign-in is off and every personal route is refused. It is the
   only proof built; the password proof is planned (D6), and naming it is an error.
@@ -29,7 +31,7 @@ PROOFS = ("private_network",)
 STREAM_BUFFER = 1024 * 1024
 STREAM_BUFFER_RANGE = (4096, 4 * 1024 * 1024)
 _LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
-_NAME = re.compile(rf"^{_LABEL}(?:\.{_LABEL})*(?::[1-9][0-9]{{0,4}})?$")
+_NAME = re.compile(rf"{_LABEL}(?:\.{_LABEL})*(?::[1-9][0-9]{{0,4}})?")
 _KEYS = {"public_name", "proof", "stream_buffer"}
 
 
@@ -61,8 +63,13 @@ def parse(data: object) -> WebConfig:
     if unknown:
         raise ConfigError(f"unknown keys: {', '.join(unknown)}")
     name = data.get("public_name")
-    if name is not None and (not isinstance(name, str) or not _NAME.match(name)):
+    if name is not None and (not isinstance(name, str) or not _NAME.fullmatch(name)):
         raise ConfigError("public_name is a lower-case host name with an optional port")
+    if name is not None and name.endswith(":443"):
+        raise ConfigError(
+            "public_name must not name port 443: browsers drop the default port from Origin "
+            "and Host, so every request would be refused; write the name without :443"
+        )
     proof = data.get("proof")
     if proof is not None and proof not in PROOFS:
         raise ConfigError(f"proof is null or one of {', '.join(PROOFS)} (the only proof built)")

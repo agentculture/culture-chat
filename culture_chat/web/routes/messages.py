@@ -3,7 +3,8 @@
 The body is JSON (``Content-Type: application/json``; a form cannot send it without the
 browser asking first): ``{"room": ..., "text": ..., "thread"?: ..., "reply_to"?: ...}``. It is
 checked for shape here and sent as ``message.post`` on the person's own node session; the node
-decides whether the person may post there, and its refusal code is passed on.
+decides whether the person may post there, and its refusal code is passed on. A ``not_permitted``
+carries a fixed text of the web program's (:data:`NODE_TEXTS`), never the node's own detail.
 """
 
 from __future__ import annotations
@@ -15,6 +16,10 @@ from culture_chat.web.app import Context, Refused, Route
 from culture_chat.web.response import Response, json_response, refusal
 
 MAX_TEXT = 16000
+#: The text sent with a node refusal of a post, by code; the node's own detail is never sent.
+NODE_TEXTS = {
+    "not_permitted": "you may not post in this room: your grant is read-only, or it allows no post",
+}
 
 
 def _body(ctx: Context) -> dict:
@@ -49,8 +54,8 @@ async def post(ctx: Context) -> Response:
             body["room"], body["text"], thread=body.get("thread"), reply_to=body.get("reply_to")
         )
     except NodeError as err:
-        if err.code == "not_permitted" and err.detail:  # says why (a read-only grant) in the body
-            raise Refused(refusal(403, err.code, err.detail)) from None
+        if err.code in NODE_TEXTS:  # a fixed text, never the node's own detail
+            raise Refused(refusal(403, err.code, NODE_TEXTS[err.code])) from None
         raise Refused(await ctx.app.node_refusal(ctx, err)) from None
     return json_response(200, {"id": event_id})
 

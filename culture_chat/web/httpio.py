@@ -41,6 +41,8 @@ SINGLE = frozenset(
     }
 )
 REQUEST_DEADLINE = 10.0
+#: The most seconds one write (a response, or one event of a stream) may wait for its reader.
+WRITE_DEADLINE = 30.0
 _TOKEN = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 _TARGET = re.compile(r"^/[\x21-\x7e]*$")
 _BAD_VALUE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
