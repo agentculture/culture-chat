@@ -25,6 +25,21 @@ D3 part two, first half: the node's side of people in chat. The web program, the
 - Per-room narrowing of a link is removed from the protocol text; no node supports it.
 - The test suite needs a Postgres 17 with pgvector and stops, not skips, without one (`uv run python scripts/test-postgres.py -n auto`).
 
+### Review fixes (before release)
+
+- Links: a federated event's scope check and the room list read through new store indexes (`log_scopes`, `log_members`, `rooms_by_okey`; the store only grows, schema version 1). Keeping a replayed event costs the same however many are kept, and admitting a kept room yields to the event loop every 100 events.
+- Links: `resync scope_added` opens a pass for one room, the next creation on that connection, and is sent before every creation that leaves the peer out. Kept events never admitted are dropped after 24 hours, one neighbour may keep only its share of the 100,000, and rewind points are capped at 256 origins per neighbour.
+- Links: a `run.notice` or `room.compaction` is judged by the sender's membership at the event's place in the room's order.
+- People: a creator's grant that Postgres refuses for good is dropped, not retried; a hung write starts no further write; the node's connections carry a 10 second statement limit and a 5 second lock limit.
+- People: migration `0004_lowercase_email` requires lowercase emails in `people` and `grants`, and stops with a count when existing rows are not; the node's copy skips such a row, and the most restrictive state wins a collision.
+- Accounts: an `owner` mark that is present but unusable gives the account no room, and its sign-in is refused; a sign-in is refused while the owner cannot be read.
+- Web: every write of an event stream has a deadline, and ending a stream always closes its connection. A login may try to sign in 10 times in 60 seconds (then 429), and a person keeps at most 20 sessions. `public_name` with a trailing newline or `:443` is refused.
+- Web: the pages (`/`, `/room`, `/sign-in`), rendered on the server, with one event stream per page; the stream is `POST /api/events` only.
+- Service: every env file must be a regular file of the installing user, mode 0600, in a directory others cannot write; a wide `bridge.env` is now refused, not warned about. Installing the web unit checks its socket directory is 0700.
+- Redaction covers a keyword inside a longer name (`PGPASSWORD=`), the JSON form, and a secret holding `/` or `@` in a URL's user part.
+- `database backup|restore` print a fixed message per failure and never the tool's own text; with `docker exec` the password is passed by name (`-e PGPASSWORD`).
+- People import: grants and consents of an address known only from `bans` are not carried and are counted; a password hash is denied whatever the letter case of the copy's names.
+
 ## [0.12.3] - 2026-12-01
 
 ### Changed
