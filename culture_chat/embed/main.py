@@ -169,7 +169,7 @@ class Embedder:
         self.queue.extend(m for m in found if m.id not in known and m.id not in queued)
 
     def _drain(self) -> str:
-        for message in list(self.queue):
+        for message in tuple(self.queue):  # a copy: the loop removes from the queue
             if self.stop is not None and self.stop.is_set():
                 return "stopped"
             if not self.ledger.due(message):

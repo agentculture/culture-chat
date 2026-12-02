@@ -143,6 +143,7 @@ def test_each_status_says_what_it_blames(status: int, kind: str) -> None:
 def test_an_unreachable_gateway_blames_no_message() -> None:
     with stand_in() as fake:
         address = fake.server.server_address[:2]
+    gateway = gw.Gateway(address, _key())
     with pytest.raises(gw.GatewayError) as caught:
-        gw.Gateway(address, _key()).embed("a text")
+        gateway.embed("a text")
     assert caught.value.kind == gw.WIDE

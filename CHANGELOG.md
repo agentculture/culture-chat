@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.1] - 2026-12-02
+
+### Fixed
+
+- 0.14.0 was merged while GitHub Actions was down; when the checks ran on `main` they failed on three SonarCloud issues and one portability finding. Migration `0005_program_roles` writes each role name once (the table of roles is made first and the checks read it); the embed queue's loop copies the queue with `tuple`; a test holds one raising call; `docs/service.md` names the unit directory without a home-directory path. No behaviour changes; the migration's refusal of a database name longer than 57 bytes now has tests (58, 62 and 63 bytes).
+
 ## [0.14.0] - 2026-12-02
 
 D3 part two, second half: the embed program, the drawing, compaction, and what status and doctor say about them. Nothing here has run on a real machine or against a real gateway.
