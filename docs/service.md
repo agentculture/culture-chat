@@ -284,3 +284,11 @@ exits 0 (it reports); `doctor` exits 1 when an identity check fails and 2 when o
 state is unhealthy (Postgres not answering, a program that ran here and is not running now). A
 program never run on this node is not a failure. Not verified: on a real machine with the real
 units, and a gateway's real hold (the stand-in's hold was used).
+
+## Where part two is recorded
+
+What a caller or operator may rely on in D3 part two, its boundaries and the list of what people
+use in irc-lens today are in culture-agents `docs/d3/part-two.md`. Its acceptance record,
+`docs/d3/part-two-acceptance.md` there, does not exist yet (planned): the optional units, the roll
+back to 0.12.3 and the status and doctor reports are verified in tests only, and a real start of
+the web, embed and compact units is NOT VERIFIED.
