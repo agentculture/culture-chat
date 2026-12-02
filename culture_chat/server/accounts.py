@@ -189,19 +189,30 @@ class Accounts:
         The mark lets the account post a message marked as run output
         (``docs/bridge.md``). It is local state: an imported account cannot carry it.
         """
+        self._set_mark(agent, "bridge", on, "a bridge identity")
+
+    def set_web(self, agent: str, on: bool) -> None:
+        """Mark an account added here as this node's web program, or clear the mark.
+
+        Only a session of such an account may open a session for a person, naming the proof
+        it checked (``docs/protocol/client-v2.md``). Local state, like the bridge mark.
+        """
+        self._set_mark(agent, "web", on, "the web program's account")
+
+    def _set_mark(self, agent: str, mark: str, on: bool, what: str) -> None:
         with self.edit() as data:
             entry = data["agents"].get(agent)
             if entry is None:
                 raise ValueError(f"no account for {agent}")
             if "imported" in entry:
                 raise ValueError(
-                    f"{agent} was imported: an imported account is never a bridge identity; "
-                    "add the bridge's account here with 'accounts add'"
+                    f"{agent} was imported: an imported account is never {what}; "
+                    "add that account here with 'accounts add'"
                 )
             if on:
-                entry["bridge"] = True
+                entry[mark] = True
             else:
-                entry.pop("bridge", None)
+                entry.pop(mark, None)
 
     def is_bridge(self, agent: str) -> bool:
         """Whether the account is marked as a bridge identity (as the file says now).
@@ -211,6 +222,11 @@ class Accounts:
         """
         entry = self.agents().get(agent)
         return entry is not None and self.is_bridge_entry(entry)
+
+    def is_web(self, agent: str) -> bool:
+        """Whether the account carries the web mark (as the file says now); as strict as bridge."""
+        entry = self.agents().get(agent)
+        return entry is not None and self.is_web_entry(entry)
 
     def state(self, agent: str) -> str | None:
         entry = self.agents().get(agent)
@@ -249,6 +265,7 @@ class Accounts:
             dict(
                 {"agent": name, "state": agents[name]["state"]},
                 **({"bridge": True} if self.is_bridge_entry(agents[name]) else {}),
+                **({"web": True} if self.is_web_entry(agents[name]) else {}),
             )
             for name in sorted(agents)
         ]
@@ -256,3 +273,7 @@ class Accounts:
     @staticmethod
     def is_bridge_entry(entry: dict[str, Any]) -> bool:
         return entry.get("bridge") is True and "imported" not in entry
+
+    @staticmethod
+    def is_web_entry(entry: dict[str, Any]) -> bool:
+        return entry.get("web") is True and "imported" not in entry
