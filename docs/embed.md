@@ -40,9 +40,11 @@ Messages are delivered whether it runs or not: the node never waits for it.
 - **The admission signal.** `GET /status`, within 1 second. Its four top-level
   fields (lobes-cli 0.99.0, issue 346; the same reading as culture-agents
   `core/src/runs/gateway.ts`): `admit` (boolean), `at` (RFC 3339),
-  `stale_after_s` (a positive number) and, on a hold, `reason`. Only a
+  `stale_after_s` (a finite number above 0 and at most 600 seconds: a window of
+  hours or days is not a freshness window) and, on a hold, `reason`. Only a
   well-formed, fresh `admit: true` lets a request go. A hold, no `admit` field
-  (a gateway without the signal), a field of the wrong type, a sample older than
+  (a gateway without the signal), a field of the wrong type, a `NaN`, `Infinity`
+  or `-Infinity` anywhere in the document, a sample older than
   `stale_after_s` or stamped more than 5 seconds ahead, a body that is not a JSON
   object, an error status, a redirect, a refused connection or no answer in time:
   each is "do not send". A hold is logged once when it starts (with the gateway's

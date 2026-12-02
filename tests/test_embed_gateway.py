@@ -48,6 +48,13 @@ UNREADABLE = {
     "window zero": {"stale_after_s": 0},
     "window a string": {"stale_after_s": "10"},
     "window a boolean": {"stale_after_s": True},
+    "window NaN, an old at": {"stale_after_s": float("nan"), "at": STALE},
+    "window Infinity, an old at": {"stale_after_s": float("inf"), "at": STALE},
+    "window -Infinity": {"stale_after_s": float("-inf")},
+    "window of a day": {"stale_after_s": 86400},
+    "window huge": {"stale_after_s": 1e308},
+    "NaN elsewhere in a fresh admit": {"load": float("nan")},
+    "Infinity elsewhere in a fresh admit": {"load": [float("inf")]},
     "not json": b"not json",
     "not an object": b"[true]",
     "empty": b"",
@@ -65,6 +72,14 @@ def test_anything_else_says_do_not_send(case: str) -> None:
     found = read_admission(body)
     assert not found.admit
     assert found.reason
+
+
+def test_the_longest_window_is_still_taken() -> None:
+    assert read_admission(_body(stale_after_s=600)).admit
+
+
+def test_a_window_above_the_bound_says_why() -> None:
+    assert "at most 600" in read_admission(_body(stale_after_s=601)).reason
 
 
 def test_a_hold_names_the_gateways_reason() -> None:
