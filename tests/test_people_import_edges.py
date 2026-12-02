@@ -10,7 +10,12 @@ import pytest
 from culture_chat.db import irclens_source as isrc
 from culture_chat.db import people_import as imp
 from tests import irclens_support as lens
-from tests.test_people_import import _import, _read_all, copy  # noqa: F401
+from tests.test_people_import import _import, _read_all
+
+
+@pytest.fixture
+def copy(tmp_path: Path) -> Path:
+    return lens.build(tmp_path / "irc-lens-copy.sqlite")
 
 
 def test_the_hash_is_denied_when_the_copy_declares_other_letter_case(tmp_path: Path) -> None:
@@ -36,8 +41,10 @@ def test_a_ban_only_address_carries_no_grant_or_consent_and_duplicates_are_count
                 (lens.addr(lens.BANNED_ONLY),))  # fmt: skip
     con.execute("INSERT INTO grants VALUES (?, 'channel', '#Ops', 'read')",
                 (lens.addr("ben").upper().replace("EXAMPLE.COM", "example.com"),))  # fmt: skip
-    con.execute("INSERT INTO consents VALUES (?, '192.0.2.5', 'tos-1', 'pv-1', 1700000700, 0, NULL)",
-                (lens.addr(lens.BANNED_ONLY),))  # fmt: skip
+    con.execute(
+        "INSERT INTO consents VALUES (?, '192.0.2.5', 'tos-1', 'pv-1', 1700000700, 0, NULL)",
+        (lens.addr(lens.BANNED_ONLY),),
+    )
     con.commit()
     con.close()
     before = imp.source_counts(isrc.read_source(isrc.open_source(copy)))
