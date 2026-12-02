@@ -91,8 +91,11 @@ def test_a_read_fills_the_copy_and_decisions_come_from_it() -> None:
 
 
 def test_an_email_is_compared_in_lowercase() -> None:
+    """The registry holds lowercase emails (migration 0004); a question in any case finds it.
+    A row that is not lowercase is skipped (``tests/test_registry_rows.py``)."""
+
     async def scenario() -> None:
-        registry = Registry(Reader([("Ann@Example.com", "approved", ROOM)]), every=0.01)
+        registry = Registry(Reader([(ANN, "approved", ROOM)]), every=0.01)
         task = await _started(registry)
         try:
             assert registry.approved(ANN)
