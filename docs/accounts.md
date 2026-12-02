@@ -29,6 +29,19 @@ mark (`not_permitted` otherwise); the node reads the mark at each such post, so 
 change needs no restart. An imported account cannot be marked, and an import
 never sets it (see [the bridge](bridge.md)).
 
+### The web mark
+
+An account added here can be marked as this node's **web program** with
+`culture-chat accounts web <mesh-id> --on` (`--off` clears it): a boolean `web`
+in the entry, off by default, held to the same rules as the bridge mark (only
+`true` counts, an imported account cannot carry it, an import clears it). Only a
+session of a web-marked account may open a session for a person, at client
+protocol 2 ([`protocol/client-v2.md`](protocol/client-v2.md)). The node reads the
+mark at each sign-in, at each frame of a person's session and when the file
+changes, so clearing it closes the person sessions that account opened. A person
+has no entry in this file: people and their grants are in the chat's Postgres
+([`database.md`](database.md)).
+
 ## Importing the accounts of the IRC stack
 
 ```bash
@@ -68,8 +81,8 @@ agentirc rejects such a file as a unit.
 
 ### What is carried
 
-An import never sets the bridge mark. It clears one found on an imported entry,
-and leaves an account added here (and its mark) as it is.
+An import never sets the bridge or the web mark. It clears one found on an
+imported entry, and leaves an account added here (and its marks) as it is.
 
 The id, the state, the role and the grants (carried, not enforced until part two
 of the protocol). Message history is not imported (owner, 2026-11-30).

@@ -9,6 +9,6 @@
   "person": {
     "email": "ann@example.com",
     "proof": "private_network",
-    "password": "never-sent-to-the-node"
+    "name": "Ann"
   }
 }

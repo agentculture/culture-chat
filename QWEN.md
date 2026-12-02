@@ -19,7 +19,7 @@ units. D3 part one was accepted on 3 real machines on 2026-12-01
 counted checks; a real cut of the network, restart after a reboot, `service rollback` as a verb on a real machine (`service upgrade` was seen on one machine: it failed on a start race and rolled back cleanly, then succeeded with `--settle 10`; the bridge's wait for its node, added since, was seen once on one real machine at the first build of this change; of the fixes made since, the socket check was seen passing once on that machine (`service start` and an upgrade to the fixed build); its failing case, a stop during the wait and the retry rules are NOT VERIFIED on a real machine), the import of real agentirc
 accounts, a person as a participant, a question asked by a real harness, any
 real harness on aarch64 and more than 100 messages in a batch remain NOT
-VERIFIED. Person sign-in and any UI are not built yet.
+VERIFIED. The node's side of a person's session is built (client protocol 2 through an account with the web mark, decided from a copy of people and grants read from Postgres off the event loop; `docs/protocol/client-v2.md`); the web program and any UI are not built yet.
 
 ## You are a local tool session, not the mesh resident
 

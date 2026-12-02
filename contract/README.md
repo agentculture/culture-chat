@@ -1,7 +1,10 @@
 # culture-chat protocol contract
 
 Protocol version **1**. Status: **approved** by the owner on 2026-11-30, like
-the protocol document [`docs/protocol/v1.md`](../docs/protocol/v1.md).
+the protocol document [`docs/protocol/v1.md`](../docs/protocol/v1.md). Since D3
+part two the client frames carry their own number, client protocol **1 or 2**
+([`docs/protocol/client-v2.md`](../docs/protocol/client-v2.md)); the link
+protocol and the events stay at 1.
 
 This directory holds the JSON Schemas (draft 2020-12) of every event and every
 frame of the protocol, and fixtures that show valid and invalid payloads. The
@@ -74,13 +77,20 @@ purpose: `envelope.json`'s `data` (a relay need not know the type) and
   the other side's log. `position` values in `event` frames rise within one
   pass; after `resync` a new pass starts from position 1.
 - On a client connection, `hello` comes first, then `welcome` or `error`.
+  `hello.protocol` is the client protocol, 1 or 2; at 2 the `welcome` carries
+  it too, and a version 1 client gets the `welcome` it always got.
+- `hello.person` (protocol 2 only) is accepted only from an account with the
+  node's `web` mark, and only for a person the node's registry lists as
+  approved; the node then signs that person's events.
   `request` is unique per participant for 24 hours; a repeat gets the same
   `sent`.
 - A `credential` must never be logged or written to any event.
 
 ### Versioning
 
-- `v` in an event and `protocol` in `hello` are the major version.
+- `v` in an event and `protocol` in a link's `hello` are the major version.
+- The client protocol is numbered apart (1 or 2, `client.json`); client frames
+  never cross a link, so a new client protocol does not stop links.
 - The only compatible addition within a major version is a new event type.
   A relay validates such an event against `envelope.json`, stores it and
   forwards it, and does not deliver it to clients (`event.json` does not
