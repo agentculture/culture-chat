@@ -213,7 +213,7 @@ cli._build_parser()
 print(" ".join(sorted(m for m in sys.modules if m.split(".")[0] in {drivers})))
 """
 
-SURFACES = ("culture_chat.client", "culture_chat.server.accounts")
+SURFACES = ("culture_chat.client", "culture_chat.person_client", "culture_chat.server.accounts")
 
 
 def driver_modules_loaded(extra: tuple[str, ...] = ()) -> set[str]:

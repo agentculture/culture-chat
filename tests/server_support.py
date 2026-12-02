@@ -71,15 +71,28 @@ def _read_line(proc: subprocess.Popen, timeout: float) -> str:
     return buf.split(b"\n", 1)[0].decode()
 
 
-def start_node(name: str, socket: Path, state: Path, err: Path | None = None) -> subprocess.Popen:
-    """The node process; its stderr goes to the file ``err``, else to a pipe the caller reads."""
+def start_node(
+    name: str,
+    socket: Path,
+    state: Path,
+    err: Path | None = None,
+    env: dict[str, str] | None = None,
+) -> subprocess.Popen:
+    """The node process; its stderr goes to the file ``err``, else to a pipe the caller reads.
+
+    ``env`` is added to this process's environment, from which the database address
+    (``CULTURE_CHAT_PG_DSN``) is always removed first: a node has a database only when the
+    test gives it one.
+    """
+    full = {k: v for k, v in os.environ.items() if k != "CULTURE_CHAT_PG_DSN"}
+    full.update(env or {})
     if err is None:
-        return _popen(name, socket, state, subprocess.PIPE)
+        return _popen(name, socket, state, subprocess.PIPE, full)
     with open(err, "ab") as stderr:
-        return _popen(name, socket, state, stderr)
+        return _popen(name, socket, state, stderr, full)
 
 
-def _popen(name: str, socket: Path, state: Path, stderr) -> subprocess.Popen:
+def _popen(name: str, socket: Path, state: Path, stderr, env: dict[str, str]) -> subprocess.Popen:
     return subprocess.Popen(
         [
             sys.executable,
@@ -97,6 +110,7 @@ def _popen(name: str, socket: Path, state: Path, stderr) -> subprocess.Popen:
         ],
         stdout=subprocess.PIPE,
         stderr=stderr,
+        env=env,
     )
 
 
@@ -126,16 +140,23 @@ def running_node(
     name: str = "thor",
     agents: tuple[str, ...] = ("thor-alice", "thor-bob"),
     bridges: tuple[str, ...] = (),
+    webs: tuple[str, ...] = (),
+    env: dict[str, str] | None = None,
 ) -> Iterator[Node]:
-    """A node process with these accounts; ``bridges`` are marked as bridge identities."""
+    """A node process with these accounts; ``bridges`` and ``webs`` carry those marks.
+
+    ``env`` is added to the node's environment (``start_node``), for example its database.
+    """
     with short_dir() as base:
         state, socket = base / "state", base / "run" / "node.sock"
         accounts = Accounts(state / "accounts.json")
         secrets = {agent: accounts.add(agent) for agent in agents}
         for agent in bridges:
             accounts.set_bridge(agent, True)
+        for agent in webs:
+            accounts.set_web(agent, True)
         err = base / "node.err"
-        proc = start_node(name, socket, state, err)
+        proc = start_node(name, socket, state, err, env)
         try:
             try:
                 ready = json.loads(_read_line(proc, READY_TIMEOUT))

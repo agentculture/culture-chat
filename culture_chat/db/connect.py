@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
+from typing import Any
 
 import psycopg
 from psycopg_pool import ConnectionPool
@@ -31,13 +32,23 @@ def dsn_from_env(environ: Mapping[str, str] | None = None) -> str:
     return dsn
 
 
-def connect(dsn: str, *, autocommit: bool = False) -> psycopg.Connection:
-    """One connection; a failure is a DatabaseError whose text holds no address or password."""
+def connect(dsn: str, *, autocommit: bool = False, **params: Any) -> psycopg.Connection:
+    """One connection; a failure is a DatabaseError whose text holds no address or password.
+
+    ``params`` are further libpq connection parameters (for example TCP keepalives).
+    """
     try:
-        return psycopg.connect(dsn, connect_timeout=CONNECT_TIMEOUT, autocommit=autocommit)
+        return psycopg.connect(
+            dsn, connect_timeout=CONNECT_TIMEOUT, autocommit=autocommit, **params
+        )
     except psycopg.OperationalError as exc:
         why = redact(_reason(exc), _secrets(dsn))
         raise DatabaseError(f"could not connect to the chat database: {why}") from None
+
+
+def describe(exc: BaseException, dsn: str) -> str:
+    """A failure of the chat database as one line, with no address or password in it."""
+    return f"the chat database failed: {redact(_reason(exc), _secrets(dsn))}"
 
 
 def _secrets(dsn: str) -> list[str]:
