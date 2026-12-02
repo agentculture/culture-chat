@@ -3,6 +3,8 @@ clear JSON refusal for a post into a room the person may only read."""
 
 from __future__ import annotations
 
+from culture_chat.server.rules import READ_ONLY
+from culture_chat.web.routes.messages import NODE_TEXTS
 from tests.person_support import ANN, add_person, grant, open_person, room_with
 from tests.web_support import call, sign_in, web_on_node
 
@@ -28,3 +30,6 @@ def test_a_read_only_room_says_so_in_the_list_and_refuses_a_post_with_the_reason
         assert refused.status == 403
         assert refused.json()["error"] == "not_permitted"
         assert "read-only" in refused.json()["detail"]
+        # a fixed text of the web program's, never the node's own detail
+        assert refused.json()["detail"] == NODE_TEXTS["not_permitted"]
+        assert refused.json()["detail"] != READ_ONLY
