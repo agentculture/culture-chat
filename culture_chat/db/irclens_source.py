@@ -46,6 +46,7 @@ class SourceError(DatabaseError, ValueError):
 @dataclass
 class Source:
     people: dict[str, dict] = field(default_factory=dict)  # email -> {state, nickname}
+    users: set[str] = field(default_factory=set)  # the addresses with a row in ``users``
     grants: list[tuple[str, str, str, str]] = field(default_factory=list)
     consents: list[tuple[str, str, str, int, bool]] = field(default_factory=list)
     ip_only_bans: int = 0
@@ -116,6 +117,7 @@ def _read_users(con: sqlite3.Connection, src: Source) -> None:
                 notes.get("unknown_state_treated_as_removed", 0) + 1
             )
         old = src.people.get(email)
+        src.users.add(email)
         src.people[email] = {
             "state": _worse(old["state"], mapped) if old else mapped,
             "nickname": (nickname or "") if not old else old["nickname"],

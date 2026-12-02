@@ -36,7 +36,7 @@ class BackupError(DatabaseError):
 
 
 class ToolMissingError(BackupError):
-    """The tool is not installed or cannot be run: an environment error, not the operator's input."""
+    """The tool is not installed or cannot be run: an environment error."""
 
 
 def _tool(name: str, override: str | None) -> list[str]:
