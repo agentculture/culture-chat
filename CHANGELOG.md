@@ -9,7 +9,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- 0.14.0 was merged while GitHub Actions was down; when the checks ran on `main` they failed on three SonarCloud issues and one portability finding. Migration `0005_program_roles` writes each role name once (the table of roles is made first and the checks read it); the embed queue's loop copies the queue with `tuple`; a test holds one raising call; `docs/service.md` names the unit directory without a home-directory path. No behaviour changes.
+- 0.14.0 was merged while GitHub Actions was down; when the checks ran on `main` they failed on three SonarCloud issues and one portability finding. Migration `0005_program_roles` writes each role name once (the table of roles is made first and the checks read it); the embed queue's loop copies the queue with `tuple`; a test holds one raising call; `docs/service.md` names the unit directory without a home-directory path. No behaviour changes; the migration's refusal of a database name longer than 57 bytes now has tests (58, 62 and 63 bytes).
 
 ## [0.14.0] - 2026-12-02
 

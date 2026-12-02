@@ -22,7 +22,22 @@
 -- CONNECT on this database is taken from PUBLIC and given to the role that migrates (the
 -- chat's role) and the two program roles; the database's owner keeps its own. CREATE on the
 -- schema public is taken from PUBLIC (Postgres 14 and older grant it). Postgres 14 or newer.
--- The table comes first so that the block below reads the two names from it.
+-- First what must hold before anything is made: the server's version, and a database name short
+-- enough that its two role names fit in 63 bytes (longer ones would be cut, to the same name).
+DO $$
+DECLARE
+    db text := current_database();
+BEGIN
+    IF current_setting('server_version_num')::int < 140000 THEN
+        RAISE EXCEPTION 'migration 0005_program_roles: Postgres 14 or newer is needed (docs/database.md)';
+    END IF;
+    IF octet_length(db) > 57 THEN
+        RAISE EXCEPTION 'migration 0005_program_roles: the database name % is longer than 57 bytes, so its roles %_web and %_embed would not fit in 63; use a shorter database name (docs/database.md, "The programs'' roles")', db, db, db;
+    END IF;
+END
+$$;
+
+-- The table comes next so that the block below reads the two names from it.
 -- Which role is which program's: the programs check, at each start, that they connect as a
 -- login role of theirs and nothing more (culture_chat/db/connect.py, check_program_role).
 CREATE TABLE program_roles (
@@ -34,17 +49,10 @@ VALUES ('web', current_database() || '_web'), ('embed', current_database() || '_
 
 DO $$
 DECLARE
-    db text := current_database();
     wanted text;
     existing record;
     wrong text;
 BEGIN
-    IF current_setting('server_version_num')::int < 140000 THEN
-        RAISE EXCEPTION 'migration 0005_program_roles: Postgres 14 or newer is needed (docs/database.md)';
-    END IF;
-    IF octet_length(db) > 57 THEN
-        RAISE EXCEPTION 'migration 0005_program_roles: the database name % is longer than 57 bytes, so its roles %_web and %_embed would not fit in 63; use a shorter database name (docs/database.md, "The programs'' roles")', db, db, db;
-    END IF;
     FOR wanted IN SELECT role_name::text FROM program_roles ORDER BY program DESC LOOP
         SELECT r.oid, r.rolsuper, r.rolbypassrls, r.rolcreaterole, r.rolcreatedb, r.rolcanlogin,
                r.rolreplication

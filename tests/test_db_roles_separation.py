@@ -186,3 +186,33 @@ def test_a_program_refuses_a_login_in_another_role_or_a_superuser(two, pg_admin_
             OPEN[program](dsn)
     with pytest.raises(DatabaseError, match="SUPERUSER"):
         OPEN[program](first)  # the suite's admin
+
+
+def _named(length: int) -> str:
+    return (f"{pg_support.DB_PREFIX}long{length}_" + "x" * 63)[:length]
+
+
+@pytest.mark.parametrize("length", [58, 62, 63])
+def test_a_database_name_too_long_for_its_role_names_is_refused_with_the_reason(
+    pg_admin_dsn: str, length: int
+) -> None:
+    name = _named(length)
+    dsn = pg_support.create_database(pg_admin_dsn, name)
+    try:
+        with psycopg.connect(dsn) as conn, pytest.raises(psycopg.errors.RaiseException) as refused:
+            migrate(conn)
+        assert "longer than 57 bytes" in str(refused.value)
+    finally:
+        pg_support.drop_database(pg_admin_dsn, name)
+
+
+def test_a_database_name_of_57_bytes_is_migrated(pg_admin_dsn: str) -> None:
+    name = _named(57)
+    dsn = pg_support.create_database(pg_admin_dsn, name)
+    try:
+        with psycopg.connect(dsn) as conn:
+            migrate(conn)
+            roles = conn.execute("SELECT role_name FROM program_roles ORDER BY program").fetchall()
+        assert [row[0] for row in roles] == [f"{name}_embed", f"{name}_web"]
+    finally:
+        pg_support.drop_database(pg_admin_dsn, name)
