@@ -80,6 +80,8 @@ class Compactor:
         #: Per room, the load when "nothing to compact" was last logged (said once).
         self.quiet: dict[str, tuple[int, int]] = {}
         self.unjoinable: set[str] = set()
+        #: What was said once about the asks' directory and files (``asks.pending``).
+        self.said: set[str] = set()
         self._room_failure: str | None = None
 
     def step(self) -> str:
@@ -183,7 +185,7 @@ class Compactor:
     def _work(self, mine: list[str]) -> list[tuple[str, asks.Ask | None]]:
         """The rooms to compact this pass: the asks first, then the rooms over their budget."""
         work: list[tuple[str, asks.Ask | None]] = []
-        for ask in asks.pending(self.settings.asks_dir):
+        for ask in asks.pending(self.settings.asks_dir, self.log, self.said):
             if ask.room in mine:
                 work.append((ask.room, ask))
                 continue

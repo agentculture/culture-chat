@@ -85,7 +85,13 @@ operator; this list is this task's choice, for the owner to confirm.
 
 **An ask** is one file per room (`<room-id>.ask`, JSON: the room, who asked and
 when; no secret, no text): asking again while one waits changes nothing, and at
-most 256 wait. The program takes them up at its next pass, oldest first, and
+most 256 wait (counted and written under a lock, `.lock`, so several writers at
+once cannot pass it). The directory must be a real directory of the operator's
+OS user with mode 0700, else nothing is asked or read. An ask file is opened
+without following a link and without blocking, and read only when it is a
+regular file of that user, at most 4,096 bytes of it; anything else named
+`*.ask` (a link, a FIFO, a directory, a longer file) is skipped and logged once.
+A temporary file a failed write left is removed after 60 seconds. The program takes them up at its next pass, oldest first, and
 removes each when it is done with it. An ask for a room its account's mark does
 not name, a room homed on another node, or a room with nothing to compact (no
 more than `keep` messages since the last compaction) is dropped with a log line.

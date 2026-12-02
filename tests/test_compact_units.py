@@ -5,6 +5,7 @@ The gateway is a stand-in on 127.0.0.1 (``tests/embed_support.py``), never a rea
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import stat
@@ -283,3 +284,80 @@ def test_a_late_message_stays_in_the_context_and_no_stretch_takes_it() -> None:
     assert context.owner(context.tail[-1].order) == compaction["id"]
     assert late["id"] not in [e.id for e in context.stretch(0, 100, 10**6)]
     assert context.owned(compaction["id"]) == 4
+
+
+# -- the asks' files, hardened (review item 9) ---------------------------------------
+
+
+def _spool(tmp_path):
+    where = tmp_path / "compact-asks"
+    where.mkdir(mode=0o700)
+    return where
+
+
+def test_a_link_a_fifo_or_a_directory_named_ask_is_skipped_and_said_once(tmp_path) -> None:
+    where = _spool(tmp_path)
+    target = tmp_path / "elsewhere.json"
+    target.write_text(json.dumps({"room": ROOM, "by": "x", "at": 1}))
+    (where / f"{ROOM}.ask").symlink_to(target)
+    os.mkfifo(where / f"{ROOM[:-1]}3.ask")
+    (where / f"{ROOM[:-1]}4.ask").mkdir()
+    lines: list[str] = []
+    said: set[str] = set()
+    for _ in range(2):
+        assert asks.pending(where, lines.append, said) == []  # no block, no raise
+    assert len(lines) == 3
+    assert target.exists()  # the link was not followed to remove its target
+
+
+def test_only_the_cap_of_an_ask_is_read(tmp_path) -> None:
+    where = _spool(tmp_path)
+    body = json.dumps({"room": ROOM, "by": "x" * (asks.CAP + 10), "at": 1})
+    (where / f"{ROOM}.ask").write_text(body)
+    lines: list[str] = []
+    assert asks.pending(where, lines.append) == []
+    assert any("longer than" in line for line in lines)
+
+
+def test_a_spool_directory_others_may_use_is_refused(tmp_path) -> None:
+    where = tmp_path / "compact-asks"
+    where.mkdir()
+    where.chmod(0o777)
+    with pytest.raises(asks.AskError, match="other users"):
+        asks.ask(where, ROOM, "operator")
+    lines: list[str] = []
+    assert asks.pending(where, lines.append) == []
+    assert len(lines) == 1
+
+
+def test_a_stale_temporary_file_is_removed(tmp_path) -> None:
+    where = _spool(tmp_path)
+    stale = where / f".{ROOM}.123.tmp"
+    stale.write_text("half")
+    os.utime(stale, (1, 1))
+    fresh = where / f".{ROOM}.124.tmp"
+    fresh.write_text("being written")
+    asks.pending(where)
+    assert not stale.exists()
+    assert fresh.exists()
+
+
+def test_the_bound_holds_with_writers_at_once(tmp_path, monkeypatch) -> None:
+    import threading
+
+    monkeypatch.setattr(asks, "MOST", 5)
+    where = _spool(tmp_path)
+    rooms = [f"{ROOM[:-1]}{n}" for n in range(10, 40)]
+    start = threading.Barrier(len(rooms))
+
+    def one(room: str) -> None:
+        start.wait()
+        with contextlib.suppress(asks.AskError):  # refused past the bound: that is the point
+            asks.ask(where, room, "operator")
+
+    threads = [threading.Thread(target=one, args=(room,)) for room in rooms]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(list(where.glob("*.ask"))) == 5
