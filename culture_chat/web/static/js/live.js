@@ -121,13 +121,37 @@ function swap(text) {
   body.dataset.refreshed = String(Number(body.dataset.refreshed || "0") + 1);
 }
 
+// This page's own address, built from what the server wrote on the body (never from the address
+// bar); null for a page that has nothing to refresh.
+function ownAddress() {
+  const { view, room, root } = body.dataset;
+  const query = (fields) => new URLSearchParams(fields).toString();
+  if (view === "rooms") {
+    return "/";
+  }
+  if (view === "room" && room) {
+    return `/room?${query({ id: room })}`;
+  }
+  if (view === "thread" && room && root) {
+    return `/thread?${query({ room, root })}`;
+  }
+  if ((view === "threads" || view === "runs") && room) {
+    return `/${view}?${query({ room })}`;
+  }
+  return null;
+}
+
 // Fetch this page again and put its fresh parts in place (the composer and its draft stay).
 export function refresh() {
   if (refreshing) {
     return refreshing;
   }
+  const address = ownAddress();
+  if (address === null) {
+    return Promise.resolve();
+  }
   during = [];
-  refreshing = fetch(location.pathname + location.search, { credentials: "same-origin", cache: "no-store" })
+  refreshing = fetch(address, { credentials: "same-origin", cache: "no-store" })
     .then((response) => (response.ok ? response.text() : null))
     .then((text) => {
       if (text !== null) {
