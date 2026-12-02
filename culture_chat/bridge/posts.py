@@ -68,8 +68,15 @@ def visible(text: str) -> str:
     return _UNSAFE.sub(_shown, text)
 
 
+#: The start of an escape that :func:`visible` writes (``\\x1b``, ``\\u202e``, ``\\r``), cut short.
+_CUT_ESCAPE = re.compile(r"\\(?:x[0-9a-f]?|u[0-9a-f]{0,3})?$")
+
+
 def _clip(text: str, limit: int = MAX_TEXT) -> str:
-    return text if len(text) <= limit else text[: limit - 1] + "…"
+    """``text`` of at most ``limit`` characters, cut so that no escape is left in half."""
+    if len(text) <= limit:
+        return text
+    return _CUT_ESCAPE.sub("", text[: limit - 1]) + "…"
 
 
 def question_text(run_id: str, question: dict[str, Any], owner: str) -> str:
