@@ -364,7 +364,7 @@ shown as "not running (stopped on purpose)". So a state file left by `service st
 manual run, or by a program whose unit was removed does not keep `doctor` unhealthy. An installed
 unit that should run and does not is a failure: failed, activating, active while its program
 does not answer, or a program that did not stop cleanly. `doctor` reads the units of `--node`
-(default `server.name` in `server.yaml`) in `--unit-dir` (default `~/.config/systemd/user`), and
+(default `server.name` in `server.yaml`) in `--unit-dir` (default: the user's systemd unit directory, `systemd/user` under the XDG config directory), and
 the state directory `--state-dir` (default `$CULTURE_CHAT_STATE_DIR`, else the default); without
 a node name it reads no unit and counts every unit as not installed. `service uninstall` removes
 the state files of the programs whose units it removes (`registry-status.json` with the server

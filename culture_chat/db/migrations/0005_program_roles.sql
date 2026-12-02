@@ -22,6 +22,16 @@
 -- CONNECT on this database is taken from PUBLIC and given to the role that migrates (the
 -- chat's role) and the two program roles; the database's owner keeps its own. CREATE on the
 -- schema public is taken from PUBLIC (Postgres 14 and older grant it). Postgres 14 or newer.
+-- The table comes first so that the block below reads the two names from it.
+-- Which role is which program's: the programs check, at each start, that they connect as a
+-- login role of theirs and nothing more (culture_chat/db/connect.py, check_program_role).
+CREATE TABLE program_roles (
+    program text PRIMARY KEY CHECK (program IN ('web', 'embed')),
+    role_name name NOT NULL UNIQUE
+);
+INSERT INTO program_roles (program, role_name)
+VALUES ('web', current_database() || '_web'), ('embed', current_database() || '_embed');
+
 DO $$
 DECLARE
     db text := current_database();
@@ -35,7 +45,7 @@ BEGIN
     IF octet_length(db) > 57 THEN
         RAISE EXCEPTION 'migration 0005_program_roles: the database name % is longer than 57 bytes, so its roles %_web and %_embed would not fit in 63; use a shorter database name (docs/database.md, "The programs'' roles")', db, db, db;
     END IF;
-    FOREACH wanted IN ARRAY ARRAY[db || '_web', db || '_embed'] LOOP
+    FOR wanted IN SELECT role_name::text FROM program_roles ORDER BY program DESC LOOP
         SELECT r.oid, r.rolsuper, r.rolbypassrls, r.rolcreaterole, r.rolcreatedb, r.rolcanlogin,
                r.rolreplication
           INTO existing FROM pg_catalog.pg_roles r WHERE r.rolname = wanted;
@@ -69,15 +79,6 @@ BEGIN
 END
 $$;
 
--- Which role is which program's: the programs check, at each start, that they connect as a
--- login role of theirs and nothing more (culture_chat/db/connect.py, check_program_role).
-CREATE TABLE program_roles (
-    program text PRIMARY KEY CHECK (program IN ('web', 'embed')),
-    role_name name NOT NULL UNIQUE
-);
-INSERT INTO program_roles (program, role_name)
-VALUES ('web', current_database() || '_web'), ('embed', current_database() || '_embed');
-
 REVOKE ALL ON people, grants, consents, web_sessions, vectors, schema_version, program_roles
     FROM PUBLIC;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
@@ -85,8 +86,8 @@ REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 DO $$
 DECLARE
     db text := current_database();
-    web text := current_database() || '_web';
-    embed text := current_database() || '_embed';
+    web text := db || '_web';
+    embed text := db || '_embed';
 BEGIN
     -- A role that existed may hold rights on these tables from before: none is kept.
     EXECUTE format('REVOKE ALL ON people, grants, consents, web_sessions, vectors, '
