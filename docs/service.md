@@ -110,7 +110,8 @@ registry of people (`culture_chat/db/connect.py`). `doctor` reports on the
 database as the node saw it (below).
 
 Both units name `<root>/current/bin/culture-chat`. `current` is a symlink onto a
-release, so an upgrade changes what the units run without rewriting them. The
+release, so an upgrade changes what the units run without rewriting them, unless the
+new build renders a unit differently (below, "Upgrading from 0.13.0"). The
 default root is `$HOME/.local/share/culture-chat`; a root inside a `.venv` or a
 `.worktrees*` directory is refused (the 2026-07-03 outage in `durable-mesh.md`),
 unless `--allow-dev-root` is given.
@@ -146,6 +147,21 @@ the bridge and the server, flips `current` (and `previous`), starts the server a
 the bridge. If a start fails, `current` goes back, the units start again and the
 exit is 2.
 
+**Units the new build renders differently.** Before the flip, `upgrade` reads each
+installed unit's options back from its text (the root, the socket, the state
+directory, `--listen`, `db.env` on the server, the bridge's account, the web socket)
+and renders the unit as the culture-chat that runs the verb does. Each unit whose
+text differs is a `rewrite <path> (-<old line>; +<new line>)` step, in the dry run
+and with `--apply`, followed by `systemctl --user daemon-reload`; with `--apply` the
+old text is first recorded as `<root>/releases/<old>/units/<unit>`. A unit whose
+options cannot be read back (a hand edit) is left as it is, with a warning. When a
+unit to rewrite names an env file that does not exist, the verb stops before
+changing anything (exit 1), naming the file and the variables it must hold (names
+only). `rollback` restores the texts recorded for the release it returns to (and
+records the current ones), with the same check. A failed start puts the old texts
+back with `current`. The units are rendered by the culture-chat that runs the verb,
+so run `upgrade` with the new build's command (below).
+
 With `Type=simple`, `systemctl start` returns as soon as the process is forked,
 before it has proved anything. So `start`, `upgrade` and `rollback` then wait
 `--settle` seconds (default 3), ask `systemctl --user is-active` for each unit,
@@ -180,6 +196,49 @@ restart. The wait in `bridge run` is the fix for that: the bridge's wait for its
 node was seen once on one real machine at the first build of this change; of the fixes made since, the socket check was seen passing once on that machine (`service start` and an upgrade to the fixed build); its failing case, a stop during the wait and the retry rules are NOT VERIFIED on a real machine. `service install` and `service rollback` as verbs were not run on
 a real machine (NOT VERIFIED). Rooms and messages live in the state directory
 (`node.db`, `node.key`, `accounts.json`), which no verb here touches.
+
+## Upgrading from 0.13.0
+
+0.14.0 renders three optional units differently from 0.13.0: the web unit names
+`web.env` alone (0.13.0 also named `db.env`, so the web program read the node's
+database address and ran as its owner role), the embed unit names `embed.env` and
+`gateway.env` (0.13.0: `db.env` and `gateway.env`), and the compact unit names
+`compact.env` and `gateway.env` (0.13.0: `gateway.env`). The steps:
+
+1. Make the programs' database roles ([`database.md`](database.md), "The programs'
+   roles"): the group roles `culture_chat_web` and `culture_chat_embed` (run the two
+   `CREATE ROLE ... NOLOGIN` there as the superuser when the node's role may not
+   create roles; else the 0.14.0 node's migration 0005 creates them), then one login
+   role in each group for the web and embed programs.
+2. Create the env files the new units name, each mode 0600 in the state directory
+   (only the names of their variables are given here):
+   - `web.env`: `CULTURE_CHAT_AGENT`, `CULTURE_CHAT_CREDENTIAL`, `CULTURE_CHAT_PG_DSN`,
+     where `CULTURE_CHAT_PG_DSN` is the web program's login role (`culture_chat_web`),
+     never the node's role;
+   - `embed.env`: the same three, the embed program's login role (`culture_chat_embed`);
+   - `compact.env`: `CULTURE_CHAT_AGENT`, `CULTURE_CHAT_CREDENTIAL`.
+3. Run the upgrade with the 0.14.0 command, first without `--apply`, and read the
+   `rewrite` steps (each names the lines that go and come); the node applies
+   migration 0005 when it starts on 0.14.0:
+
+   ```bash
+   python3 -m venv ./cc-0.14.0 && ./cc-0.14.0/bin/pip install culture_chat-0.14.0-py3-none-any.whl
+   ./cc-0.14.0/bin/culture-chat service upgrade --node thor \
+     --wheel culture_chat-0.14.0-py3-none-any.whl
+   ./cc-0.14.0/bin/culture-chat service upgrade --node thor \
+     --wheel culture_chat-0.14.0-py3-none-any.whl --apply
+   ```
+
+   A missing env file stops it before anything changes (exit 1, the file and its
+   variables named); create it and run again.
+4. Check: `culture-chat service status` and `culture-chat doctor`. The web program
+   refuses at start, exit 2, a database role that can read `people`; if the web unit
+   does not stay active, its log says so, and `web.env` names the wrong role.
+5. To return: `culture-chat service rollback --node thor --apply` puts 0.13.0's unit
+   texts back (recorded under `<root>/releases/0.13.0/units/`) with the build.
+
+Not verified: these steps on a real machine (tested with stand-in releases and a fake
+`systemctl`, `tests/test_service_upgrade_units.py`).
 
 ## The store across an upgrade and a roll back
 

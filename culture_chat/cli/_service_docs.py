@@ -131,6 +131,14 @@ back to the old release, the units are started again and the exit is 2. The
 label defaults to the wheel's version; an existing label is reused, never
 rebuilt.
 
+Each installed unit is compared with what this culture-chat renders for the same
+options (read back from the unit): one that differs is a `rewrite <path>` step naming
+the lines that go and come, then `daemon-reload`, before the flip; `--apply` records
+the old text under `<root>/releases/<old>/units/` first, and a failed start puts it
+back. A unit to rewrite that names a missing env file stops the verb before anything
+changes (exit 1), naming the file and its variables (names only). Run it with the new
+build's command; see `docs/service.md`, "Upgrading from 0.13.0".
+
 {_COMMON}
     culture-chat service upgrade --wheel PATH [--label NAME] [--installer-arg ARG] \\
         [--settle SECONDS] [--apply]
@@ -140,8 +148,10 @@ rebuilt.
 
 Returns to `previous` (or `--to LABEL`): stop, swap `current` and `previous`,
 start and check `is-active` and the node's socket after `--settle` seconds (a
-failure puts `current` back). The newer release stays on disk. A node refuses a store written by a
-different schema version, so roll back only across builds that share one.
+failure puts `current` back), restoring the unit texts recorded when the upgrade from
+that release rewrote them (with `daemon-reload`). The newer release stays on disk.
+A node refuses a store written by a different schema version, so roll back only
+across builds that share one.
 
 {_COMMON}
     culture-chat service rollback [--to LABEL] [--settle SECONDS] [--apply]

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 
 from culture_chat.cli import _service_units as service_units
+from culture_chat.cli import _service_upgrade as service_upgrade
 from culture_chat.cli._chat import noun, verb
 from culture_chat.cli._errors import EXIT_USER_ERROR, CliError
 from culture_chat.cli._output import emit_diagnostic, emit_result
@@ -121,8 +122,22 @@ def cmd_upgrade(args: argparse.Namespace) -> int:
         raise CliError(
             EXIT_USER_ERROR, f"release {label} is already current", "pass a newer wheel or --label"
         )
-    switch_steps(plan, ctx, label, old, keep_previous=True, settle=args.settle)
+    found = service_upgrade.changes(ctx)
+    service_upgrade.require_env_files(found)
+    switch_steps(
+        plan, ctx, label, old, keep_previous=True, settle=args.settle,
+        units_change=_units_change(plan, ctx, found, old),
+    )  # fmt: skip
     return finish(args, ctx, plan, {"from": old, "to": label})
+
+
+def _units_change(plan: Plan, ctx, found: list, record: str | None) -> tuple:
+    """Rewrite the units whose text differs (recording the old texts for release ``record``),
+    and put them back when a start fails (``switch_steps``)."""
+    return (
+        lambda: service_upgrade.rewrite_steps(plan, ctx, found, record),
+        lambda: service_upgrade.restore(found),
+    )
 
 
 def cmd_rollback(args: argparse.Namespace) -> int:
@@ -140,7 +155,12 @@ def cmd_rollback(args: argparse.Namespace) -> int:
             EXIT_USER_ERROR, f"no release {target!r}", "see: culture-chat service status"
         )
     plan = Plan()
-    switch_steps(plan, ctx, target, old, keep_previous=True, settle=args.settle)
+    found = service_upgrade.recorded(ctx, target)  # the texts the upgrade from it replaced
+    service_upgrade.require_env_files(found)
+    switch_steps(
+        plan, ctx, target, old, keep_previous=True, settle=args.settle,
+        units_change=_units_change(plan, ctx, found, old),
+    )  # fmt: skip
     return finish(args, ctx, plan, {"from": old, "to": target})
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 from pathlib import Path
 
 from culture_chat.cli._errors import EXIT_ENV_ERROR, EXIT_USER_ERROR, CliError
@@ -85,9 +86,18 @@ def say_if_empty(plan: Plan) -> None:
 
 
 def switch_steps(
-    plan: Plan, ctx: Ctx, label: str, old: str | None, keep_previous: bool, settle: float
+    plan: Plan,
+    ctx: Ctx,
+    label: str,
+    old: str | None,
+    keep_previous: bool,
+    settle: float,
+    units_change: tuple[Callable[[], None], Callable[[], None]] | None = None,
 ) -> None:
-    """Stop, flip ``current`` (and ``previous``), start; put ``current`` back if a start fails."""
+    """Stop, flip ``current`` (and ``previous``), start; put ``current`` back if a start fails.
+
+    ``units_change`` is (add the steps that rewrite units, put their old texts back): its steps
+    run after the stop and before the flip, and a failure puts the old texts back too."""
     flipped: list[bool] = []
 
     def flip() -> None:
@@ -97,6 +107,8 @@ def switch_steps(
         flipped.append(True)
 
     def undo() -> None:
+        if units_change is not None:
+            units_change[1]()
         if not flipped:
             return
         if old:
@@ -106,6 +118,8 @@ def switch_steps(
         emit_diagnostic(f"culture-chat: the start failed; current is back on {old}")
 
     stop_steps(plan, ctx)
+    if units_change is not None:
+        units_change[0]()
     plan.add(f"point {ctx.root}/current at release {label} (was {old})", flip)
     start_steps(plan, ctx, settle)
     plan.on_failure = undo
