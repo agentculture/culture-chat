@@ -141,6 +141,20 @@ class People:
                 raise
             return session
 
+    async def reader(self, email: str, on_event) -> AsyncSession:
+        """A second, short-lived node session for the person, to read a room's history.
+
+        The caller closes it. Raises :class:`NodeError` as :meth:`session` does.
+        """
+        return await AsyncSession.open(
+            self.node_socket,
+            self.account,
+            self._credential,
+            person=email,
+            timeout=self.timeout,
+            on_event=on_event,
+        )
+
     def _closed(self, session: AsyncSession) -> None:
         """The node or the web program ended a session: its person's streams end too."""
         for email, person in list(self._people.items()):
