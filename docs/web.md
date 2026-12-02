@@ -232,6 +232,11 @@ layout is NOT VERIFIED.
 come from `<state>/web.env` (`CULTURE_CHAT_AGENT`, `CULTURE_CHAT_CREDENTIAL`),
 the database from `<state>/db.env`. The unit is in [`service.md`](service.md).
 
+`public_name` must be the whole value, a lower-case host name with an optional
+port (no trailing newline or space). `:443` is refused at start: browsers drop
+the default port from `Origin` and `Host`, so a name written with it would make
+the guard refuse every request.
+
 ## NOT VERIFIED
 
 Only a real proxy and a real phone can show: that `tailscale serve` forwards to
