@@ -45,6 +45,45 @@ not start the bridge while the file is missing, rather than restarting a bridge
 without a secret every five seconds. `install` warns (and still installs) when
 the file is missing or its mode is not 0600.
 
+### Optional programs: web, embed, compact (off by default)
+
+Three more programs have units, and none is installed unless `service install`
+is given its flag. A plain `install` writes the two units above and nothing else;
+`start`, `stop`, `uninstall` and `status` act on the units whose files exist.
+The programs themselves (`culture-chat web`, `embed`, `compact`) are built by
+other tasks of D3 part two; this section covers only their units, which
+`tests/test_service_optional_units.py` checks against the rendered text.
+
+| Unit | Flag | Runs | Secret files it names |
+|------|------|------|-----------------------|
+| `culture-chat-web-<node>.service` | `--with-web` | `culture-chat web --listen-unix <web socket>` | `<state>/db.env` |
+| `culture-chat-embed-<node>.service` | `--with-embed` | `culture-chat embed` | `<state>/db.env`, `<state>/gateway.env` |
+| `culture-chat-compact-<node>.service` | `--with-compact` | `culture-chat compact` | `<state>/gateway.env` |
+
+Each follows the server (`After=` and `Wants=`, never `Requires=`) and carries
+`Environment=` for the node socket and the state directory. The web unit listens
+on a Unix socket (`--web-socket`, default `<state>/web.sock`), never a TCP port;
+how a person reaches it is the operator's proxy. The node's own unit names
+`<state>/db.env` only with `install --database`, so an install without a database
+is unchanged. Start order is server, bridge, web, embed, compact; stop is the
+reverse.
+
+**Secrets.** `db.env` holds the database address and password, `gateway.env`
+the model gateway's key, as `NAME=value` lines. A unit never holds either: not
+in the file, not on a command line. `install` checks only the mode of each file
+its units name: wider than 0600 is exit 1 with the path and the mode, before
+anything is written; missing is a warning (the unit will not start until the
+file exists); a link or a directory is refused. It never reads a file's content
+and no message quotes it.
+
+**Failure text.** `culture_chat/service/redact.py` turns a connection failure
+into `ClassName: text` with every URL, `user:secret@host` pair and
+`password=...`-style value replaced, and any secret the caller knows removed
+wherever it appears. `service` prints every apply failure through it. The
+database package is built in another worktree; calling the helper from the
+database connection code, its log lines and `doctor` is left to the merge
+(NOT VERIFIED until then).
+
 Both units name `<root>/current/bin/culture-chat`. `current` is a symlink onto a
 release, so an upgrade changes what the units run without rewriting them. The
 default root is `$HOME/.local/share/culture-chat`; a root inside a `.venv` or a
@@ -177,6 +216,8 @@ inserts would not fill, or moves the schema version off 1.
 | the wait retries only no socket file, a stale socket and a connection closed before the hello is answered; every other dial error, a refusal and a hello timeout fail at once; only the first sign-in waits | verified with fake listeners and an injected clock, in process | `tests/test_client_wait.py`, `tests/test_bridge_sessions.py` |
 | the socket check after a start, under real systemd 255 | seen passing on one real machine, once | `service start --apply` with the fixed build: both units active, then the connect to the node's socket succeeded; the failing case was not staged |
 | a stop during the wait, the socket check's failing case and the retry rules on a real machine | NOT VERIFIED | not staged: starting the bridge unit also starts its node, so the bridge waits for a fraction of a second only |
+| the optional units are off unless asked; no unit holds a password or key; an env file wider than 0600 is refused; the web unit names a Unix socket; start and stop order covers them | verified against the rendered units and the CLI with a recording fake `systemctl`; the programs do not exist yet, so a real start is NOT VERIFIED | `tests/test_service_optional_units.py` |
+| a failed connection is described without a password or connection string | verified for the helper only; wiring into the database code is NOT VERIFIED | `tests/test_service_optional_units.py` |
 | the units carry `--as <bridge agent>`, `--listen` when given, and a required `EnvironmentFile`; `install` warns about a missing or open `bridge.env` | verified against the rendered units and the CLI | `tests/test_service_units.py` |
 | `start`, `upgrade` and `rollback` check `is-active` after `--settle` seconds, then that the node's socket accepts a connection; a failed check puts `current` back | verified against a recording fake `systemctl` and a test socket that accepts (or none) | `tests/test_service_units.py`, `tests/test_service_upgrade.py` |
 | `culture-chat bridge run` as the unit's command, under real systemd | seen | the bridge unit ran `bridge run` as its command on one real machine, and read `activating` while its node was down; same record |
