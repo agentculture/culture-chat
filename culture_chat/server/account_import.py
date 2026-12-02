@@ -150,6 +150,7 @@ def _apply(data: dict[str, Any], nick: str, raw: dict[str, Any], report: dict[st
             entry.update(_entry(raw, node))
             changed.append("secret")
         entry.pop("bridge", None)  # an imported account is never a bridge identity
+        entry.pop("web", None)  # nor the web program's account
         for key in ("state", "role"):
             if entry.get(key) != raw[key]:
                 entry[key] = raw[key]

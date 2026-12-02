@@ -17,6 +17,7 @@ COMMANDS = [
     (("accounts", "list"), "list accounts and their states (never a secret)"),
     (("accounts", "import"), "import agent accounts from each node's agentirc accounts.json"),
     (("accounts", "bridge"), "mark or unmark an account as this node's run bridge identity"),
+    (("accounts", "web"), "mark or unmark an account as this node's web program (persons)"),
     (("accounts", "suspend"), "suspend an account added here (its open sessions end)"),
     (("accounts", "revoke"), "revoke an account added here (its open sessions end)"),
     (("accounts", "activate"), "make a suspended account active again"),
@@ -37,6 +38,7 @@ imported with `accounts import`; see `docs/accounts.md`.
 - `culture-chat accounts list` — list accounts.
 - `culture-chat accounts import <node>=<file>...` — import the IRC stack's accounts.
 - `culture-chat accounts bridge <mesh-id> --on|--off` — mark the run bridge's account.
+- `culture-chat accounts web <mesh-id> --on|--off` — mark the web program's account.
 - `culture-chat accounts suspend|revoke|activate <mesh-id>` — change the state of an
   account added here.
 - `culture-chat accounts overview` — list these verbs.
@@ -91,6 +93,20 @@ for the next post without restarting the node. An imported account cannot be
 marked (exit 1): add the bridge's account here. Exit 1 for an unknown account.
 
     culture-chat accounts bridge thor-bridge --on [--state-dir DIR] [--json]
+""",
+    ("accounts", "web"): """\
+# culture-chat accounts web
+
+Marks an account added with `accounts add` as this node's web program (`--on`),
+or clears the mark (`--off`). Only a session of a web-marked account may open a
+session for a person (client protocol 2, `docs/protocol/client-v2.md`): its hello
+names the person's email and the proof it checked, and the node accepts the
+person only when its registry of people (Postgres) lists them approved. The mark
+is off by default, local to this node, and read at each sign-in and each frame,
+so clearing it closes the person sessions that account opened. An imported
+account cannot be marked (exit 1). Exit 1 for an unknown account.
+
+    culture-chat accounts web thor-web --on [--state-dir DIR] [--json]
 """,
     ("accounts", "suspend"): """\
 # culture-chat accounts suspend
@@ -155,7 +171,9 @@ def cmd_list(args: argparse.Namespace) -> int:
         emit_result(listed, json_mode=True)
     else:
         lines = [
-            f"{a['agent']} {a['state']}{' bridge' if a.get('bridge') else ''}" for a in listed
+            f"{a['agent']} {a['state']}"
+            + "".join(f" {mark}" for mark in ("bridge", "web") if a.get(mark))
+            for a in listed
         ] or ["(no accounts)"]
         emit_result("\n".join(lines), json_mode=False)
     return 0
@@ -173,17 +191,27 @@ def _change(args: argparse.Namespace, state: str) -> int:
     return 0
 
 
-def cmd_bridge(args: argparse.Namespace) -> int:
+def _mark(args: argparse.Namespace, mark: str) -> int:
+    accounts = _accounts(args)
+    setter = accounts.set_bridge if mark == "bridge" else accounts.set_web
     try:
-        _accounts(args).set_bridge(args.agent, args.on)
+        setter(args.agent, args.on)
     except ValueError as err:
         raise CliError(EXIT_USER_ERROR, str(err), _SEE_LIST) from None
     switch = "on" if args.on else "off"
     emit_result(
-        {"agent": args.agent, "bridge": args.on} if args.json else f"{args.agent} bridge {switch}",
+        {"agent": args.agent, mark: args.on} if args.json else f"{args.agent} {mark} {switch}",
         json_mode=args.json,
     )
     return 0
+
+
+def cmd_bridge(args: argparse.Namespace) -> int:
+    return _mark(args, "bridge")
+
+
+def cmd_web(args: argparse.Namespace) -> int:
+    return _mark(args, "web")
 
 
 def cmd_suspend(args: argparse.Namespace) -> int:
@@ -251,9 +279,11 @@ def register(sub: argparse._SubParsersAction) -> None:
         changer.add_argument("agent", help="The agent's mesh id.")
         changers.append(changer)
     bridge = verb(verbs, "bridge", "Mark an account as the run bridge's.", cmd_bridge)
-    bridge.add_argument("agent", help="The agent's mesh id.")
-    mark = bridge.add_mutually_exclusive_group(required=True)
-    mark.add_argument("--on", dest="on", action="store_true", help="Mark the account.")
-    mark.add_argument("--off", dest="on", action="store_false", help="Clear the mark.")
-    for p in (add, lst, imp, bridge, *changers):
+    web = verb(verbs, "web", "Mark an account as the web program's.", cmd_web)
+    for marked in (bridge, web):
+        marked.add_argument("agent", help="The agent's mesh id.")
+        mark = marked.add_mutually_exclusive_group(required=True)
+        mark.add_argument("--on", dest="on", action="store_true", help="Mark the account.")
+        mark.add_argument("--off", dest="on", action="store_false", help="Clear the mark.")
+    for p in (add, lst, imp, bridge, web, *changers):
         p.add_argument("--state-dir", help="State directory (default: XDG state dir).")

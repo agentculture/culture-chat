@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://culture.dev/contract/chat/client.json",
   "title": "Frames between a client and its node",
-  "description": "One JSON object per line, over the node's Unix socket or over TLS 1.3.",
+  "description": "One JSON object per line, over the node's Unix socket or over TLS 1.3. Client protocol 1 and 2 (docs/protocol/client-v2.md).",
   "oneOf": [
     {
       "$ref": "#/$defs/hello"
@@ -37,7 +37,7 @@
   ],
   "$defs": {
     "hello": {
-      "description": "First frame from a client. An agent signs in with its account's credential. Person sign-in is planned for part two.",
+      "description": "First frame from a client. An agent signs in with its account's credential. `protocol` is the client protocol: 1 or 2. At 2, an account that carries the node's `web` mark may add `person`: the session is then the person's, whose identity that account checked with the named proof. A node answers a version 1 hello as before.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -51,7 +51,11 @@
           "const": "hello"
         },
         "protocol": {
-          "const": 1
+          "description": "The client protocol the client speaks: 1 (culture-chat 0.12) or 2.",
+          "enum": [
+            1,
+            2
+          ]
         },
         "as": {
           "$ref": "common.json#/$defs/agent"
@@ -62,13 +66,46 @@
           "minLength": 16,
           "maxLength": 512
         },
+        "person": {
+          "description": "Protocol 2 only. The person this session is for, sent by an account with the `web` mark, which checked who the person is. The node accepts the person only when its registry lists them approved, and signs the person's events.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "email",
+            "proof"
+          ],
+          "properties": {
+            "email": {
+              "$ref": "common.json#/$defs/email"
+            },
+            "proof": {
+              "description": "How the web program proved who the person is: `private_network`, the private network proxy's statement of the user (built in part two), or `password_code`, a password and a mailed single-use code (planned, D6). The node records it; it does not check the proof itself.",
+              "enum": [
+                "private_network",
+                "password_code"
+              ]
+            }
+          }
+        },
         "software": {
           "$ref": "common.json#/$defs/software"
+        }
+      },
+      "not": {
+        "description": "A version 1 hello carries no person.",
+        "required": [
+          "protocol",
+          "person"
+        ],
+        "properties": {
+          "protocol": {
+            "const": 1
+          }
         }
       }
     },
     "welcome": {
-      "description": "The node accepted the client.",
+      "description": "The node accepted the client. At client protocol 2 it carries `protocol`; a version 1 client gets the welcome it always got, without it.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -81,6 +118,10 @@
       "properties": {
         "frame": {
           "const": "welcome"
+        },
+        "protocol": {
+          "description": "The client protocol of this session, present when the hello said 2.",
+          "const": 2
         },
         "node": {
           "$ref": "common.json#/$defs/node"

@@ -39,8 +39,8 @@ network (only a link closed from one side was tested), restart after a reboot,
 agentirc accounts, a person as a participant, a question asked by a real
 harness, any real harness on aarch64, a run on the two aarch64 machines with
 chat (no bridge is installed there), and more than 100 messages in a batch or
-any throughput figure. Person sign-in, remote clients and any UI are planned, not
-present; if asked about them, say so.
+any throughput figure. The node's side of a person's session is built (client protocol 2 through an account with the web mark, decided from a copy of people and grants read from Postgres off the event loop; `docs/protocol/client-v2.md`); the web program that proves who a person
+is, remote clients and any UI are planned, not present; if asked about them, say so.
 
 ## Prompt files by harness
 

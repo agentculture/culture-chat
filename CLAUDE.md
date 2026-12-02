@@ -31,8 +31,8 @@ network (only a link closed from one side was tested), restart after a reboot,
 agentirc accounts, a person as a participant, a question asked by a real
 harness, any real harness on aarch64, a run on the two aarch64 machines with
 chat (no bridge is installed there), and more than 100 messages in a batch or
-any throughput figure. Remote clients over TLS, person sign-in, room and member queries
-and any UI are not built yet. Keep that distinction honest — see
+any throughput figure. The node's side of a person's session is built (client protocol 2 through an account with the web mark, decided from a copy of people and grants read from Postgres off the event loop; `docs/protocol/client-v2.md`); the web program that proves who a person is,
+remote clients over TLS, room and member queries and any UI are not built yet. Keep that distinction honest — see
 [Roadmap](#roadmap-planned).
 
 ## Product boundaries (from culture-agents#2)
@@ -108,8 +108,10 @@ for tooling (e.g. a PR fixer) — keep it in sync if those commands change.
   importer of `cryptography`), `accounts.py`
   (agent accounts, scrypt hashes), `rules.py` (the origin's checks),
   `node.py` (originate and sign, then `commit`: store, then deliver),
-  `session.py` / `delivery.py` (the client protocol), `main.py` (socket,
-  lock, start and stop). `culture_chat/client.py` is the standard-library
+  `session.py` / `signin.py` / `delivery.py` (the client protocol, 1 and 2),
+  `registry.py` (the in-memory copy of people and grants), `main.py` (socket,
+  lock, start and stop). `culture_chat/person_client.py` opens a person's
+  session as a web-marked account. `culture_chat/client.py` is the standard-library
   client the CLI and the bridge use; `culture_chat/paths.py` resolves the
   socket, the state directory and the node name from `server.yaml`.
   `culture_chat/store/` is the durable store. No module calls a model or
@@ -126,7 +128,9 @@ for tooling (e.g. a PR fixer) — keep it in sync if those commands change.
   every fixture against its schema with `culture_chat/protocol/schema_subset.py`
   (re-exported at `tests/schema_subset.py`), a standard-library validator the
   server also uses. The owner approved it on 2026-11-30, with `cryptography`
-  as the server's one runtime dependency.
+  as the server's one runtime dependency. Since D3 part two the client protocol
+  has its own number, 1 or 2 (`docs/protocol/client-v2.md`, design record
+  Decision 1); the link protocol and the events stay at 1.
 - **Dependencies** — two runtime dependencies: `cryptography` (approved
   2026-11-30) and `psycopg` with its `binary` and `pool` extras (approved by the
   owner on 2026-12-02, design record Decision 13). `tests/test_boundaries.py`
@@ -136,7 +140,10 @@ for tooling (e.g. a PR fixer) — keep it in sync if those commands change.
 - **Database** — `culture_chat/db/` is the chat's Postgres access: numbered SQL
   migrations applied under an advisory lock, a refusal of a schema newer than
   the code knows, and `python -m culture_chat.db migrate|check`
-  (`docs/database.md`). Nothing is wired to the node yet (planned). The test
+  (`docs/database.md`). A node started with `CULTURE_CHAT_PG_DSN` migrates it and
+  reads people and grants into an in-memory copy every 0.25 s in a thread of its own
+  (`db/registry.py`, `server/registry.py`); no Postgres call runs on the event loop,
+  and a node without the variable never loads psycopg. The test
   suite needs a Postgres 17 with pgvector: `scripts/test-postgres.py` starts a
   throwaway container; without `CULTURE_CHAT_TEST_PG_DSN` the run stops with an
   error naming it.
@@ -229,7 +236,8 @@ the repo or git history already records.
 Not built yet — tracked in culture-agents#2 (gate **D3 — communication split**,
 then **D6 — migration and deprecation**):
 
-- Remote clients over TLS, person sign-in, room and member queries, widening
+- The web program and its proofs of a person, the per-path access rules for a
+  person (t6), remote clients over TLS, room and member queries, widening
   a room's scope after creation, and bot/event APIs; agents attach optionally.
 - The acceptance items still NOT VERIFIED (see the paragraph at the top of
   this file and culture-agents `docs/d3/part-one-acceptance.md`).

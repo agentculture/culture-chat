@@ -1,0 +1,9 @@
+{
+  "frame": "hello",
+  "protocol": 3,
+  "as": {
+    "kind": "agent",
+    "id": "thor-culture-chat"
+  },
+  "credential": "example-credential-placeholder"
+}

@@ -79,10 +79,10 @@ and no message quotes it.
 **Failure text.** `culture_chat/service/redact.py` turns a connection failure
 into `ClassName: text` with every URL, `user:secret@host` pair and
 `password=...`-style value replaced, and any secret the caller knows removed
-wherever it appears. `service` prints every apply failure through it. The
-database package is built in another worktree; calling the helper from the
-database connection code, its log lines and `doctor` is left to the merge
-(NOT VERIFIED until then).
+wherever it appears. `service` prints every apply failure through it, and so
+do the database connection code and the node's log line when it cannot read the
+registry of people (`culture_chat/db/connect.py`). `doctor` does not report on the
+database yet (planned).
 
 Both units name `<root>/current/bin/culture-chat`. `current` is a symlink onto a
 release, so an upgrade changes what the units run without rewriting them. The
@@ -217,7 +217,7 @@ inserts would not fill, or moves the schema version off 1.
 | the socket check after a start, under real systemd 255 | seen passing on one real machine, once | `service start --apply` with the fixed build: both units active, then the connect to the node's socket succeeded; the failing case was not staged |
 | a stop during the wait, the socket check's failing case and the retry rules on a real machine | NOT VERIFIED | not staged: starting the bridge unit also starts its node, so the bridge waits for a fraction of a second only |
 | the optional units are off unless asked; no unit holds a password or key; an env file wider than 0600 is refused; the web unit names a Unix socket; start and stop order covers them | verified against the rendered units and the CLI with a recording fake `systemctl`; the programs do not exist yet, so a real start is NOT VERIFIED | `tests/test_service_optional_units.py` |
-| a failed connection is described without a password or connection string | verified for the helper only; wiring into the database code is NOT VERIFIED | `tests/test_service_optional_units.py` |
+| a failed connection is described without a password or connection string | verified for the helper and for the node's read of the registry | `tests/test_service_optional_units.py`, `tests/test_db_registry_reader.py` |
 | the units carry `--as <bridge agent>`, `--listen` when given, and a required `EnvironmentFile`; `install` warns about a missing or open `bridge.env` | verified against the rendered units and the CLI | `tests/test_service_units.py` |
 | `start`, `upgrade` and `rollback` check `is-active` after `--settle` seconds, then that the node's socket accepts a connection; a failed check puts `current` back | verified against a recording fake `systemctl` and a test socket that accepts (or none) | `tests/test_service_units.py`, `tests/test_service_upgrade.py` |
 | `culture-chat bridge run` as the unit's command, under real systemd | seen | the bridge unit ran `bridge run` as its command on one real machine, and read `activating` while its node was down; same record |

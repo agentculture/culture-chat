@@ -14,10 +14,17 @@ On top of the rooms, a participant always receives:
 
 ``node.start`` belongs to no room and is not sent to clients. A type this
 version does not know (a later 1.x) is stored but never delivered.
+
+For a person's session, an event of a room is sent only while the person holds a grant for
+the room in the node's copy of the registry (``may_see``, read at each event, so a revoked
+grant stops delivery with the next refresh of the copy). The other paths above (the person's
+own events, mentions, presence) do not consult the grants yet; the rule for every path and
+every event type is the next task's (t6).
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from culture_chat.protocol.contract import EVENT_TYPES
@@ -25,12 +32,22 @@ from culture_chat.store import Store
 
 DELIVERED_TYPES = frozenset(EVENT_TYPES) - {"node.start"}
 
+#: Whether the session may be sent an event of this room now (a person's grants).
+MaySee = Callable[[str | None], bool]
+
 
 class Subscription:
-    def __init__(self, store: Store, participant: dict[str, Any], rooms: list[str] | None):
+    def __init__(
+        self,
+        store: Store,
+        participant: dict[str, Any],
+        rooms: list[str] | None,
+        may_see: MaySee | None = None,
+    ):
         self.store = store
         self.participant = participant
         self.rooms = set(rooms) if rooms else None
+        self.may_see = may_see
 
     def _rooms(self) -> set[str]:
         """The rooms this session follows now: the named ones it is still a member of."""
@@ -52,5 +69,7 @@ class Subscription:
             return who == me or bool(self._rooms() & self.store.rooms_of(who))
         room = event["id"] if etype == "room.create" else event.get("room")
         if self.rooms is not None and room not in self.rooms:
+            return False
+        if self.may_see is not None and not self.may_see(room):
             return False
         return self.store.is_member(room, me)

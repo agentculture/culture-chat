@@ -6,11 +6,24 @@ vectors of messages, in Postgres with pgvector. The node's signed message log st
 its own store (`culture_chat/store/`) and is not here.
 
 **What is built today:** the database access package `culture_chat/db/`, its
-migrations, the program `python -m culture_chat.db`, and the tests below. **Not built
-yet (planned):** no part of the node, the CLI or a service unit connects to the
-database; the web, embed and compact programs do not exist; the database roles per
-program, the environment file for the units, and the status and doctor reports are
-later work.
+migrations, the program `python -m culture_chat.db`, the node's read of people and
+grants, and the tests below. **Not built yet (planned):** the web, embed and compact
+programs do not exist; the database roles per program and the status and doctor reports
+are later work.
+
+## The node
+
+A node started with `CULTURE_CHAT_PG_DSN` (in a service, from `<state>/db.env`, which
+`service install --database` names) connects to the database, applies the migrations
+under the advisory lock on its first connection, and then reads `people` and `grants`
+every 0.25 seconds into an in-memory copy (`culture_chat/db/registry.py`, read in a thread
+of its own; `culture_chat/server/registry.py` holds the copy). It never calls Postgres on
+its event loop. What it decides from the copy, and what happens while Postgres cannot be
+read (open person sessions go on for at most 10 minutes, new ones are refused, agents and
+links are not affected), is in [`protocol/client-v2.md`](protocol/client-v2.md). A failure
+is logged once, as one line without the address or password, and again when the database
+answers. A node started without the variable never loads psycopg and refuses every
+person, saying it has no database.
 
 ## The dependency
 

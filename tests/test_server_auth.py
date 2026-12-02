@@ -142,12 +142,12 @@ def _raw_first_answer(node, payload: bytes) -> dict:
 
 def test_a_hello_of_another_protocol_version_is_refused() -> None:
     with running_node() as node:
-        hello = {"frame": "hello", "protocol": 2, "as": {"kind": "agent", "id": "thor-alice"}}
+        hello = {"frame": "hello", "protocol": 3, "as": {"kind": "agent", "id": "thor-alice"}}
         answer = _raw_first_answer(node, json.dumps(hello).encode() + b"\n")
         assert answer == {
             "frame": "error",
             "code": "unsupported_version",
-            "detail": "this node speaks protocol 1",
+            "detail": "this node speaks client protocol 1 and 2",
         }
 
 

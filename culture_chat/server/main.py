@@ -22,6 +22,7 @@ from culture_chat.protocol.framing import MAX_LINE
 from culture_chat.server.accounts import Accounts, AccountsFileError
 from culture_chat.server.keys import NodeKey
 from culture_chat.server.node import Node
+from culture_chat.server.registry import Registry
 from culture_chat.server.session import Session
 from culture_chat.store import Store, StoredEvent
 from culture_chat.store.projection import pkey
@@ -37,6 +38,10 @@ class Config:
     socket: Path
     state: Path
     listen: str | None = None  # links to other nodes: <ip>:<port>, off when None
+    #: The chat database (people and grants), or ``None``: then no person is signed in.
+    database: str | None = None
+    #: Shorter registry timings for tests (``registry.settings``); the defaults otherwise.
+    registry_settings: dict[str, float] | None = None
 
     @property
     def key_path(self) -> Path:
@@ -54,9 +59,13 @@ class Config:
 class Server:
     """The live node: its sessions, by participant, and the hooks the node calls."""
 
-    def __init__(self, node: Node, accounts: Accounts):
+    def __init__(self, node: Node, accounts: Accounts, registry: Registry | None = None):
         self.node = node
         self.accounts = accounts
+        #: The copy of people and grants; ``None`` on a node with no database.
+        self.registry = registry
+        if registry is not None:
+            registry.listeners.append(self.enforce_people)
         self.sessions: set[Session] = set()
         self.stopping = False
         #: ``False`` while the accounts file is usable; else the key (inode, mtime, size)
@@ -106,6 +115,40 @@ class Server:
             _log("the accounts file is valid again; account states are enforced")
         return state == "active"
 
+    def why_stop(self, session: Session) -> tuple[str, str] | None:
+        """Why a signed-in session may not go on, as (code, detail); ``None`` when it may.
+
+        Run for every frame and by the watchers. For a person it reads the web mark (one
+        ``stat``, like the account's state) and the registry copy (no I/O), never Postgres.
+        """
+        if not self.still_active(session.agent):
+            return "suspended", "the account is no longer active"
+        email = session.person
+        if email is None:
+            return None
+        try:
+            web = self.accounts.is_web(session.agent)
+        except AccountsFileError as err:  # as for the state: no session closed over it
+            self.accounts_unusable(err)
+            web = True
+        if not web:
+            return "not_permitted", "the account no longer carries the web mark"
+        registry = self.registry
+        if registry is None or registry.expired:
+            return "unauthenticated", "the node could not read the registry of people in time"
+        if not registry.approved(email):
+            return "suspended", "the person is no longer approved"
+        return None
+
+    def enforce_people(self) -> None:
+        """End every person session the registry copy no longer allows (on the loop)."""
+        for session in tuple(self.sessions):
+            if session.person is None:
+                continue
+            stop = self.why_stop(session)
+            if stop is not None:
+                _close(session, *stop)
+
     def accounts_unusable(self, err: AccountsFileError) -> None:
         """Log that the accounts file cannot be used, once per version of the file."""
         if self._unusable != err.key:  # False never equals a key, so the first is logged
@@ -121,16 +164,16 @@ class Server:
             s
             # A snapshot: this runs in an executor thread while the loop edits the set.
             for s in tuple(self.sessions)
-            if s.participant is not None and not self.still_active(s.agent)
+            if s.participant is not None and self.why_stop(s) is not None
         ]
 
     async def enforce_accounts(self) -> None:
-        """End the open session of every account that is no longer active (protocol: hello)."""
+        """End the open session of every account no longer active, or no longer web-marked."""
         loop = asyncio.get_running_loop()
         for session in await loop.run_in_executor(None, self._inactive):
-            session.error("suspended", "the account is no longer active")
-            session.end("suspended: the account is no longer active")
-            session.writer.close()
+            stop = self.why_stop(session)
+            if stop is not None:
+                _close(session, *stop)
 
     async def watch_accounts(self, every: float = 0.5) -> None:
         """Check the accounts file when it changes; a state change must not wait for a frame."""
@@ -162,6 +205,21 @@ class Server:
 
 def _log(line: str) -> None:
     print(f"culture-chat: {line}", file=sys.stderr, flush=True)
+
+
+def _close(session: Session, code: str, detail: str) -> None:
+    session.error(code, detail)
+    session.end(f"{code}: {detail}")
+    session.writer.close()
+
+
+def _registry(config: Config) -> Registry | None:
+    """The registry copy when the node has a database; psycopg is loaded only then."""
+    if not config.database:
+        return None
+    from culture_chat.db.registry import RegistryReader
+
+    return Registry(RegistryReader(config.database), **(config.registry_settings or {}))
 
 
 def _lock(state: Path) -> int:
@@ -218,7 +276,8 @@ async def _serve(config: Config, on_ready: Callable[[dict[str, Any]], None]) -> 
 
 async def _listen(config: Config, node: Node, on_ready: Callable[[dict[str, Any]], None]) -> None:
     node.start()
-    server = Server(node, Accounts(config.accounts_path))
+    registry = _registry(config)
+    server = Server(node, Accounts(config.accounts_path), registry)
     old = os.umask(0o177)
     try:
         listener = await asyncio.start_unix_server(
@@ -230,6 +289,7 @@ async def _listen(config: Config, node: Node, on_ready: Callable[[dict[str, Any]
     links = await _start_links(config, node, listener)
     stop = asyncio.Event()
     watcher = asyncio.create_task(server.watch_accounts())
+    refresher = asyncio.create_task(registry.run()) if registry is not None else None
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
@@ -246,6 +306,8 @@ async def _listen(config: Config, node: Node, on_ready: Callable[[dict[str, Any]
         await stop.wait()
     finally:
         watcher.cancel()
+        if refresher is not None:
+            refresher.cancel()
         listener.close()
         server.stop()
         if links is not None:
