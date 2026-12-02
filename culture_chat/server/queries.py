@@ -9,6 +9,8 @@ second copy of the rule:
 - a room: :func:`culture_chat.server.access.may_see` (``Reach.room_ok``), the test of every
   send, subscribe and delivery; a room the asker may not see is answered exactly as a room
   that does not exist (``not_permitted``, the same detail), as ``subscribe`` answers it;
+- whether the asker may write in a room (``writable``): :func:`culture_chat.server.access.may_send`
+  (``Reach.send_ok``), the test of every send;
 - presence: :meth:`culture_chat.server.delivery.Subscription.sees_presence`, the test that
   decides which ``presence.update`` events a session is sent.
 
@@ -142,6 +144,7 @@ async def _rooms(session: Session, after: str | None, limit: int) -> tuple[list[
             "home": room["home"],
             "archived": room["archived"] is True,
             "joined": store.is_member(room_id, me),
+            "writable": access.may_send(session, room_id),
         }
         for field in ("title", "topic"):
             if room[field] is not None:

@@ -30,8 +30,20 @@ def add_person(conn, email: str, state: str = "approved", rooms: tuple[str, ...]
         grant(conn, email, room)
 
 
-def grant(conn, email: str, room: str) -> None:
-    conn.execute("INSERT INTO grants (email, room) VALUES (%s, %s)", (email, room))
+def grant(conn, email: str, room: str, level: str | None = None) -> None:
+    """A grant; with no ``level`` the column's default (``write``) applies."""
+    if level is None:
+        conn.execute("INSERT INTO grants (email, room) VALUES (%s, %s)", (email, room))
+    else:
+        conn.execute(
+            "INSERT INTO grants (email, room, level) VALUES (%s, %s, %s)", (email, room, level)
+        )
+
+
+def set_level(conn, email: str, room: str, level: str) -> None:
+    conn.execute(
+        "UPDATE grants SET level = %s WHERE email = %s AND room = %s", (level, email, room)
+    )
 
 
 def revoke(conn, email: str, room: str) -> None:

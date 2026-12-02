@@ -14,12 +14,17 @@ applies them at the moment of each event, from its copy of the registry (no I/O)
    the rooms its person holds a grant for, and takes a mention only from that person: a
    message that mentions it from anyone else is not sent to it. Version 1 has no direct
    messages, so the rule is built for mentions only.
+   A grant has a level (owner's decision of 2026-12-02): ``read`` sees the room (delivery,
+   replay, subscribe, the query frames, presence) and sends nothing into it, ``write`` is
+   everything a grant allows; a personal agent is held to its person's level.
 4. **One registry feeds every surface**: every decision here and in ``rules.py`` reads
    the same copy, whichever program opened the session.
 
 A :class:`Reach` limits every delivery path (``delivery.Subscription``) and every send
-(``rules.Asker.may_use``); an agent with no owner has none and is limited only by the
-rooms' own rules, as in version 1.
+(``rules.Asker.may_use`` for the room, ``rules.Asker.may_send`` for its level); an agent with
+no owner has none and is limited only by the rooms' own rules, as in version 1. "May see" and
+"may send" are the two decisions of one :class:`Reach`, and no other module holds a copy of
+either.
 """
 
 from __future__ import annotations
@@ -47,9 +52,15 @@ class Reach:
     """The rooms a limited session may reach now, and whose mention it takes."""
 
     def __init__(
-        self, room_ok: Callable[[str | None], bool], mention_from: dict[str, Any] | None = None
+        self,
+        room_ok: Callable[[str | None], bool],
+        mention_from: dict[str, Any] | None = None,
+        send_ok: Callable[[str | None], bool] | None = None,
     ):
         self.room_ok = room_ok
+        #: Whether the session may send into a room: its grant is at level ``write``. Without a
+        #: level (a guest's sandbox), the room's own test.
+        self.send_ok = send_ok if send_ok is not None else room_ok
         #: For a personal agent: the only participant whose mention reaches it.
         self.mention_from = mention_from
 
@@ -82,7 +93,11 @@ def reach(session: Session) -> Reach | None:
     registry = server.registry
     if registry is None:  # no registry, no grants: a personal agent reaches no room
         return Reach(lambda room: False, mention_from)
-    return Reach(lambda room: registry.may_see(email, room), mention_from)
+    return Reach(
+        lambda room: registry.may_see(email, room),
+        mention_from,
+        lambda room: registry.may_send(email, room),
+    )
 
 
 def may_see(session: Session, room: str | None) -> bool:
@@ -90,6 +105,14 @@ def may_see(session: Session, room: str | None) -> bool:
     and the send rules (``Reach.room_ok``). An agent with no owner has no reach: every room."""
     limit = session.reach
     return True if limit is None else limit.room_ok(room)
+
+
+def may_send(session: Session, room: str | None) -> bool:
+    """Whether the session may send into ``room`` now: its grant is at level ``write``. The one
+    test the send rules (``Reach.send_ok``) and the ``rooms`` query's ``writable`` share. An
+    agent with no owner has no reach: the rooms' own rules decide, so it always may."""
+    limit = session.reach
+    return True if limit is None else limit.send_ok(room)
 
 
 def asker(session: Session) -> Asker:
@@ -103,6 +126,7 @@ def asker(session: Session) -> Asker:
         session.is_bridge if agent else _no,
         (lambda: _compactor(session)) if agent else _no,
         (lambda: creator(session) is not None) if not agent else _no,
+        limit.send_ok if limit is not None else None,
     )
 
 

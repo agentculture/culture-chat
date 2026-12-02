@@ -18,9 +18,9 @@ from typing import Any
 
 from culture_chat.db import DatabaseError
 
-#: One row per person and grant; a person with no grant has one row with a NULL room.
+#: One row per person and grant; a person with no grant has one row with a NULL room and level.
 READ_SQL = (
-    "SELECT p.email, p.state, g.room FROM people p "
+    "SELECT p.email, p.state, g.room, g.level FROM people p "
     "LEFT JOIN grants g ON g.email = p.email ORDER BY p.email"
 )
 
@@ -41,13 +41,13 @@ class RegistryReader:
         self._dsn = dsn
         self._conn: Any = None
 
-    def __call__(self) -> list[tuple[str, str, str | None]]:
+    def __call__(self) -> list[tuple[str, str, str | None, str | None]]:
         from culture_chat.db.connect import describe
 
         try:
             if self._conn is None or self._conn.closed:
                 self._conn = self._open()
-            return [(r[0], r[1], r[2]) for r in self._conn.execute(READ_SQL).fetchall()]
+            return [(r[0], r[1], r[2], r[3]) for r in self._conn.execute(READ_SQL).fetchall()]
         except DatabaseError:
             self.close()
             raise
@@ -79,8 +79,11 @@ class RegistryReader:
                 pass
 
 
-#: One grant for a room's creator; the row may already be there (a retry, or an operator).
-GRANT_SQL = "INSERT INTO grants (email, room) VALUES (%s, %s) ON CONFLICT DO NOTHING"
+#: One grant for a room's creator, at level ``write``; the row may already be there (a retry,
+#: or an operator, whose level then stands).
+GRANT_SQL = (
+    "INSERT INTO grants (email, room, level) VALUES (%s, %s, 'write') ON CONFLICT DO NOTHING"
+)
 
 
 class GrantWriter:

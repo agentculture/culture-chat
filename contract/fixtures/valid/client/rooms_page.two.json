@@ -9,14 +9,16 @@
       "title": "General",
       "topic": "Everything",
       "archived": false,
-      "joined": true
+      "joined": true,
+      "writable": true
     },
     {
       "id": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.9",
       "name": "old",
       "home": "thor",
       "archived": true,
-      "joined": false
+      "joined": false,
+      "writable": false
     }
   ],
   "next": "0000001700000000.0000000000.thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.0000000009"

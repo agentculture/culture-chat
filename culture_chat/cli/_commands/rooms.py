@@ -83,7 +83,8 @@ Leaves a room, or, as its owner, removes `--participant`. Prints the event id.
 Lists the rooms this session may see (an agent with no owner: every room the node
 holds; a personal agent: those its person holds a grant for), one line each, and
 whether you joined it. With `--json` one array of rooms (`id`, `name`, `home`,
-`title`, `topic`, `archived`, `joined`). Reads every page the node sends; a page holds
+`title`, `topic`, `archived`, `joined`, and `writable`: whether you may send into it, false
+for a room you may only read). Reads every page the node sends; a page holds
 at most 200 rooms.
 
 {_SIGN_IN}

@@ -67,10 +67,12 @@ matches no room, or more than one, is not carried: it is counted, and its room n
 (`rooms.no_room`, `rooms.ambiguous`) so you can create the room and run the import again;
 the import is idempotent, so the later run carries what the first could not. `--room-map
 FILE` (a JSON object of channel to room id) overrides the rule for the channels it names,
-and its value is written as it is; when it names every channel, no node is asked. Read
-grants, grants of other kinds, and channels that map to nothing or to the same name are
-not carried and are counted in the report. The import on real data is NOT VERIFIED until
-the owner provides a copy.
+and its value is written as it is; when it names every channel, no node is asked. A grant
+keeps its level: irc-lens `read` is carried as `read` (the person sees the room and sends
+nothing into it), `write` and `ask` as `write`; a changed level is applied on the next run, and
+the report counts the grants carried per level. Grants of other kinds, and channels that map
+to nothing or to the same name, are not carried and are counted in the report. The import on
+real data is NOT VERIFIED until the owner provides a copy.
 
     culture-chat people import --from FILE [--as ID --credential-file F --socket S]
         [--room-map FILE] [--dry-run] [--list] [--json]
@@ -168,7 +170,8 @@ def cmd_import(args: argparse.Namespace) -> int:
     lines = [
         ("dry run (nothing written): " if args.dry_run else "")
         + f"people added {p['added']}, updated {p['updated']}, unchanged {p['unchanged']}",
-        f"grants added {g['added']}, unchanged {g['unchanged']}, not carried {g['not_carried']} "
+        f"grants added {g['added']}, updated {g['updated']}, unchanged {g['unchanged']}, "
+        f"carried by level {g['carried_by_level']}, not carried {g['not_carried']} "
         f"{g['not_carried_by_reason']}, in the registry but not in the copy "
         f"{g['absent_from_source']}",
         f"consents added {c['added']}, unchanged {c['unchanged']}, not carried {c['not_carried']}",

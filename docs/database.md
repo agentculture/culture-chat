@@ -55,13 +55,17 @@ never load it: a test imports them in a fresh process and finds no psycopg modul
 - `0001_registry_and_vectors.sql` holds the tables later work builds on:
   - `people`: a person keyed by email, with a state (`approved`, `invited`, `removed`,
     `banned` or `deleted`);
-  - `grants`: one row per person and room;
+  - `grants`: one row per person and room, with its `level` (`read` or `write`);
   - `web_sessions`: a browser session of the web program, kept as a hash of its secret
     with its end time;
   - `vectors`: one 256-dimension vector per message id, with its room and model. There
     is no similarity index (HNSW or IVFFlat): vectors are read by room for a drawing,
     never searched, and on the shared server such an index would compete for memory. A
     plain index on room serves the read by room.
+- `0003_grant_level.sql` adds `grants.level`, `read` or `write` (a check constraint, not
+  null, default `write`, so every grant that existed keeps what it allowed). `read` sees a room and
+  sends nothing into it (`protocol/client-v2.md`, "A grant's level"). The node reads it with
+  the rest of the registry; a change of level reaches open sessions within one refresh.
 - `0002_consents.sql` adds `consents`: the terms and privacy versions a person accepted, the
   training choice and the time, written by the import ([`people-import.md`](people-import.md)).
 - The first migration runs `CREATE EXTENSION IF NOT EXISTS vector`. Where the chat's

@@ -99,8 +99,16 @@ def test_rooms_lists_every_room_with_whether_the_agent_joined() -> None:
                 "topic": "Things",
                 "archived": False,
                 "joined": True,
+                "writable": True,  # an agent with no owner always may
             },
-            {"id": other, "name": "not-joined", "home": "thor", "archived": True, "joined": False},
+            {
+                "id": other,
+                "name": "not-joined",
+                "home": "thor",
+                "archived": True,
+                "joined": False,
+                "writable": True,
+            },
         ]
 
 

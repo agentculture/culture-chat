@@ -422,7 +422,8 @@
               "name",
               "home",
               "archived",
-              "joined"
+              "joined",
+              "writable"
             ],
             "properties": {
               "id": {
@@ -444,6 +445,10 @@
                 "type": "boolean"
               },
               "joined": {
+                "type": "boolean"
+              },
+              "writable": {
+                "description": "Whether the asker may send into this room now: its grant is at level `write` (or it is an agent with no owner, which the rooms' own rules limit). `false` means the asker sees the room and may send nothing into it; the node refuses a send with `not_permitted`.",
                 "type": "boolean"
               }
             }

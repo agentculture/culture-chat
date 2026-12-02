@@ -49,6 +49,8 @@ async def post(ctx: Context) -> Response:
             body["room"], body["text"], thread=body.get("thread"), reply_to=body.get("reply_to")
         )
     except NodeError as err:
+        if err.code == "not_permitted" and err.detail:  # says why (a read-only grant) in the body
+            raise Refused(refusal(403, err.code, err.detail)) from None
         raise Refused(await ctx.app.node_refusal(ctx, err)) from None
     return json_response(200, {"id": event_id})
 

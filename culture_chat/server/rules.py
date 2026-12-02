@@ -38,6 +38,15 @@ def _room(store: Store, room_id: str | None) -> dict[str, Any]:
     return room
 
 
+#: Said when a grant at level ``read`` is used to send (the asker already sees the room).
+READ_ONLY = "this grant is read-only: the room may be read, not written to"
+
+
+def _need_write(asker: Asker, room_id: str | None) -> None:
+    if asker.may_send is not None and not asker.may_send(room_id):
+        raise Refusal("not_permitted", READ_ONLY)
+
+
 def _scope_has_home(scope: dict[str, Any], home: str) -> None:
     if scope.get("mode") == "listed" and home not in scope.get("nodes", []):
         raise Refusal("invalid", f"a listed scope must include the room's home node {home}")
@@ -87,6 +96,9 @@ class Asker:
     #: Whether a person or personal agent may create a room now: its person is approved and the
     #: node has a registry to hold the grant (an agent with no owner needs neither).
     may_create: Callable[[], bool] = _no
+    #: Whether a person, personal agent or guest may send into a room now: its grant is at level
+    #: ``write`` (``access.Reach.send_ok``, the one rule); ``None`` for an agent.
+    may_send: Callable[[str | None], bool] | None = None
 
 
 def check(
@@ -119,6 +131,8 @@ def check(
         return
     if asker.may_use is not None and not asker.may_use(room_id):
         raise Refusal("not_permitted", "this session may not use that room")
+    if rule.write:  # the room is one the asker may see, so saying why leaks nothing
+        _need_write(asker, room_id)
     room = _room(store, room_id)
     _in_scope(node, room)
     rule.check(_Ask(store, node, asker, room, data))
@@ -167,8 +181,11 @@ def _check_join(ask: _Ask) -> None:
 
 
 def _check_leave(ask: _Ask) -> None:
-    if ask.data["participant"] != ask.sender and ask.room["owner"] != ask.sender:
+    if ask.data["participant"] == ask.sender:
+        return  # leaving is stopping to follow, which a reader may do
+    if ask.room["owner"] != ask.sender:
         raise Refusal("not_permitted", "only the participant or the room's owner removes it")
+    _need_write(ask.asker, ask.room["id"])  # removing another is a change to the room
 
 
 def _check_close(ask: _Ask) -> None:
@@ -241,6 +258,9 @@ class Rule(NamedTuple):
     room: bool  # whether it names a room (then the grant, the room and its scope are checked)
     check: Callable[[_Ask], None]
     mark: str | None = None  # an account mark the sender must carry: bridge or compactor
+    #: Whether a grant at level ``read`` is refused it: every type but the two that are only
+    #: membership (``member.join``, and ``member.leave``, which checks its own).
+    write: bool = True
 
 
 #: Every event type of the contract. A type with no entry is refused (``check``).
@@ -249,8 +269,8 @@ EVENT_RULES: dict[str, Rule] = {
     "room.create": Rule(_GRANTED, False, _check_create),
     "room.update": Rule(_GRANTED, True, _check_update),
     "room.scope": Rule(_GRANTED, True, _check_scope),
-    "member.join": Rule(_ANYONE, True, _check_join),
-    "member.leave": Rule(_ANYONE, True, _check_leave),
+    "member.join": Rule(_ANYONE, True, _check_join, write=False),
+    "member.leave": Rule(_ANYONE, True, _check_leave, write=False),
     "message.post": Rule(_ANYONE, True, _check_post),
     "thread.close": Rule(_GRANTED, True, _check_close),
     "presence.update": Rule(_ANYONE, False, _check_presence),

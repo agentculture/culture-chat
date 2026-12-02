@@ -24,6 +24,8 @@ def copy(tmp_path: Path) -> Path:
 
 
 #: The rooms the node holds, name to the ids of the rooms of that name (the ``rooms`` query).
+OPS, GENERAL = "thor.E1.7", "thor.E1.8"
+READ, WRITE = "read", "write"
 NODE_ROOMS = {"ops": ["thor.E1.7"], "general": ["thor.E1.8"]}
 
 
@@ -69,16 +71,79 @@ def test_counts_of_people_and_grants_match_before_and_after(copy: Path, pg_conn,
     assert after["people"] == before["people"]
     assert after["people_total"] == before["people_total"] == report["people"]["added"]
     carried = report["grants"]["added"]
-    assert after["grants"] == carried == 4
+    assert after["grants"] == carried == 5  # a read grant is carried too, as read
     assert carried + report["grants"]["not_carried"] == before["grants"]
     assert report["grants"]["not_carried_by_reason"] == {
-        "read_only_or_unknown_level": 1,
         "not_a_channel_grant": 1,
         "person_not_in_users": 1,
         "room_not_mapped": 3,
     }
     assert after["consents"] == 3
     assert report["consents"]["not_carried"] == 1
+
+
+def _levels(pg_conn) -> dict[tuple[str, str], str]:
+    rows = pg_conn.execute("SELECT email, room, level FROM grants").fetchall()
+    return {(email, room): level for email, room, level in rows}
+
+
+def test_read_is_carried_as_read_and_write_and_ask_as_write(copy: Path, pg_conn, pg_dsn) -> None:
+    report = _import(pg_dsn, copy)
+    assert _levels(pg_conn) == {
+        (lens.addr("ben"), OPS): WRITE,
+        (lens.addr("ben"), GENERAL): WRITE,  # ask
+        (lens.addr("cat"), GENERAL): READ,
+        (lens.addr(lens.BANNED_USER), GENERAL): WRITE,
+        (lens.addr("gus"), GENERAL): WRITE,
+    }
+    assert report["grants"]["carried_by_level"] == {READ: 1, WRITE: 4}
+    assert "read_only_or_unknown_level" not in report["grants"]["not_carried_by_reason"]
+
+
+def test_a_changed_level_in_the_source_is_applied_on_the_next_run(
+    copy: Path, pg_conn, pg_dsn
+) -> None:
+    _import(pg_dsn, copy)
+    con = sqlite3.connect(copy)
+    con.execute(
+        "UPDATE grants SET level='read' WHERE email=? AND resource='#Ops'", (lens.addr("ben"),)
+    )
+    con.execute(
+        "UPDATE grants SET level='ask' WHERE email=? AND resource='#general'", (lens.addr("cat"),)
+    )
+    con.commit()
+    again = _import(pg_dsn, copy)
+    assert again["grants"]["updated"] == 2
+    assert again["grants"]["added"] == 0
+    assert _levels(pg_conn)[(lens.addr("ben"), OPS)] == READ
+    assert _levels(pg_conn)[(lens.addr("cat"), GENERAL)] == WRITE
+    assert _import(pg_dsn, copy)["grants"]["updated"] == 0
+
+
+def test_two_channels_for_one_room_carry_the_higher_level(copy: Path, pg_conn, pg_dsn) -> None:
+    con = sqlite3.connect(copy)
+    con.execute(
+        "INSERT INTO grants VALUES (?, 'channel', '#Ops', 'read')", (lens.addr("cat"),)
+    )  # cat reads #Ops and #general, which the file below maps to one room
+    con.commit()
+    both = {"#Ops": GENERAL, "#general": GENERAL}
+    _import(pg_dsn, copy, overrides=both)
+    assert _levels(pg_conn)[(lens.addr("cat"), GENERAL)] == READ
+    con.execute(
+        "UPDATE grants SET level='write' WHERE email=? AND resource='#Ops'", (lens.addr("cat"),)
+    )
+    con.commit()
+    _import(pg_dsn, copy, overrides=both)
+    assert _levels(pg_conn)[(lens.addr("cat"), GENERAL)] == WRITE
+
+
+def test_an_unknown_level_is_carried_as_read_and_counted(copy: Path, pg_conn, pg_dsn) -> None:
+    con = sqlite3.connect(copy)
+    con.execute("UPDATE grants SET level='owner' WHERE email=?", (lens.addr("gus"),))
+    con.commit()
+    report = _import(pg_dsn, copy)
+    assert _levels(pg_conn)[(lens.addr("gus"), GENERAL)] == READ
+    assert report["grants"]["unknown_level_carried_as_read"] == 1
 
 
 def test_the_four_barred_people_cannot_sign_in_and_the_others_can(copy: Path, pg_conn, pg_dsn):
@@ -136,19 +201,20 @@ def test_no_password_hash_is_selected_or_reaches_postgres(copy: Path, pg_conn, p
 def test_a_second_import_changes_nothing(copy: Path, pg_conn, pg_dsn) -> None:
     _import(pg_dsn, copy)
     snapshot = pg_conn.execute(
-        "SELECT p.email, p.state, p.updated_at, g.room FROM people p LEFT JOIN grants g "
-        "USING (email) ORDER BY 1, 4"
+        "SELECT p.email, p.state, p.updated_at, g.room, g.level FROM people p "
+        "LEFT JOIN grants g USING (email) ORDER BY 1, 4"
     ).fetchall()
     consents = pg_conn.execute("SELECT id FROM consents ORDER BY id").fetchall()
     again = _import(pg_dsn, copy)
     assert again["people"] == {"added": 0, "updated": 0, "unchanged": lens.PEOPLE_TOTAL}
     assert again["grants"]["added"] == 0
+    assert again["grants"]["updated"] == 0
     assert again["consents"]["added"] == 0
     assert (
         snapshot
         == pg_conn.execute(
-            "SELECT p.email, p.state, p.updated_at, g.room FROM people p LEFT JOIN grants g "
-            "USING (email) ORDER BY 1, 4"
+            "SELECT p.email, p.state, p.updated_at, g.room, g.level FROM people p "
+            "LEFT JOIN grants g USING (email) ORDER BY 1, 4"
         ).fetchall()
     )
     assert consents == pg_conn.execute("SELECT id FROM consents ORDER BY id").fetchall()
@@ -227,15 +293,15 @@ def test_a_grant_for_a_room_the_node_lacks_is_listed_and_a_later_run_carries_it(
     first = _import(pg_dsn, copy, rooms={"general": ["thor.E1.8"]})  # no room "ops" yet
     assert first["rooms"]["no_room"] == ["ops"]
     assert first["grants"]["not_carried_by_reason"]["room_not_mapped"] == 4
-    assert first["grants"]["added"] == 3
+    assert first["grants"]["added"] == 4
     assert "@" not in json.dumps(first)
     second = _import(pg_dsn, copy)  # the operator created the room and ran it again
     assert second["rooms"]["no_room"] == []
     assert second["grants"]["added"] == 1
-    assert _registry(pg_dsn)["grants"] == 4
+    assert _registry(pg_dsn)["grants"] == 5
     third = _import(pg_dsn, copy)
     assert third["grants"]["added"] == 0
-    assert third["grants"]["unchanged"] == 4
+    assert third["grants"]["unchanged"] == 5
 
 
 def test_a_room_name_held_by_two_rooms_is_not_carried(copy: Path, pg_conn, pg_dsn) -> None:

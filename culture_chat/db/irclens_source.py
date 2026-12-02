@@ -25,9 +25,9 @@ from culture_chat.db import DatabaseError
 
 #: Most restrictive last: a person found in two places gets the later state of the two.
 STATE_ORDER = ("approved", "invited", "removed", "deleted", "banned")
-#: irc-lens levels that let a person send. ``read`` does not, and the chat's grants have no
-#: level, so a ``read`` grant is not carried (carrying it would let the person write).
-WRITE_LEVELS = frozenset({"write", "ask"})
+#: irc-lens' grant levels and the chat's level for each: ``read`` is read, and ``write`` and
+#: ``ask`` are write. A level this table lacks is carried as read (never as write) and counted.
+LEVELS = {"read": "read", "write": "write", "ask": "write"}
 ROOM_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 
 QUERIES = {
