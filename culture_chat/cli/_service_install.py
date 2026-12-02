@@ -13,13 +13,14 @@ from culture_chat.service.envfiles import (
     BRIDGE_ENV,
     DATABASE_ENV,
     GATEWAY_ENV,
+    WEB_ENV,
     EnvFileError,
     check_env_file,
 )
 
 #: The secret files each optional program names, by kind.
 OPTIONAL_ENV = {
-    "web": (DATABASE_ENV,),
+    "web": (DATABASE_ENV, WEB_ENV),
     "embed": (DATABASE_ENV, GATEWAY_ENV),
     "compact": (GATEWAY_ENV,),
 }

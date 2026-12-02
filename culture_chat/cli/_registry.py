@@ -35,6 +35,7 @@ GROUPS: tuple[str, ...] = (
     "bridge",
     "people",
     "database",
+    "web",
 )
 
 

@@ -42,6 +42,8 @@ chat (no bridge is installed there), and more than 100 messages in a batch or
 any throughput figure. The node's side of a person's session is built (client protocol 2 through an account with the web mark, decided from a copy of people and grants read from Postgres off the event loop, and the one grant the node writes itself, the creator's of a room an approved person or personal agent creates, also off it; with the four access rules applied on every delivery path and every send, a rule entry for every event type and frame, and the `run.notice` and `room.compaction` types in the contract (guests off; the personal-agent rule for mentions only); `docs/protocol/client-v2.md`); the run bridge tells a run's thread about replies with `run.notice`, each link's rewind points are kept on disk, and a node added to a room's scope later is given the room's history by a neighbour (design record Decisions 7 to 9; `docs/links.md`); the web program that proves who a person
 is, remote clients and any UI are planned, not present; if asked about them, say so.
 
+The web program's transport and sign-in are built (`culture-chat web`, `docs/web.md`): HTTP on a Unix socket only, the private network proof (off until the operator turns it on), Origin and Host checks on every changing request and every event stream, and one event stream per page. Its pages are not built, and nothing of it ran behind a real proxy or on a real phone (NOT VERIFIED).
+
 ## Prompt files by harness
 
 - **Claude Code** reads [`CLAUDE.md`](CLAUDE.md) — the fullest write-up.

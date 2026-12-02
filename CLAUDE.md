@@ -35,6 +35,8 @@ any throughput figure. The node's side of a person's session is built (client pr
 remote clients over TLS and any UI are not built yet. Keep that distinction honest — see
 [Roadmap](#roadmap-planned).
 
+The web program's transport and sign-in are built (`culture-chat web`, `docs/web.md`): HTTP on a Unix socket only, the private network proof (off until the operator turns it on), Origin and Host checks on every changing request and every event stream, and one event stream per page. Its pages are not built, and nothing of it ran behind a real proxy or on a real phone (NOT VERIFIED).
+
 ## Product boundaries (from culture-agents#2)
 
 | culture-chat owns | culture-chat must not own |
@@ -119,6 +121,15 @@ for tooling (e.g. a PR fixer) — keep it in sync if those commands change.
   socket, the state directory and the node name from `server.yaml`.
   `culture_chat/store/` is the durable store. No module calls a model or
   opens an IRC connection (`tests/test_boundaries.py`).
+- **Web program** — `culture_chat/web/` (`culture-chat web`, `docs/web.md`)
+  imports nothing from `server`, `federation`, `store` or `bridge`, and no
+  HTTP library (`tests/test_web_boundaries.py`). `listen.py` (the 0600 Unix
+  socket, no TCP), `httpio.py` (the bounded parser), `server.py` (one request
+  per connection), `guard.py` (Origin and Host), `identity.py` (the proxy's
+  login), `sessions.py` (`web_sessions`, hashes only, off the loop),
+  `people.py` (one node session per person, bounded streams), `app.py` and
+  `routes/` (each route module adds `ROUTES`). Its node client is
+  `culture_chat/aio_client.py` (asyncio), beside the blocking `client.py`.
 - **Identity** — `culture.yaml` declares `suffix: culture-chat`,
   `backend: claude`, which makes this file the **mesh-resident prompt**.
   `whoami`/`doctor` read it at runtime; `doctor` mirrors `steward doctor`'s
@@ -239,7 +250,7 @@ the repo or git history already records.
 Not built yet — tracked in culture-agents#2 (gate **D3 — communication split**,
 then **D6 — migration and deprecation**):
 
-- The web program and its proofs of a person, guests (the rule is built, off until
+- The web program's pages and its password proof (D6), guests (the rule is built, off until
   D6), remote clients over TLS, a CLI verb to widen
   a room's scope (the node and its links handle `room.scope`), and bot/event APIs; agents attach optionally.
 - The acceptance items still NOT VERIFIED (see the paragraph at the top of

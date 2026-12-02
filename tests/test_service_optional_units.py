@@ -35,7 +35,8 @@ def _secrets(tmp_path: Path) -> None:
     state.mkdir(exist_ok=True)
     (state / "db.env").write_text(f"CULTURE_CHAT_DATABASE_URL={DSN}\nPGPASSWORD={PASSWORD}\n")
     (state / "gateway.env").write_text(f"CULTURE_CHAT_GATEWAY_KEY={KEY}\n")
-    for name in ("db.env", "gateway.env"):
+    (state / "web.env").write_text(f"CULTURE_CHAT_AGENT=thor-web\nCULTURE_CHAT_CREDENTIAL={KEY}\n")
+    for name in ("db.env", "gateway.env", "web.env"):
         (state / name).chmod(0o600)
 
 
@@ -90,6 +91,8 @@ def test_units_name_secret_files_and_hold_no_password(tmp_path, monkeypatch) -> 
     compact = texts["culture-chat-compact-thor.service"]
     assert f"EnvironmentFile={state}/db.env\n" in server
     assert f"EnvironmentFile={state}/db.env\n" in web
+    assert f"EnvironmentFile={state}/web.env\n" in web  # the web account and its secret
+    assert "web.env" not in server + embed + compact
     assert f"EnvironmentFile={state}/db.env\n" in embed
     assert f"EnvironmentFile={state}/gateway.env\n" in embed
     assert f"EnvironmentFile={state}/gateway.env\n" in compact

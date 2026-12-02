@@ -50,26 +50,32 @@ the file is missing or its mode is not 0600.
 Three more programs have units, and none is installed unless `service install`
 is given its flag. A plain `install` writes the two units above and nothing else;
 `start`, `stop`, `uninstall` and `status` act on the units whose files exist.
-The programs themselves (`culture-chat web`, `embed`, `compact`) are built by
-other tasks of D3 part two; this section covers only their units, which
-`tests/test_service_optional_units.py` checks against the rendered text.
+`culture-chat web` is built ([`web.md`](web.md)); `embed` and `compact` are
+built by other tasks of D3 part two (planned). This section covers their units,
+which `tests/test_service_optional_units.py` checks against the rendered text.
 
 | Unit | Flag | Runs | Secret files it names |
 |------|------|------|-----------------------|
-| `culture-chat-web-<node>.service` | `--with-web` | `culture-chat web --listen-unix <web socket>` | `<state>/db.env` |
+| `culture-chat-web-<node>.service` | `--with-web` | `culture-chat web --listen-unix <web socket>` | `<state>/db.env`, `<state>/web.env` |
 | `culture-chat-embed-<node>.service` | `--with-embed` | `culture-chat embed` | `<state>/db.env`, `<state>/gateway.env` |
 | `culture-chat-compact-<node>.service` | `--with-compact` | `culture-chat compact` | `<state>/gateway.env` |
 
 Each follows the server (`After=` and `Wants=`, never `Requires=`) and carries
 `Environment=` for the node socket and the state directory. The web unit listens
 on a Unix socket (`--web-socket`, default `<state>/web.sock`), never a TCP port;
-how a person reaches it is the operator's proxy. The node's own unit names
+how a person reaches it is the operator's proxy. The program refuses to start
+when the socket's directory is wider than 0700, and makes the socket 0600. Its
+configuration (the page's public name and whether the private network proof
+is on; off by default) is `<state>/web.json`, which holds no secret
+([`web.md`](web.md)). The node's own unit names
 `<state>/db.env` only with `install --database`, so an install without a database
 is unchanged. Start order is server, bridge, web, embed, compact; stop is the
 reverse.
 
 **Secrets.** `db.env` holds the database address and password, `gateway.env`
-the model gateway's key, as `NAME=value` lines. A unit never holds either: not
+the model gateway's key, `web.env` the web program's account and its secret
+(`CULTURE_CHAT_AGENT=<the web-marked account>`, `CULTURE_CHAT_CREDENTIAL=...`),
+as `NAME=value` lines. A unit never holds either: not
 in the file, not on a command line. `install` checks only the mode of each file
 its units name: wider than 0600 is exit 1 with the path and the mode, before
 anything is written; missing is a warning (the unit will not start until the
@@ -217,7 +223,7 @@ inserts would not fill, or moves the schema version off 1.
 | the wait retries only no socket file, a stale socket and a connection closed before the hello is answered; every other dial error, a refusal and a hello timeout fail at once; only the first sign-in waits | verified with fake listeners and an injected clock, in process | `tests/test_client_wait.py`, `tests/test_bridge_sessions.py` |
 | the socket check after a start, under real systemd 255 | seen passing on one real machine, once | `service start --apply` with the fixed build: both units active, then the connect to the node's socket succeeded; the failing case was not staged |
 | a stop during the wait, the socket check's failing case and the retry rules on a real machine | NOT VERIFIED | not staged: starting the bridge unit also starts its node, so the bridge waits for a fraction of a second only |
-| the optional units are off unless asked; no unit holds a password or key; an env file wider than 0600 is refused; the web unit names a Unix socket; start and stop order covers them | verified against the rendered units and the CLI with a recording fake `systemctl`; the programs do not exist yet, so a real start is NOT VERIFIED | `tests/test_service_optional_units.py` |
+| the optional units are off unless asked; no unit holds a password or key; an env file wider than 0600 is refused; the web unit names a Unix socket; start and stop order covers them | verified against the rendered units and the CLI with a recording fake `systemctl`; a real start of the units is NOT VERIFIED (the web program itself is tested as a process in `tests/test_web_*.py`; embed and compact do not exist yet) | `tests/test_service_optional_units.py` |
 | a failed connection is described without a password or connection string | verified for the helper and for the node's read of the registry | `tests/test_service_optional_units.py`, `tests/test_db_registry_reader.py` |
 | the units carry `--as <bridge agent>`, `--listen` when given, and a required `EnvironmentFile`; `install` warns about a missing or open `bridge.env` | verified against the rendered units and the CLI | `tests/test_service_units.py` |
 | `start`, `upgrade` and `rollback` check `is-active` after `--settle` seconds, then that the node's socket accepts a connection; a failed check puts `current` back | verified against a recording fake `systemctl` and a test socket that accepts (or none) | `tests/test_service_units.py`, `tests/test_service_upgrade.py` |

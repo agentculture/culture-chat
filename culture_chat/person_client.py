@@ -4,7 +4,8 @@ Client protocol 2 (``docs/protocol/client-v2.md``): the web-marked account signs
 own secret and names the person and the proof it checked; the node accepts the person only
 when its registry lists them approved, and signs the person's events. Everything after the
 welcome is :class:`~culture_chat.client.Client`'s. The web program's own client, which does not
-block, is later work (planned); this one serves tests and simple tools. Standard library only.
+block, is ``culture_chat/aio_client.py``; this one serves tests and simple tools. Standard
+library only.
 """
 
 from __future__ import annotations

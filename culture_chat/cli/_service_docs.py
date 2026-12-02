@@ -71,11 +71,11 @@ Off unless asked: `--with-web`, `--with-embed`, `--with-compact` also write that
 program's unit (`culture-chat-<name>-<node>.service`). `--database` makes the
 server unit name `<state>/db.env` too. Secrets come only from `EnvironmentFile=`
 files of mode 0600 under the state directory: `db.env` (database address and
-password; web, embed, the server with `--database`) and `gateway.env` (the
-gateway key; embed, compact). `install` exits 1 on one wider than 0600, warns
-about a missing one, and never reads or prints a file's content. The web unit
-listens on a Unix socket (`--web-socket`, default `<state>/web.sock`), never a
-port.
+password; web, embed, the server with `--database`), `gateway.env` (the
+gateway key; embed, compact) and `web.env` (the web account and its secret).
+`install` exits 1 on one wider than 0600, warns about a missing one, and never
+reads or prints a file's content. The web unit listens on a Unix socket
+(`--web-socket`, default `<state>/web.sock`), never a port.
 
 {_COMMON}
     culture-chat service install --bridge-agent ID [--without-bridge] [--listen IP:PORT] \\

@@ -6,6 +6,8 @@ mode is checked, and no message quotes anything but the path and the mode.
 
 - ``db.env``: the database address and password (the node, ``web`` and ``embed``).
 - ``gateway.env``: the model gateway's key (``embed`` and ``compact``).
+- ``web.env``: the web program's account and its secret (``CULTURE_CHAT_AGENT``,
+  ``CULTURE_CHAT_CREDENTIAL``; ``web`` only).
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from pathlib import Path
 DATABASE_ENV = "db.env"
 GATEWAY_ENV = "gateway.env"
 BRIDGE_ENV = "bridge.env"
+WEB_ENV = "web.env"
 
 
 class EnvFileError(ValueError):

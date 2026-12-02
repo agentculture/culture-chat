@@ -36,6 +36,8 @@ chat (no bridge is installed there), and more than 100 messages in a batch or
 any throughput figure. The node's side of a person's session is built (client protocol 2 through an account with the web mark, decided from a copy of people and grants read from Postgres off the event loop, and the one grant the node writes itself, the creator's of a room an approved person or personal agent creates, also off it; with the four access rules applied on every delivery path and every send, a rule entry for every event type and frame, and the `run.notice` and `room.compaction` types in the contract (guests off; the personal-agent rule for mentions only); `docs/protocol/client-v2.md`) and its five query frames (`rooms`, `members`, `threads`, `presence`, `peers`, each limited to what the asker may see, `culture_chat/server/queries.py`); the web program that proves who a person is,
 remote clients over TLS and any UI are not built yet.
 
+The web program's transport and sign-in are built (`culture-chat web`, `docs/web.md`): HTTP on a Unix socket only, the private network proof (off until the operator turns it on), Origin and Host checks on every changing request and every event stream, and one event stream per page. Its pages are not built, and nothing of it ran behind a real proxy or on a real phone (NOT VERIFIED).
+
 The culture-chat protocol, version 1, is written in `docs/protocol/v1.md`
 with its JSON Schemas and fixtures in `contract/` (approved by the owner
 on 2026-11-30, with `cryptography` as the server's one runtime dependency).
