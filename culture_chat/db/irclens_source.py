@@ -95,9 +95,7 @@ def _clean(email: object) -> str:
     return str(email or "").strip().lower()
 
 
-def read_source(con: sqlite3.Connection) -> Source:
-    """Everything carried, mapped to the chat's states; what is not carried is counted in notes."""
-    src = Source()
+def _read_users(con: sqlite3.Connection, src: Source) -> None:
     notes = src.notes
     nick = "nickname" if "nickname" in _columns(con, "users") else "NULL"
     for email, state, nickname in _rows(con, "users", QUERIES["users"].format(nick=nick)):
@@ -115,6 +113,9 @@ def read_source(con: sqlite3.Connection) -> Source:
             "state": _worse(old["state"], mapped) if old else mapped,
             "nickname": (nickname or "") if not old else old["nickname"],
         }
+
+
+def _read_bans(con: sqlite3.Connection, src: Source) -> None:
     for (email,) in _rows(con, "bans"):
         email = _clean(email)
         if "@" not in email:
@@ -122,6 +123,13 @@ def read_source(con: sqlite3.Connection) -> Source:
             continue
         old = src.people.get(email, {"nickname": ""})
         src.people[email] = {"state": "banned", "nickname": old["nickname"]}
+
+
+def read_source(con: sqlite3.Connection) -> Source:
+    """Everything carried, mapped to the chat's states; what is not carried is counted in notes."""
+    src = Source()
+    _read_users(con, src)
+    _read_bans(con, src)
     for email, kind, resource, level in _rows(con, "grants"):
         src.grants.append((_clean(email), str(kind), str(resource), str(level)))
     for email, tos, privacy, ts, train in _rows(con, "consents"):
@@ -144,6 +152,32 @@ def load_room_map(path: str | Path | None) -> dict[str, str]:
     ):
         raise SourceError("the room mapping file must be a JSON object of channel to room")
     return data
+
+
+def _room_name(channel: str) -> str | None:
+    """The room name a ``#Name`` channel maps to, or ``None`` when it has no valid one."""
+    name = channel[1:] if channel.startswith("#") else channel
+    name = re.sub(r"[A-Z]", lambda m: m.group().lower(), name)
+    return name if ROOM_NAME.match(name) and channel.startswith("#") else None
+
+
+def _place(
+    name: str,
+    group: list[str],
+    ids: list[str],
+    mapped: dict[str, str],
+    reports: tuple[list[list[str]], list[str], list[str]],
+) -> None:
+    """Map one room name's channels to its room, or report why not (conflict, none, many)."""
+    conflicts, no_room, ambiguous = reports
+    if len(group) > 1:
+        conflicts.append(sorted(group))
+    elif not ids:
+        no_room.append(name)
+    elif len(ids) > 1:
+        ambiguous.append(name)
+    else:
+        mapped[group[0]] = ids[0]
 
 
 def map_rooms(
@@ -169,23 +203,16 @@ def map_rooms(
         if channel in overrides:
             mapped[channel] = overrides[channel]
             continue
-        name = channel[1:] if channel.startswith("#") else channel
-        name = re.sub(r"[A-Z]", lambda m: m.group().lower(), name)
-        if ROOM_NAME.match(name) and channel.startswith("#"):
+        name = _room_name(channel)
+        if name is not None:
             by_name.setdefault(name, []).append(channel)
         else:
             unmappable.append(channel)
-    conflicts, no_room, ambiguous = [], [], []
+    conflicts: list[list[str]] = []
+    no_room: list[str] = []
+    ambiguous: list[str] = []
     for name, group in sorted(by_name.items()):
-        ids = node_rooms.get(name, [])
-        if len(group) > 1:
-            conflicts.append(sorted(group))
-        elif not ids:
-            no_room.append(name)
-        elif len(ids) > 1:
-            ambiguous.append(name)
-        else:
-            mapped[group[0]] = ids[0]
+        _place(name, group, node_rooms.get(name, []), mapped, (conflicts, no_room, ambiguous))
     return mapped, {
         "unmappable": unmappable,
         "conflicts": conflicts,

@@ -103,7 +103,7 @@ def test_requests_outside_sonarcloud_are_refused() -> None:
         gate.fetch_json("http://127.0.0.1:9/api/issues/search", None)
 
 
-def run(monkeypatch, capsys, pages, argv, token="tok-do-not-print"):
+def run(monkeypatch, capsys, pages, argv, token="-".join(("made", "up", "value"))):
     fetch, _ = fake(pages)
     monkeypatch.setattr(gate, "fetch_json", fetch)
     if token:

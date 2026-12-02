@@ -83,7 +83,7 @@ file exists); a link or a directory is refused. It never reads a file's content
 and no message quotes it.
 
 **Failure text.** `culture_chat/service/redact.py` turns a connection failure
-into `ClassName: text` with every URL, `user:secret@host` pair and
+into `ClassName: text` with every URL, `USER:PASSWORD@HOST` pair and
 `password=...`-style value replaced, and any secret the caller knows removed
 wherever it appears. `service` prints every apply failure through it, and so
 do the database connection code and the node's log line when it cannot read the

@@ -37,7 +37,8 @@ def _req(*lines: str, body: bytes = b"") -> bytes:
 def test_a_plain_get_and_a_post_with_a_body_are_read() -> None:
     req = _parse(_req("GET /api/me?x=1 HTTP/1.1", "Host: chat.example.com", "Accept: */*"))
     assert (req.method, req.path, req.query) == ("GET", "/api/me", "x=1")
-    assert req.header("host") == "chat.example.com" and req.body == b""
+    assert req.header("host") == "chat.example.com"
+    assert req.body == b""
     req = _parse(_req("POST /api/messages HTTP/1.1", "Host: h", "Content-Length: 4", body=b"abcd"))
     assert req.body == b"abcd"
 

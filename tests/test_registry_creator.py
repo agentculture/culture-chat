@@ -95,9 +95,8 @@ def test_a_read_that_began_before_the_write_does_not_take_the_grant_away() -> No
             release, reader.hold = reader.hold, None
             release.set()  # the old read returns, without the grant, and is swapped in
             await asyncio.wait_for(changed.wait(), 10)
-            assert registry.state(BEN) == "approved" and ROOM not in registry.copy.grants.get(
-                ANN, ()
-            )
+            assert registry.state(BEN) == "approved"
+            assert ROOM not in registry.copy.grants.get(ANN, ())
             assert registry.may_see(ANN, ROOM)  # the copy lacks the grant; the creator keeps it
             assert await registry.check()  # a read that began after the write
             assert ROOM in registry.copy.grants[ANN]

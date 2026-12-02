@@ -81,7 +81,7 @@ def _offer(w, event, via="loki") -> str:
     try:
         verdict = checks.check(event, w["store"], w["trust"], "thor", w["own"], via=via)
     except checks.Refused as refused:
-        room = replay.keepable(w["store"], event, refused, w["trust"], "thor")
+        room = replay.keepable(w["store"], event, refused)
         if room is None:
             return refused.code
         w["store"].hold(event, room, via)
@@ -107,7 +107,8 @@ def test_a_replayed_room_is_kept_aside_until_the_home_nodes_scope_admits_this_no
     order = ["create", "owner_join", "root", "join", "notice", "leave", "loki_post"]
     assert [_offer(world, events[k]) for k in order] == ["kept"] * len(order)
     store = world["store"]
-    assert store.get(room) is None and store.room(room) is None  # nothing in the log
+    assert store.get(room) is None
+    assert store.room(room) is None  # nothing in the log
     assert _admit(world, room) == []  # nothing admits it yet: still kept, still not stored
     assert store.get(room) is None
     widen = world["odin"].event(

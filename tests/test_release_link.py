@@ -68,7 +68,8 @@ def test_0_12_3_and_this_build_link_and_0_12_3_stores_a_notice_and_shows_it_to_n
         assert _refused(m["b"], notice) is None
         with m["b"].client() as bob:
             seen = [e["id"] for e in bob.history(room)]
-        assert root in seen and reply in seen
+        assert root in seen
+        assert reply in seen
         assert notice not in seen  # stored, and delivered to no client of 0.12.3
 
         # A room widened to 0.12.3 later: this build replays it, 0.12.3 refuses it as before.
@@ -82,7 +83,8 @@ def test_0_12_3_and_this_build_link_and_0_12_3_stores_a_notice_and_shows_it_to_n
         eventually(lambda: _refused(m["b"], widen) is not None, what="0.12.3 judges the scope")
         assert _refused(m["b"], alone) == "out_of_scope"
         assert _refused(m["b"], early) == "unknown_room"
-        assert not m["b"].holds(alone) and not m["b"].holds(early)
+        assert not m["b"].holds(alone)
+        assert not m["b"].holds(early)
         with m["a"].client() as alice:  # and the link carries on for the room both hold
             after = alice.post(room, "after the widening")
         eventually(lambda: m["b"].holds(after), what="0.12.3 still receives a's posts")

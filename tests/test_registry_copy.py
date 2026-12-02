@@ -72,15 +72,18 @@ def test_a_read_fills_the_copy_and_decisions_come_from_it() -> None:
         registry = Registry(reader, every=0.01)
         task = await _started(registry)
         try:
-            assert registry.state(ANN) == "approved" and registry.approved(ANN)
+            assert registry.state(ANN) == "approved"
+            assert registry.approved(ANN)
             assert registry.may_see(ANN, ROOM)
-            assert registry.state(BEN) == "invited" and not registry.approved(BEN)
+            assert registry.state(BEN) == "invited"
+            assert not registry.approved(BEN)
             assert not registry.may_see(BEN, ROOM)
             assert registry.state("nobody@example.com") is None
             changed = _changed(registry)
             reader.rows = [(ANN, "approved", None)]  # the grant is revoked
             await asyncio.wait_for(changed.wait(), SAFETY)
-            assert registry.approved(ANN) and not registry.may_see(ANN, ROOM)
+            assert registry.approved(ANN)
+            assert not registry.may_see(ANN, ROOM)
         finally:
             task.cancel()
 
@@ -92,7 +95,8 @@ def test_an_email_is_compared_in_lowercase() -> None:
         registry = Registry(Reader([("Ann@Example.com", "approved", ROOM)]), every=0.01)
         task = await _started(registry)
         try:
-            assert registry.approved(ANN) and registry.approved("ANN@example.com")
+            assert registry.approved(ANN)
+            assert registry.approved("ANN@example.com")
             assert registry.may_see("ANN@EXAMPLE.COM", ROOM)
         finally:
             task.cancel()
@@ -110,16 +114,19 @@ def test_unreachable_keeps_the_copy_refuses_new_and_closes_after_10_minutes() ->
             assert not await registry.check()  # a new person session is refused at once
             clock.now += 599.0
             assert not await registry.check()  # a later read fails too, and so it goes on
-            assert registry.approved(ANN) and registry.may_see(ANN, ROOM)  # open: the copy
+            assert registry.approved(ANN)
+            assert registry.may_see(ANN, ROOM)  # open: the copy
             assert not registry.expired
             changed = _changed(registry)
             clock.now += 2.0  # 601 s after the last successful read
             await asyncio.wait_for(changed.wait(), SAFETY)
             assert registry.expired
-            assert not registry.approved(ANN) and not registry.may_see(ANN, ROOM)
+            assert not registry.approved(ANN)
+            assert not registry.may_see(ANN, ROOM)
             reader.error = None  # Postgres answers again
             assert await registry.check()
-            assert not registry.expired and registry.approved(ANN)
+            assert not registry.expired
+            assert registry.approved(ANN)
         finally:
             task.cancel()
 
@@ -142,7 +149,8 @@ def test_a_read_that_never_returns_blocks_neither_the_loop_nor_the_10_minutes() 
             changed = _changed(registry)
             clock.now += 601.0
             await asyncio.wait_for(changed.wait(), SAFETY)
-            assert registry.expired and not registry.approved(ANN)
+            assert registry.expired
+            assert not registry.approved(ANN)
         finally:
             reader.gate.set()
             task.cancel()
@@ -158,7 +166,8 @@ def test_the_age_of_the_copy_is_known() -> None:
         task = await _started(registry)
         try:
             reader_age = registry.age()
-            assert reader_age is not None and reader_age >= 0
+            assert reader_age is not None
+            assert reader_age >= 0
         finally:
             task.cancel()
 

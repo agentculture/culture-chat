@@ -39,7 +39,8 @@ def test_the_proof_is_off_until_the_operator_turns_it_on(pg_conn, pg_dsn) -> Non
             with running_web(node.socket, web_env(node, pg_dsn), config) as web:
                 assert web.ready["proof"] is None
                 resp = call(web, "POST", "/api/session", ANN)
-                assert resp.status == 403 and resp.json()["error"] == "sign_in_off"
+                assert resp.status == 403
+                assert resp.json()["error"] == "sign_in_off"
                 assert resp.header("Set-Cookie") is None
                 assert call(web, "GET", "/api/me", ANN).status == 403
     assert _rows(pg_conn) == []
@@ -49,10 +50,12 @@ def test_a_request_without_the_identity_header_is_refused(pg_conn, pg_dsn) -> No
     add_person(pg_conn, ANN)
     with web_on_node(pg_dsn) as (_node, web, _):
         resp = call(web, "POST", "/api/session", None)
-        assert resp.status == 401 and resp.json()["error"] == "no_identity"
+        assert resp.status == 401
+        assert resp.json()["error"] == "no_identity"
         cookie = sign_in(web, ANN)
         resp = call(web, "GET", "/api/me", None, cookie)
-        assert resp.status == 401 and resp.json()["error"] == "no_identity"
+        assert resp.status == 401
+        assert resp.json()["error"] == "no_identity"
         resp = call(web, "GET", "/api/me", "", cookie)
         assert resp.status == 401
 
@@ -79,13 +82,15 @@ def test_the_cookie_is_httponly_secure_lax_and_only_its_hash_is_stored(pg_conn, 
         cookie = cookie_of(resp)
         header = resp.header("Set-Cookie")
         attrs = [a.strip() for a in header.split(";")]
-        assert attrs[0] == f"{COOKIE}={cookie}" and len(cookie) >= 43
+        assert attrs[0] == f"{COOKIE}={cookie}"
+        assert len(cookie) >= 43
         assert {"HttpOnly", "Secure", "SameSite=Lax", "Path=/"} <= set(attrs)
         assert not any(a.lower().startswith("domain") for a in attrs)
         rows = _rows(pg_conn)
         assert len(rows) == 1
         id_hash, email, created, _seen, ends = rows[0]
-        assert id_hash == hashlib.sha256(cookie.encode()).hexdigest() and email == ANN
+        assert id_hash == hashlib.sha256(cookie.encode()).hexdigest()
+        assert email == ANN
         assert cookie not in repr(rows)
         assert (ends - created).days == 30
 
@@ -96,7 +101,8 @@ def test_a_session_used_under_another_login_is_refused_and_ended(pg_conn, pg_dsn
     with web_on_node(pg_dsn) as (_node, web, _):
         cookie = sign_in(web, ANN)
         resp = call(web, "GET", "/api/me", BEN, cookie)
-        assert resp.status == 401 and resp.json()["error"] == "wrong_person"
+        assert resp.status == 401
+        assert resp.json()["error"] == "wrong_person"
         assert _rows(pg_conn) == []
         assert call(web, "GET", "/api/me", ANN, cookie).status == 401
 
@@ -111,7 +117,8 @@ def test_a_session_idle_7_days_or_30_days_old_is_refused(pg_conn, pg_dsn) -> Non
         assert seen.total_seconds() < 60
         pg_conn.execute("UPDATE web_sessions SET last_seen_at = now() - interval '7 days 1 second'")
         resp = call(web, "GET", "/api/me", ANN, cookie)
-        assert resp.status == 401 and resp.json()["error"] == "signed_out"
+        assert resp.status == 401
+        assert resp.json()["error"] == "signed_out"
         assert _rows(pg_conn) == []
         cookie = sign_in(web, ANN)
         pg_conn.execute("UPDATE web_sessions SET ends_at = now() - interval '1 second'")

@@ -75,12 +75,14 @@ def _write_and_scan(tmp_path: Path, content: str) -> list:
 
 
 def test_planted_aws_key_is_caught(tmp_path: Path) -> None:
-    findings = _write_and_scan(tmp_path, 'aws_key = "AKIAABCDEFGHIJKLMNOP"\n')
+    findings = _write_and_scan(tmp_path, 'aws_key = "' + "AKIA" + "ABCDEFGHIJKLMNOP" + '"\n')
     assert any(f.kind == "credential" for f in findings)
 
 
 def test_planted_generic_api_key_assignment_is_caught(tmp_path: Path) -> None:
-    findings = _write_and_scan(tmp_path, '{"apiKey": "sk-liveAbCdEfGhIjKlMnOpQrStUvWxYz1234"}\n')
+    findings = _write_and_scan(
+        tmp_path, '{"apiKey": "' + "sk-live" + "AbCdEfGhIjKlMnOpQrStUvWxYz1234" + '"}\n'
+    )
     assert any(f.kind == "credential" for f in findings)
 
 
@@ -206,7 +208,7 @@ def test_qwen_settings_real_file_is_gitignored() -> None:
     [
         "Tr0ub4dor&3@Correct-Horse!",
         "p%40ssw0rd%3Avalue%2Fwith%2Fescapes",
-        "db://admin:s3cr3t@10.0.0.4:5432/prod",
+        "db://admin:" + "-".join(("made", "up")) + "@10.0.0.4:5432/prod",
         "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0=?sig=abc",
         "aB3$dE6^gH9*jK2!mN5@pQ8&",
     ],

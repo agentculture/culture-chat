@@ -24,7 +24,7 @@ STATES = ("approved", "invited", "removed", "banned", "deleted")
 
 def source_counts(src: Source) -> dict[str, Any]:
     """The counts of the copy (what the operator records as "before")."""
-    per_state = {s: 0 for s in STATES}
+    per_state = dict.fromkeys(STATES, 0)
     for person in src.people.values():
         per_state[person["state"]] += 1
     kinds: dict[str, int] = {}
@@ -44,7 +44,7 @@ def source_counts(src: Source) -> dict[str, Any]:
 
 def registry_counts(conn: Any) -> dict[str, Any]:
     """The counts of the chat's registry (what the operator records as "after")."""
-    per_state = {s: 0 for s in STATES}
+    per_state = dict.fromkeys(STATES, 0)
     for state, n in conn.execute("SELECT state, count(*) FROM people GROUP BY state"):
         per_state[state] = n
     return {
@@ -59,6 +59,13 @@ def _bump(counts: dict[str, int], key: str, n: int = 1) -> None:
     counts[key] = counts.get(key, 0) + n
 
 
+def _outcome(row: Any) -> str:
+    """What an upsert did: no row back is unchanged, ``xmax = 0`` is an insert, else an update."""
+    if row is None:
+        return "unchanged"
+    return "added" if row[0] else "updated"
+
+
 def _write_people(conn: Any, src: Source) -> dict[str, int]:
     done = {"added": 0, "updated": 0, "unchanged": 0}
     for email, person in sorted(src.people.items()):
@@ -71,7 +78,7 @@ def _write_people(conn: Any, src: Source) -> dict[str, int]:
             "RETURNING (xmax = 0)",
             (email, person["nickname"], person["state"]),
         ).fetchone()
-        done["unchanged" if row is None else "added" if row[0] else "updated"] += 1
+        done[_outcome(row)] += 1
     return done
 
 

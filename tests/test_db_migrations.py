@@ -134,7 +134,8 @@ def test_vectors_have_256_dimensions_keyed_by_message_and_no_similarity_index(pg
         ).fetchall()
     ]
     assert len(indexes) == 2  # the primary key and the read by room, both btree
-    assert "btree (message_id)" in indexes[0] and "btree (room)" in indexes[1]
+    assert "btree (message_id)" in indexes[0]
+    assert "btree (room)" in indexes[1]
     assert not any("hnsw" in i or "ivfflat" in i for i in indexes)
     row = ("m1", "room-a", "[" + ",".join(["0.5"] * 256) + "]", "thor-embed")
     pg_conn.execute(

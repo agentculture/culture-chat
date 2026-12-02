@@ -24,7 +24,8 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from culture_chat.federation import checks, replay
-from culture_chat.protocol.contract import problems, validator
+from culture_chat.federation.framecheck import frame_problem
+from culture_chat.protocol.contract import ROOM_CREATE, ROOM_SCOPE, problems
 from culture_chat.protocol.framing import MAX_LINE, FrameError, decode, encode
 from culture_chat.store import Cursor, parse_id
 
@@ -143,17 +144,19 @@ class Link:
         handler = LINK_FRAMES.get(kind) if isinstance(kind, str) else None
         if handler is None:
             self.close("protocol_error", f"a link does not carry {kind!r} frames")
+        elif handler in _FRAMELESS:
+            getattr(self, handler)()
         else:
             getattr(self, handler)(frame)
 
-    def _on_caught_up(self, frame: dict[str, Any]) -> None:
+    def _on_caught_up(self) -> None:
         self.caught_up = True
         self.mesh.changed()
 
     def _on_refuse(self, frame: dict[str, Any]) -> None:
         log.info("%s refused %s: %s", self.peer, frame.get("id"), frame.get("code"))
 
-    def _on_bye(self, frame: dict[str, Any]) -> None:
+    def _on_bye(self) -> None:
         self.close()
 
     def _ignore(self, frame: dict[str, Any]) -> None:
@@ -188,7 +191,7 @@ class Link:
         return any(t.get_name() == "sender" for t in self._tasks)
 
     def _on_event(self, frame: dict[str, Any]) -> None:
-        wrong = _frame_problem(frame)
+        wrong = frame_problem(frame)
         if wrong:
             self.close("protocol_error", f"not an event frame: {wrong}")
             return
@@ -204,16 +207,16 @@ class Link:
         except checks.Refused as refused:
             room = None
             if self.scope_pass:
-                room = replay.keepable(self.store, event, refused, trust, self.node.name)
+                room = replay.keepable(self.store, event, refused)
             if room is None:
                 self._answer_refused(position, event, cursor, refused)
             else:  # kept aside, unstored, until a room.scope admits this node
                 self.store.hold(event, room, self.peer, cursor)
-                if event.get("type") == "room.scope":
+                if event.get("type") == ROOM_SCOPE:
                     self.mesh.admit(room)
         else:
             self._store_event(event, verdict, cursor)
-            if verdict is None and event.get("type") == "room.scope":
+            if verdict is None and event.get("type") == ROOM_SCOPE:
                 self.mesh.admit(event["room"])
         self.write({"frame": "ack", "position": position})
 
@@ -289,17 +292,21 @@ class Link:
                 return
             for stored in batch:
                 after = stored.position
-                if not self._should_send(stored):
-                    continue
-                if self._adds_peer(stored):
-                    if not await self._replay_room(stored):
-                        return
-                    continue
-                if not await self._await_window():
+                if not await self._stream_one(stored):
                     return
-                self._announce(stored)
-                await self._send_event(stored)
             await self.writer.drain()
+
+    async def _stream_one(self, stored: Any) -> bool:
+        """Send one stored event, or replay its room; ``False`` once the pass must end."""
+        if not self._should_send(stored):
+            return True
+        if self._adds_peer(stored):
+            return await self._replay_room(stored)
+        if not await self._await_window():
+            return False
+        self._announce(stored)
+        await self._send_event(stored)
+        return True
 
     def _announce(self, stored: Any) -> None:
         """``resync`` ``scope_added`` before the first creation the peer is not in (positions
@@ -313,7 +320,7 @@ class Link:
     def _adds_peer(self, stored: Any) -> bool:
         """A ``room.scope`` adding the peer to a room whose creation it was not sent here."""
         event = stored.event
-        if event.get("type") != "room.scope" or event.get("room") in self.sent_creates:
+        if event.get("type") != ROOM_SCOPE or event.get("room") in self.sent_creates:
             return False
         return replay.adds(event, self.peer, self.store, self.mesh.trust, self.node.name)
 
@@ -354,7 +361,7 @@ class Link:
         return not self.closed
 
     async def _send_event(self, stored: Any) -> None:
-        if stored.event.get("type") == "room.create":
+        if stored.event.get("type") == ROOM_CREATE:
             self.sent_creates.add(stored.event["id"])
         self.write({"frame": "event", "position": stored.position, "event": stored.event})
         self.unacked.append(stored.position)
@@ -365,6 +372,9 @@ class Link:
             await asyncio.sleep(PING_EVERY)
             self.write({"frame": "ping", "nonce": nonce % 4294967296})
 
+
+#: The handlers that take no frame: nothing in the frame matters to them.
+_FRAMELESS = frozenset({"_on_caught_up", "_on_bye"})
 
 #: Every frame of ``contract/link.json`` and the :class:`Link` method that takes it from a
 #: neighbour. ``hello`` is only the first frame, read before the link exists (``mesh.py``);
@@ -381,15 +391,3 @@ LINK_FRAMES: dict[str, str | None] = {
     "pong": "_ignore",
     "bye": "_on_bye",
 }
-
-
-def _frame_problem(frame: dict[str, Any]) -> str | None:
-    """Why an event frame breaks ``link.json``, outside its ``event``; ``None`` when it does not.
-
-    The event itself is judged by :func:`checks.check`, so a bad event is refused
-    (``invalid``) and the link stays up; a bad frame around it is a protocol error.
-    """
-    for err in validator("link.json#/$defs/event").errors(frame):
-        if err.path[:1] != ("event",):
-            return f"{err.keyword} at {list(err.path)}: {err.message}"[:200]
-    return None

@@ -74,7 +74,8 @@ def test_a_refusal_is_a_chat_error_and_a_hidden_room_reads_as_absent(pg_conn, pg
                 with pytest.raises(ChatError) as caught:
                     ann.members(room)
                 codes.append((caught.value.code, caught.value.detail))
-            assert codes[0] == codes[1] and codes[0][0] == "not_permitted"
+            assert codes[0] == codes[1]
+            assert codes[0][0] == "not_permitted"
             with pytest.raises(ChatError) as caught:
                 ann.peers()
             assert caught.value.code == "not_permitted"
@@ -121,4 +122,5 @@ def test_the_cli_verbs_print_what_the_node_answers() -> None:
         peers = _cli(node, "thor-alice", "peers", "list", "--json")
         assert (peers.returncode, json.loads(peers.stdout)) == (0, [])
         refused = _cli(node, "thor-alice", "rooms", "members", NOTHING)
-        assert refused.returncode == 1 and "unknown_room" in refused.stderr
+        assert refused.returncode == 1
+        assert "unknown_room" in refused.stderr

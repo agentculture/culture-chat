@@ -58,7 +58,8 @@ def test_a_subscribe_after_a_grant_is_removed_sends_no_history_of_that_room(
             with open_person(node, ANN) as ann:  # its sign-in read the registry after revoke
                 ann.subscribe(after=0)
                 replay = [f["event"] for f in ann.drain()]
-                assert own and not [e for e in replay if e.get("room") == room or e["id"] == room]
+                assert own
+                assert not [e for e in replay if e.get("room") == room or e["id"] == room]
                 assert _code(ann.subscribe, [room]) == "not_permitted"
 
 

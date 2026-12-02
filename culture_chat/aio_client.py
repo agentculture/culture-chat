@@ -98,27 +98,27 @@ class AsyncSession:
         *,
         person: str | None = None,
         proof: str = "private_network",
-        timeout: float = 10.0,
+        seconds: float = 10.0,
         on_event: Callable[[Frame], Any] | None = None,
         on_close: Callable[[AsyncSession], Any] | None = None,
     ) -> AsyncSession:
         """Sign in as ``account``; with ``person`` (an email, lower-cased here), for that person.
 
         Raises :class:`NodeError` with the node's code when it refuses, ``closed`` when no node
-        answers, ``timeout`` when the welcome does not come within ``timeout`` seconds.
+        answers, ``timeout`` when the welcome does not come within ``seconds`` seconds.
         """
         if proof not in PROOFS:
             raise ValueError(f"a proof is one of {', '.join(PROOFS)}")
         try:
             reader, writer = await asyncio.wait_for(
-                asyncio.open_unix_connection(str(socket_path), limit=MAX_LINE + 1), timeout
+                asyncio.open_unix_connection(str(socket_path), limit=MAX_LINE + 1), seconds
             )
-        except (OSError, TimeoutError) as err:
+        except OSError as err:
             raise NodeError("closed", f"no node answers on its socket: {err}") from None
         try:
             writer.write(encode(_hello(account, credential, person, proof)))
-            await asyncio.wait_for(writer.drain(), timeout)
-            line = await asyncio.wait_for(reader.readline(), timeout)
+            await asyncio.wait_for(writer.drain(), seconds)
+            line = await asyncio.wait_for(reader.readline(), seconds)
             if not line:
                 raise NodeError("closed", "the node closed the connection")
             welcome = decode(line)
@@ -134,7 +134,7 @@ class AsyncSession:
         if welcome.get("frame") != "welcome":
             writer.close()
             raise NodeError(welcome.get("code", "invalid"), welcome.get("detail", ""))
-        return cls(reader, writer, welcome, timeout, on_event, on_close)
+        return cls(reader, writer, welcome, seconds, on_event, on_close)
 
     # -- reading ------------------------------------------------------------------------
 
@@ -203,7 +203,7 @@ class AsyncSession:
             try:
                 self._writer.write(encode(frame))
                 await asyncio.wait_for(self._writer.drain(), self.timeout)
-            except (OSError, TimeoutError) as err:
+            except OSError as err:
                 raise NodeError("closed", f"the connection broke: {type(err).__name__}") from None
 
     async def _await(self, future: asyncio.Future[Frame], frame: Frame) -> Frame:

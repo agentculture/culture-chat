@@ -80,9 +80,11 @@ def test_0_12_3_refuses_a_hello_naming_a_person(released) -> None:
             hello = {"frame": "hello", "as": {"kind": "agent", "id": "thor-web"}}
             hello["credential"] = secret
             v2 = _answer(sock, dict(hello, protocol=2, person=PERSON))
-            assert v2["frame"] == "error" and v2["code"] == "unsupported_version"
+            assert v2["frame"] == "error"
+            assert v2["code"] == "unsupported_version"
             v1 = _answer(sock, dict(hello, protocol=1, person=PERSON))
-            assert v1["frame"] == "error" and v1["code"] == "invalid"
+            assert v1["frame"] == "error"
+            assert v1["code"] == "invalid"
             as_person = dict(
                 hello, protocol=1, **{"as": {"kind": "person", "email": PERSON["email"]}}
             )

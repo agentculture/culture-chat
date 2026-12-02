@@ -23,9 +23,11 @@ def test_who_am_i_and_the_rooms_the_person_may_see(pg_conn, pg_dsn) -> None:
             "proof": "private_network",
         }
         resp = call(web, "GET", "/api/rooms", ANN, cookie)
-        assert resp.status == 200 and resp.header("Content-Type").startswith("application/json")
+        assert resp.status == 200
+        assert resp.header("Content-Type").startswith("application/json")
         ids = [r["id"] for r in resp.json()["rooms"]]
-        assert room in ids and hidden not in ids
+        assert room in ids
+        assert hidden not in ids
 
 
 def test_a_post_is_sent_as_the_person_and_a_refusal_carries_the_nodes_code(pg_conn, pg_dsn) -> None:
@@ -44,7 +46,8 @@ def test_a_post_is_sent_as_the_person_and_a_refusal_carries_the_nodes_code(pg_co
         assert found["event"]["sender"] == {"kind": "person", "email": ANN}
         assert found["event"]["data"]["text"] == "hello"
         resp = call(web, "POST", "/api/messages", ANN, cookie, {"room": other, "text": "x"})
-        assert resp.status == 403 and resp.json()["error"] == "not_permitted"
+        assert resp.status == 403
+        assert resp.json()["error"] == "not_permitted"
 
 
 def test_a_malformed_post_is_refused_before_the_node(pg_conn, pg_dsn) -> None:
@@ -114,7 +117,8 @@ def test_the_stream_carries_positions_as_event_ids(pg_conn, pg_dsn) -> None:
             while json.loads(data)["event"]["type"] != "message.post":
                 name, data = stream.next()
             frame = json.loads(data)
-            assert name == "chat" and frame["position"] > 0
+            assert name == "chat"
+            assert frame["position"] > 0
             assert frame["event"]["data"]["text"] == "one"
         finally:
             stream.close()

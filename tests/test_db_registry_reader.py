@@ -38,7 +38,8 @@ def test_a_failure_names_neither_the_password_nor_the_address() -> None:
     with pytest.raises(DatabaseError) as caught:
         reader()
     text = str(caught.value)
-    assert marker not in text and "postgresql://" not in text
+    assert marker not in text
+    assert "postgresql://" not in text
 
 
 def test_a_lost_connection_is_reopened_on_the_next_read(pg_conn, pg_dsn) -> None:

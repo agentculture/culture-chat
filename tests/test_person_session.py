@@ -149,7 +149,8 @@ def test_a_proof_the_contract_does_not_name_is_refused(pg_conn, pg_dsn) -> None:
     add_person(pg_conn, ANN)
     with person_node(pg_dsn) as node:
         answer = _hello(node, WEB, 2, {"email": ANN, "proof": "said_so"})
-        assert answer["frame"] == "error" and answer["code"] == "invalid"
+        assert answer["frame"] == "error"
+        assert answer["code"] == "invalid"
 
 
 def test_the_web_mark_taken_away_closes_the_persons_session(pg_conn, pg_dsn) -> None:
