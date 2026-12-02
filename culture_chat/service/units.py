@@ -28,6 +28,16 @@ class UnitError(ValueError):
     """A value that would be read differently by systemd than it was meant."""
 
 
+#: The programs that are off unless the operator asks, in start order.
+OPTIONAL = ("web", "embed", "compact")
+
+
+def optional_unit_name(kind: str, node: str) -> str:
+    if kind not in OPTIONAL:
+        raise UnitError(f"not an optional unit: {kind!r}")
+    return f"culture-chat-{kind}-{node}.service"
+
+
 def server_unit_name(node: str) -> str:
     return f"culture-chat-server-{node}.service"
 
@@ -63,7 +73,12 @@ def link_listen(address: str) -> str:
 
 
 def render_server(
-    node: str, root: Path, state: Path, socket: Path, listen: str | None = None
+    node: str,
+    root: Path,
+    state: Path,
+    socket: Path,
+    listen: str | None = None,
+    env_files: tuple[Path, ...] = (),
 ) -> str:
     binary = _safe(root / "current" / "bin" / "culture-chat")
     links = f" --listen {link_listen(listen)}" if listen else ""
@@ -74,6 +89,7 @@ Description=culture-chat node {node}
 
 [Service]
 Type=simple
+{_env_lines(env_files)}\
 ExecStart={binary} server run --node {node} {paths}
 Restart=on-failure
 RestartSec={RESTART_SEC}
@@ -99,6 +115,55 @@ Environment=CULTURE_CHAT_SOCKET={_safe(socket)}
 Environment=CULTURE_CHAT_STATE_DIR={_safe(state)}
 EnvironmentFile={_safe(state / "bridge.env")}
 ExecStart={binary} bridge run --as {account}
+Restart=on-failure
+RestartSec={RESTART_SEC}
+
+[Install]
+WantedBy=default.target
+"""
+
+
+def _env_lines(env_files: tuple[Path, ...]) -> str:
+    """``EnvironmentFile=`` lines (no ``-`` prefix: a missing file stops the start)."""
+    return "".join(f"EnvironmentFile={_safe(p)}\n" for p in env_files)
+
+
+def render_optional(
+    kind: str,
+    node: str,
+    root: Path,
+    state: Path,
+    socket: Path,
+    env_files: tuple[Path, ...],
+    web_socket: Path | None = None,
+) -> str:
+    """The unit of ``culture-chat web``, ``embed`` or ``compact``: off unless installed.
+
+    Like the bridge it follows the node (``After=`` and ``Wants=``, never ``Requires=``)
+    and reads its secrets only from ``env_files`` (mode 0600, see ``envfiles``); the unit
+    never holds a password, a key or a connection string. The web program listens on a
+    Unix socket, never a TCP port.
+    """
+    if kind not in OPTIONAL:
+        raise UnitError(f"not an optional unit: {kind!r}")
+    binary = _safe(root / "current" / "bin" / "culture-chat")
+    server = server_unit_name(node)
+    command = f"{binary} {kind}"
+    if kind == "web":
+        if web_socket is None:
+            raise UnitError("the web unit needs the path of its Unix socket")
+        command += f" --listen-unix {_safe(web_socket)}"
+    return f"""\
+[Unit]
+Description=culture-chat {kind} {node}
+After={server}
+Wants={server}
+
+[Service]
+Type=simple
+Environment=CULTURE_CHAT_SOCKET={_safe(socket)}
+Environment=CULTURE_CHAT_STATE_DIR={_safe(state)}
+{_env_lines(env_files)}ExecStart={command}
 Restart=on-failure
 RestartSec={RESTART_SEC}
 
