@@ -163,3 +163,21 @@ def test_the_web_mark_taken_away_closes_the_persons_session(pg_conn, pg_dsn) -> 
                 ann.next_event(timeout=10)
             if isinstance(caught.value, ChatError):
                 assert caught.value.code == "not_permitted"
+
+
+def test_a_person_never_posts_run_output_even_through_a_bridge_marked_account(
+    pg_conn, pg_dsn
+) -> None:
+    from culture_chat.server.accounts import Accounts
+
+    add_person(pg_conn, ANN)
+    with person_node(pg_dsn) as node:
+        Accounts(node.state / "accounts.json").set_bridge(WEB, True)
+        alice, room = room_with(node)
+        grant(pg_conn, ANN, room)
+        with alice, open_person(node, ANN) as ann:
+            ann.join(room)
+            run = {"run_id": "thor-alice.run.01JDQ6X8Z5M3K7P9R2T4V6W8YA", "kind": "result"}
+            with pytest.raises(ChatError) as caught:
+                ann.send("message.post", {"text": "done", "run": run}, room=room)
+            assert caught.value.code == "not_permitted"

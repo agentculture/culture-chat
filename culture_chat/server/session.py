@@ -227,6 +227,8 @@ class Session:
         self.write(_sent(request, stored.event["id"]))
 
     def _is_bridge(self) -> bool:
+        if self.person is not None:  # a person is never run output, whatever the account
+            return False
         try:
             return self.server.accounts.is_bridge(self.agent)
         except AccountsFileError as err:
