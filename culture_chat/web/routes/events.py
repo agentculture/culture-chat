@@ -7,8 +7,10 @@ event frame (``{"position", "event"}``). The stream starts with ``retry: 3000`` 
 the reader falls behind (``people.Stream``), at sign-out, when the node ends the person's
 session, and when the browser session reaches its 30 days.
 
-``GET`` is for ``EventSource``. ``POST`` gives the same stream to a page that reads it with
-``fetch``, which always sends ``Origin``: both need the page's Origin and Host.
+Only ``POST``: the page reads the stream with ``fetch``, which sends ``Origin`` on a POST, and
+the stream needs the page's Origin and Host. A same-origin ``EventSource`` (a GET) sends no
+Origin (seen in headless Chrome 157), so it could never pass the guard; the GET form was
+removed so there is one way in.
 """
 
 from __future__ import annotations
@@ -51,4 +53,4 @@ async def events(ctx: Context) -> Streaming:
     return Streaming(response, run)
 
 
-ROUTES = [Route(("GET", "POST"), "/api/events", events, stream=True)]
+ROUTES = [Route(("POST",), "/api/events", events, stream=True)]
