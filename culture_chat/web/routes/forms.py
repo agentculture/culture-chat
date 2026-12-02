@@ -33,7 +33,7 @@ def _bad(status: int, text: str) -> Refused:
     return Refused(page(views.refusal_page("Not sent", text), status))
 
 
-def _fields(ctx: Context, allowed: tuple[str, ...]) -> dict[str, str]:
+def form_fields(ctx: Context, allowed: tuple[str, ...]) -> dict[str, str]:
     """The form's fields, each at most once and each one ``allowed``; a refusal page else."""
     kind = (ctx.request.header("content-type") or "").split(";", 1)[0].strip().lower()
     if kind != FORM_TYPE:
@@ -49,7 +49,7 @@ def _fields(ctx: Context, allowed: tuple[str, ...]) -> dict[str, str]:
 
 async def sign_in(ctx: Context) -> Response:
     """Sign in (the proxy's statement of the user, checked by the node), then the page."""
-    fields = _fields(ctx, ("next",))
+    fields = form_fields(ctx, ("next",))
     try:
         made = await session_routes.sign_in(ctx)
     except Refused as refused:
@@ -59,7 +59,7 @@ async def sign_in(ctx: Context) -> Response:
 
 
 async def post(ctx: Context) -> Response:
-    fields = _fields(ctx, POST_FIELDS)
+    fields = form_fields(ctx, POST_FIELDS)
     room = fields.get("room", "")
     if not await signed_in(ctx):
         return page(views.sign_in_page(ctx.login, next_page(room_url(room))))
@@ -75,7 +75,7 @@ async def post(ctx: Context) -> Response:
 
 
 async def join(ctx: Context) -> Response:
-    room = _fields(ctx, ("room",)).get("room", "")
+    room = form_fields(ctx, ("room",)).get("room", "")
     if not await signed_in(ctx):
         return page(views.sign_in_page(ctx.login, next_page(room_url(room))))
     if not room:

@@ -149,3 +149,21 @@ def test_the_network_check_finds_planted_listeners() -> None:
     assert "calls start_server" in faults
     assert "calls bind" in faults
     assert any(f.startswith("imports") for f in faults)
+
+
+def test_the_web_package_loads_no_gateway_client_in_a_fresh_process() -> None:
+    """The page reads the compact program's budgets and writes its asks (``compact.load``,
+    ``compact.asks``, ``compact.config``) and never loads a module that calls the gateway."""
+    code = (
+        "import importlib, pkgutil, sys\n"
+        "import culture_chat.web as w\n"
+        "for i in pkgutil.walk_packages(w.__path__, 'culture_chat.web.'):\n"
+        "    importlib.import_module(i.name)\n"
+        "print(' '.join(sorted(m for m in sys.modules if m.endswith('.gateway')"
+        " or m == 'http.client')))\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code], cwd=REPO, capture_output=True, text=True, timeout=60
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.split() == []

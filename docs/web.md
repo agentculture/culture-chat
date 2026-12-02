@@ -1,6 +1,6 @@
 # The web program (`culture-chat web`)
 
-Status: the drawing of a room is built (task t14, [below](#the-drawing)). The transport and sign-in are built (D3 part two, task t8): the
+Status: a room's load and its compaction marker are built (task t15, [below](#the-load-and-compaction)). The drawing of a room is built (task t14, [below](#the-drawing)). The transport and sign-in are built (D3 part two, task t8): the
 program, its Unix socket, the private network proof, sessions, the
 Origin and Host guard, the security headers, and the routes that prove the
 transport. The pages are built (task t9, [below](#the-pages)), checked in a
@@ -117,8 +117,9 @@ no-referrer`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy` and
 | `POST /api/messages` | JSON `{"room", "text", "thread"?, "reply_to"?}`; `{"id"}`; into a room the person may only read, 403 `{"error": "not_permitted", "detail": ...}` with a fixed text of the web program's (never the node's own detail) |
 | `POST /api/events` | the page's one event stream (`GET` is `405`) |
 | `GET /api/vectors?room=<id>[&since=<cursor>]` | the vectors of the room's messages the person's node session returned: ids and numbers, no text ([below](#the-drawing)) |
-| `GET /`, `/room?id=`, `/thread?room=&root=`, `/threads?room=`, `/runs?room=`, `/drawing?room=` | the pages ([below](#the-pages)) |
+| `GET /`, `/room?id=`, `/thread?room=&root=`, `/threads?room=`, `/runs?room=`, `/drawing?room=`, `/compaction?room=&id=` | the pages ([below](#the-pages)) |
 | `POST /sign-in`, `/post`, `/join` | the pages' plain forms; `303` back to a page |
+| `POST /compact` | the operator's "Compact now", a plain form (`room`): an ask for the compact program, `303` back to the room; `403` for a person `operators` does not name ([below](#the-load-and-compaction)) |
 | `GET /static/<version>/<name>` | the stylesheet, scripts and icon; not personal |
 
 A refusal is `{"error": <code>, "detail"?: <text>}`; a node refusal passes the
@@ -186,8 +187,9 @@ entity passed through, no other scheme). Run output (a message with `run`, a
 - `/`: the rooms the person holds a grant for (the node's `rooms` query),
   joined ones and the ones the person may join apart.
 - `/room?id=`: the room's top-level messages (the latest 200), each with its
-  count of replies, who is here (`presence`) and its member count; a room not
-  joined offers `Join`. A room the person may not see answers `404` with the
+  count of replies, who is here (`presence`) and its member count, the room's
+  load, and a marker for each compaction ([below](#the-load-and-compaction)); a
+  room not joined offers `Join`. A room the person may not see answers `404` with the
   same page as a room that does not exist.
 - `/thread?room=&root=`: the root and its replies, and a composer that replies
   in the thread (none once the thread is closed).
@@ -195,6 +197,8 @@ entity passed through, no other scheme). Run output (a message with `run`, a
   a reply, and each run of the room by its latest post.
 - `/drawing?room=`: the room's messages drawn from their vectors
   ([below](#the-drawing)), linked from a joined room's header.
+- `/compaction?room=&id=`: one compaction of a joined room: its compressed text
+  and every original message of its stretch.
 - A run is a card (the run's id, its state, its text). A question has one
   control: a form that posts an ordinary reply in the run's thread, `reply_to`
   the question. Whether it reaches the run is the run bridge's decision; the page
@@ -244,7 +248,7 @@ column with the room's name, the conversation, the composer and the tabs
 pixels, no fixed element, and the viewport resizing for an on-screen keyboard
 (`interactive-widget=resizes-content`). The design's two web fonts are named
 but not shipped (the system's fonts show). Left out, as not built: the mesh
-and peers panel, compaction and load, direct
+and peers panel, the load beside the drawing (it is on the room's page), direct
 messages, guests, the voice view, search, a members list, the run's owner,
 harness and branch, the choices of a question as buttons, steer, log and
 cancel, and the path a message travelled.
@@ -297,6 +301,47 @@ stylesheet raises the script's own 32-pixel controls).
 Chrome, every request the drawing makes and every data set handed to the script,
 and finds ids and numbers and no message text.
 
+## The load and compaction
+
+Design record Decision 11 and spec claim c30; the compact program is
+[`compact.md`](compact.md).
+
+- **The load.** A joined room's page shows, under its header, how full the
+  room's context is: the messages since its last compaction and about how many
+  characters the context holds (with the compactions' texts), against the room's
+  budget, in words (Light, Getting heavy, Heavy) and as a `<meter>` (no inline
+  style). The definition is `culture_chat/compact/load.py`, the one the compact
+  program uses, computed from the room's replay; the budget is read from the
+  compact program's `compact.json` in the node's state directory (the defaults
+  when it is missing). The load is as of the page's last fetch: a new message
+  does not move it until the page fetches itself again (a compaction makes it).
+- **The marker.** A compaction stands in the conversation where its stretch was,
+  with its time and the number of messages it covered: a `<details>` element
+  (it opens without script) that shows the compressed text, labelled as written
+  by a model and never an instruction, as text with no link, then the original
+  messages the page holds; a link opens `/compaction?room=&id=`, which shows the
+  compressed text and every original of the stretch (of the latest 2,000 the
+  page reads when it finds the compaction). The originals are still in the log:
+  a compaction removes nothing.
+- **Live.** When the page's stream brings a compaction of the room shown, the
+  page fetches itself again (`static/js/live.js`): the marker appears, the load
+  falls.
+- **Compact now.** Shown only to a person the configuration names in
+  `operators` (lowercase emails; none by default, so nobody may ask from the
+  page), and only for a room homed on the web program's own node. It is a plain
+  form, `POST /compact`: it writes an ask in `<state>/compact-asks/`
+  ([`compact.md`](compact.md), "Who may ask"), and the room's page then says the
+  ask waits. A person who is not an operator is shown no control, and their
+  `POST /compact` is refused `403` before anything is written. How the page
+  knows the operator is this list: the design record leaves it open, and the
+  owner may change it.
+
+`tests/test_web_compaction.py` (the load falls, the marker opens to both texts,
+the operator's control and a refused person, the compressed text shown as
+text) and `tests/test_web_browser_compaction.py` (in headless Chrome at 390
+pixels: Compact now, the live refresh, the marker opened, no overflow, no target
+under 44 pixels).
+
 ## Configuration and service
 
 `<state>/web.json` (see `culture-chat explain web`); the account, its secret and
@@ -305,6 +350,12 @@ the database come from `<state>/web.env` (`CULTURE_CHAT_AGENT`,
 role of `culture_chat_web` ([`database.md`](database.md), "The programs' roles"):
 it keeps the program's sessions and reads vectors, and is refused on people,
 grants and consents. The program never connects as the node's role. The unit is in [`service.md`](service.md).
+
+`operators` (optional) names the people the page treats as the operator, at
+most 32 lowercase emails; empty by default. The web program reads the compact
+program's budgets and writes its asks in the node's state directory
+(`CULTURE_CHAT_STATE_DIR`, which the units set), so the two run as the same OS
+user on the same node.
 
 `public_name` must be the whole value, a lower-case host name with an optional
 port (no trailing newline or space). `:443` is refused at start: browsers drop

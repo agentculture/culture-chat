@@ -124,3 +124,12 @@ is known only by asking.
   only), with the replay held in memory. No large room was measured.
 - No `status` or `doctor` report of the embed program yet (how many messages
   wait, whether the gateway said hold) (planned).
+
+## Beside the compact program
+
+The compact program ([`compact.md`](compact.md)) reuses this program's gateway
+client and admission reading, and asks the gateway's chat model. The two are
+separate processes, each with at most one request in flight, so at most two
+requests reach the gateway at the same moment (one embedding, one chat), and
+neither sends while the gateway says hold. No lock spans the two processes; the
+design record asks for none.

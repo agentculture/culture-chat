@@ -1,10 +1,11 @@
 """The model gateway's HTTP API, as the embed program uses it: its status and its embeddings.
 
-The one module of culture-chat that opens an HTTP client (the owner's answer to q1 of the D3 part
-two spec lifts the ban for the embed and compact modules by name; ``tests/test_boundaries.py``
-names this file). It speaks to one loopback address (``config.loopback``; checked again here, so
-no connection is ever made to another host), follows no redirect, and reads at most
-:data:`MAX_BODY` bytes of an answer.
+With ``culture_chat/compact/gateway.py``, which builds on this client, the only modules of
+culture-chat that open an HTTP client (the owner's answer to q1 of the D3 part two spec lifts the
+ban for the embed and compact modules by name; ``tests/test_boundaries.py`` names both files).
+It speaks to one loopback address (``config.loopback``; checked again here, so no connection is
+ever made to another host), follows no redirect, and reads at most :data:`MAX_BODY` bytes of an
+answer.
 
 - ``GET /status``: the admission signal (``admission.read_admission``), under a short deadline.
   Any failure to read it is "do not send".
@@ -45,7 +46,7 @@ class GatewayError(Exception):
 
 
 @dataclass(frozen=True)
-class _Answer:
+class Answer:
     status: int
     body: bytes
 
@@ -57,7 +58,7 @@ class Gateway:
             raise ValueError("the gateway is reached on loopback only")
         self._host, self._port, self._key = host, int(port), key
 
-    def _call(self, method: str, path: str, body: bytes | None, seconds: float) -> _Answer:
+    def call(self, method: str, path: str, body: bytes | None, seconds: float) -> Answer:
         conn = http.client.HTTPConnection(self._host, self._port, timeout=seconds)
         try:
             headers = {"Accept": "application/json", "Authorization": f"Bearer {self._key}"}
@@ -68,14 +69,14 @@ class Gateway:
             data = response.read(MAX_BODY + 1)
             if len(data) > MAX_BODY:
                 raise OSError("the gateway's answer is too large")
-            return _Answer(response.status, data)
+            return Answer(response.status, data)
         finally:
             conn.close()
 
     def admission(self) -> Admission:
         """The gateway's signal now; "do not send" when it cannot be read."""
         try:
-            answer = self._call("GET", "/status", None, STATUS_SECONDS)
+            answer = self.call("GET", "/status", None, STATUS_SECONDS)
         except (OSError, http.client.HTTPException):
             return Admission(
                 False,
@@ -95,7 +96,7 @@ class Gateway:
             "prompt_name": PROMPT_NAME,
         }
         try:
-            answer = self._call(
+            answer = self.call(
                 "POST", "/v1/embeddings", json.dumps(request).encode(), EMBED_SECONDS
             )
         except (OSError, http.client.HTTPException) as err:

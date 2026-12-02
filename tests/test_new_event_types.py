@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 
 from culture_chat.client import ChatError
-from tests.server_support import connect, running_node
+from tests.server_support import compact_rooms, connect, running_node
 
 RUN_ID = "thor-alice.run.01ARZ3NDEKTSV4RRFFQ69G5FAV"
 AGENTS = ("thor-alice", "thor-bridge", "thor-compact")
@@ -90,6 +90,9 @@ def test_a_compaction_from_a_non_member_compactor_is_refused_and_from_a_member_s
         with connect(node, "thor-alice") as alice, connect(node, "thor-compact") as compact:
             room, root, reply = _room(alice)
             data = _compaction(root, reply)
+            assert _code(compact.join, room) == "not_permitted"  # a room its mark does not name
+            assert _code(compact.send, "room.compaction", data, room=room) == "not_permitted"
+            compact_rooms(node, "thor-compact", [room])
             assert _code(compact.send, "room.compaction", data, room=room) == "not_member"
             compact.join(room)
             done = compact.send("room.compaction", data, room=room)
@@ -113,6 +116,7 @@ def test_a_compactor_account_sends_nothing_but_a_compaction_and_its_membership()
     with _node() as node:
         with connect(node, "thor-alice") as alice, connect(node, "thor-compact") as compact:
             room, root, _ = _room(alice)
+            compact_rooms(node, "thor-compact", [room])
             compact.join(room)
             assert _code(compact.post, room, "hello") == "not_permitted"
             assert _code(compact.create_room, "mine") == "not_permitted"
@@ -125,6 +129,7 @@ def test_a_compaction_names_messages_of_its_room() -> None:
     with _node() as node:
         with connect(node, "thor-alice") as alice, connect(node, "thor-compact") as compact:
             room, root, reply = _room(alice)
+            compact_rooms(node, "thor-compact", [room])
             compact.join(room)
             data = _compaction(root, room)  # the room's id is not a message
             assert _code(compact.send, "room.compaction", data, room=room) == "invalid"

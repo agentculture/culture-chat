@@ -29,7 +29,7 @@ RUN_NOTE = (
 MAX_TEXT = 16000
 
 
-def _time(event: Event) -> str:
+def when(event: Event) -> str:
     wall = (event.get("hlc") or {}).get("wall_ms", 0)
     when = datetime.datetime.fromtimestamp(wall / 1000, datetime.UTC)
     stamp = when.isoformat(timespec="seconds").replace("+00:00", "Z")
@@ -90,7 +90,7 @@ def notice(event: Event) -> str:
     return (
         f'<section class="notice" aria-label="Run notice" id="m-{esc(event["id"])}">'
         f'<p class="notice-head">Notice about run <span class="run-id">'
-        f'{esc(data.get("run_id", ""))}</span> {_time(event)}</p>'
+        f'{esc(data.get("run_id", ""))}</span> {when(event)}</p>'
         f'<div class="run-text">{plain_text(data.get("text", ""))}</div></section>'
     )
 
@@ -121,7 +121,7 @@ def message(event: Event, me: str, *, replies: int = 0, room_view: bool = False)
         f'<article class="{_classes(sender, me)}" id="m-{esc(event["id"])}"'
         f' data-id="{esc(event["id"])}">{_avatar(sender, me)}<div class="msg-main">'
         f'<p class="msg-head"><span class="who">{esc(who(sender, me))}</span>{pill}'
-        f"{_time(event)}</p>{body}{_replies(event, replies, room_view)}</div></article>"
+        f"{when(event)}</p>{body}{_replies(event, replies, room_view)}</div></article>"
     )
 
 

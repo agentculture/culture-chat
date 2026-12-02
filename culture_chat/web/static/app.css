@@ -752,6 +752,127 @@ time {
 
 /* -- one column: a phone ------------------------------------------------------------------- */
 
+/* -- the load and a compaction (design record Decision 11) ----------------------------------- */
+
+.load {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 32px;
+  border-bottom: 1px solid var(--line);
+  max-width: 860px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.load-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+.load-words {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.load-detail,
+.load-note {
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.load-meter {
+  width: 100%;
+  height: 8px;
+}
+
+.compact-now button {
+  min-height: var(--target);
+  padding: 0 16px;
+  border-radius: 12px;
+  border: 1px solid var(--button-line);
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.compaction,
+.compaction-page {
+  background: #1a2224;
+  border: 1px solid #2c4244;
+  border-radius: 18px;
+  padding: 0 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.compaction-page {
+  padding: 16px 18px;
+}
+
+.compaction summary {
+  min-height: var(--target);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 10px 0;
+  cursor: pointer;
+}
+
+.compaction[open] {
+  padding-bottom: 16px;
+}
+
+.compaction-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--teal);
+}
+
+.compaction-count,
+.compaction-note {
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.compaction-text {
+  overflow-wrap: anywhere;
+}
+
+.compaction-originals-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--faint);
+  margin-top: 6px;
+}
+
+.compaction-originals {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.compaction-originals.log {
+  padding: 0;
+}
+
+.compaction-more a {
+  min-height: var(--target);
+  display: inline-flex;
+  align-items: center;
+}
+
 @media (max-width: 720px) {
   body {
     font-size: 15px;
@@ -778,6 +899,10 @@ time {
 
   .sub {
     font-size: 13px;
+  }
+
+  .load {
+    padding: 10px calc(16px + env(safe-area-inset-right)) 10px calc(16px + env(safe-area-inset-left));
   }
 
   .log,

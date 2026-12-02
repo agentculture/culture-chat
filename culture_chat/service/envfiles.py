@@ -14,6 +14,9 @@ refused.
   (``CULTURE_CHAT_PG_DSN``; ``web`` only).
 - ``embed.env``: the same three for the embed program, its role a member of
   ``culture_chat_embed`` (``embed`` only).
+- ``compact.env``: the compact program's account and its secret (``CULTURE_CHAT_AGENT``,
+  ``CULTURE_CHAT_CREDENTIAL``; ``compact`` only). It holds no database address: the compact
+  program reads and writes only through the node.
 - ``bridge.env``: the bridge account's secret (the bridge).
 
 Each program that touches the database names only its own file, so none holds another's
@@ -31,6 +34,7 @@ GATEWAY_ENV = "gateway.env"
 BRIDGE_ENV = "bridge.env"
 WEB_ENV = "web.env"
 EMBED_ENV = "embed.env"
+COMPACT_ENV = "compact.env"
 
 
 class EnvFileError(ValueError):

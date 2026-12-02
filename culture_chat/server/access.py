@@ -88,19 +88,33 @@ def reach(session: Session) -> Reach | None:
     """The session's reach, or ``None`` for an agent with no owner (every room's rules).
 
     An account with the embed mark reaches only the rooms the mark names now (and, should it
-    also have an owner, only those its person may see), and may send into none."""
+    also have an owner, only those its person may see), and may send into none. An account with
+    the compactor mark likewise reaches only the rooms its mark names now, as a member: it may
+    join those and send into them (what it may send is the rule table's ``COMPACTOR_TYPES``)."""
     limit = _granted_reach(session)
-    if not session.embed:
-        return limit
+    if session.embed:
+        named = _named(session, "embed", limit)
+        return Reach(named, None, _nowhere, reader=True)
+    if session.compactor:
+        named = _named(session, "compactor", limit)
+        return Reach(named, None, named)
+    return limit
+
+
+def _named(session: Session, mark: str, limit: Reach | None) -> Callable[[str | None], bool]:
+    """Whether a room is one the account's ``mark`` names now (read at each call; while the
+    file cannot be read, the last known rooms), within ``limit`` if the account has one."""
+    accounts = session.server.accounts
+    read = accounts.embed_rooms if mark == "embed" else accounts.compactor_rooms
 
     def named(room: str | None) -> bool:
         try:
-            session.embed_rooms = session.server.accounts.embed_rooms(session.agent) or frozenset()
-        except AccountsFileError as err:  # while it cannot be read: the last known rooms
+            session.mark_rooms = read(session.agent) or frozenset()
+        except AccountsFileError as err:
             session.server.accounts_unusable(err)
-        return room in session.embed_rooms and (limit is None or limit.room_ok(room))
+        return room in session.mark_rooms and (limit is None or limit.room_ok(room))
 
-    return Reach(named, None, _nowhere, reader=True)
+    return named
 
 
 def _granted_reach(session: Session) -> Reach | None:

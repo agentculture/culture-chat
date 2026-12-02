@@ -11,6 +11,7 @@ from culture_chat.cli._service_ctx import Ctx
 from culture_chat.service import units
 from culture_chat.service.envfiles import (
     BRIDGE_ENV,
+    COMPACT_ENV,
     DATABASE_ENV,
     EMBED_ENV,
     GATEWAY_ENV,
@@ -21,11 +22,13 @@ from culture_chat.service.envfiles import (
 )
 
 #: The secret files each optional program names, by kind. The web and embed programs reach the
-#: database as their own roles (migration 0005), from their own files, never ``db.env``.
+#: database as their own roles (migration 0005), from their own files, never ``db.env``; the
+#: compact program does not touch the database (its account's secret is all ``compact.env``
+#: holds).
 OPTIONAL_ENV = {
     "web": (WEB_ENV,),
     "embed": (EMBED_ENV, GATEWAY_ENV),
-    "compact": (GATEWAY_ENV,),
+    "compact": (COMPACT_ENV, GATEWAY_ENV),
 }
 
 

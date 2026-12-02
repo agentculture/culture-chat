@@ -52,16 +52,16 @@ refuses every secret file below: a link, another user's file, a mode wider than
 Three more programs have units, and none is installed unless `service install`
 is given its flag. A plain `install` writes the two units above and nothing else;
 `start`, `stop`, `uninstall` and `status` act on the units whose files exist.
-`culture-chat web` ([`web.md`](web.md)) and `culture-chat embed`
-([`embed.md`](embed.md)) are built; `compact` is built by another task of D3 part
-two (planned). This section covers their units,
+`culture-chat web` ([`web.md`](web.md)), `culture-chat embed`
+([`embed.md`](embed.md)) and `culture-chat compact` ([`compact.md`](compact.md))
+are built. This section covers their units,
 which `tests/test_service_optional_units.py` checks against the rendered text.
 
 | Unit | Flag | Runs | Secret files it names |
 |------|------|------|-----------------------|
 | `culture-chat-web-<node>.service` | `--with-web` | `culture-chat web --listen-unix <web socket>` | `<state>/web.env` |
 | `culture-chat-embed-<node>.service` | `--with-embed` | `culture-chat embed` | `<state>/embed.env`, `<state>/gateway.env` |
-| `culture-chat-compact-<node>.service` | `--with-compact` | `culture-chat compact` | `<state>/gateway.env` |
+| `culture-chat-compact-<node>.service` | `--with-compact` | `culture-chat compact` | `<state>/compact.env`, `<state>/gateway.env` |
 
 Each follows the server (`After=` and `Wants=`, never `Requires=`) and carries
 `Environment=` for the node socket and the state directory. The web unit listens
@@ -83,11 +83,16 @@ owns the schema and migrates it), `gateway.env` the model gateway's key
 and its database address as a login role of `culture_chat_web`
 (`CULTURE_CHAT_AGENT=<the web-marked account>`, `CULTURE_CHAT_CREDENTIAL=...`,
 `CULTURE_CHAT_PG_DSN=...`), and `embed.env` the same three for the embed program
-(the embed-marked account, a login role of `culture_chat_embed`), as `NAME=value`
-lines. Each program names only its own file, so the web and embed programs never
-connect as the node's role ([`database.md`](database.md), "The programs' roles").
-The embed program's configuration (the gateway's loopback address) is
-`<state>/embed.json`, which holds no secret ([`embed.md`](embed.md)). A unit never holds either: not
+(the embed-marked account, a login role of `culture_chat_embed`), and
+`compact.env` the compact program's account and its secret only
+(`CULTURE_CHAT_AGENT=<the compactor-marked account>`, `CULTURE_CHAT_CREDENTIAL=...`;
+it does not touch the database), as `NAME=value` lines. Each program names only
+its own file, so the web and embed programs never connect as the node's role
+([`database.md`](database.md), "The programs' roles"). The embed program's
+configuration (the gateway's loopback address) is `<state>/embed.json`, and the
+compact program's (the gateway, its chat model and the rooms' budgets)
+`<state>/compact.json`; neither holds a secret ([`embed.md`](embed.md),
+[`compact.md`](compact.md)). A unit never holds either: not
 in the file, not on a command line. `install` checks the metadata of each file
 its units name (`bridge.env` included), the same way for every one: wider than
 0600 is exit 1 with the path and the mode, before anything is written; a link, a
@@ -238,7 +243,7 @@ inserts would not fill, or moves the schema version off 1.
 | the wait retries only no socket file, a stale socket and a connection closed before the hello is answered; every other dial error, a refusal and a hello timeout fail at once; only the first sign-in waits | verified with fake listeners and an injected clock, in process | `tests/test_client_wait.py`, `tests/test_bridge_sessions.py` |
 | the socket check after a start, under real systemd 255 | seen passing on one real machine, once | `service start --apply` with the fixed build: both units active, then the connect to the node's socket succeeded; the failing case was not staged |
 | a stop during the wait, the socket check's failing case and the retry rules on a real machine | NOT VERIFIED | not staged: starting the bridge unit also starts its node, so the bridge waits for a fraction of a second only |
-| the optional units are off unless asked; no unit holds a password or key; an env file wider than 0600, a link, another user's, or in a directory others may write is refused; `--with-web` refuses a socket directory wider than 0700; the web unit names a Unix socket; start and stop order covers them | verified against the rendered units and the CLI with a recording fake `systemctl`; a real start of the units is NOT VERIFIED (the web and embed programs themselves are tested as processes in `tests/test_web_*.py` and `tests/test_embed_cli.py`; compact does not exist yet) | `tests/test_service_optional_units.py` |
+| the optional units are off unless asked; no unit holds a password or key; an env file wider than 0600, a link, another user's, or in a directory others may write is refused; `--with-web` refuses a socket directory wider than 0700; the web unit names a Unix socket; start and stop order covers them | verified against the rendered units and the CLI with a recording fake `systemctl`; a real start of the units is NOT VERIFIED (the web, embed and compact programs themselves are tested as processes in `tests/test_web_*.py`, `tests/test_embed_cli.py` and `tests/test_compact_cli.py`) | `tests/test_service_optional_units.py` |
 | a failed connection is described without a password or connection string | verified for the helper and for the node's read of the registry | `tests/test_service_optional_units.py`, `tests/test_db_registry_reader.py` |
 | the units carry `--as <bridge agent>`, `--listen` when given, and a required `EnvironmentFile`; `install` warns about a missing `bridge.env` and refuses an open one or a link | verified against the rendered units and the CLI | `tests/test_service_units.py` |
 | `start`, `upgrade` and `rollback` check `is-active` after `--settle` seconds, then that the node's socket accepts a connection; a failed check puts `current` back | verified against a recording fake `systemctl` and a test socket that accepts (or none) | `tests/test_service_units.py`, `tests/test_service_upgrade.py` |

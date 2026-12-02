@@ -83,6 +83,7 @@ def cmd_web(args: argparse.Namespace) -> int:
         account=os.environ.get("CULTURE_CHAT_AGENT", ""),
         credential=os.environ.get("CULTURE_CHAT_CREDENTIAL", ""),
         dsn=os.environ.get(DSN_ENV, "").strip() or None,
+        state=state,
     )
 
     def ready(info: dict) -> None:

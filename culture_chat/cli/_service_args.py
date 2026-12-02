@@ -60,6 +60,6 @@ def install_options(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--with-compact",
         action="store_true",
-        help="Also install the compact unit (off by default; needs gateway.env).",
+        help="Also install the compact unit (off by default; needs compact.env, gateway.env).",
     )
     p.add_argument("--web-socket", help="Unix socket of the web unit (default: <state>/web.sock).")
