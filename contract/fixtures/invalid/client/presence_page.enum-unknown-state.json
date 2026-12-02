@@ -1,0 +1,13 @@
+{
+  "frame": "presence_page",
+  "presence": [
+    {
+      "participant": {
+        "kind": "agent",
+        "id": "thor-alice"
+      },
+      "state": "busy",
+      "event": "thor.01JDQ6X8Z5M3K7P9R2T4V6W8YA.9"
+    }
+  ]
+}

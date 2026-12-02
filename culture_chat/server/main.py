@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from culture_chat.protocol.framing import MAX_LINE
-from culture_chat.server import access
+from culture_chat.server import access, peers
 from culture_chat.server.access import Guests
 from culture_chat.server.accounts import Accounts, AccountsFileError
 from culture_chat.server.keys import NodeKey
@@ -74,6 +74,9 @@ class Server:
         self.guests = guests
         #: The copy of people and grants; ``None`` on a node with no database.
         self.registry = registry
+        #: The node's links as a list (``peers.snapshot``), set once the links are up; ``None``
+        #: while there are none. Read only, on the loop, for the ``peers`` query.
+        self.links: Callable[[], list[dict[str, Any]]] | None = None
         if registry is not None:
             registry.listeners.append(self.enforce_people)
         self.sessions: set[Session] = set()
@@ -299,6 +302,8 @@ async def _listen(config: Config, node: Node, on_ready: Callable[[dict[str, Any]
         os.umask(old)
     os.chmod(config.socket, 0o600)
     links = await _start_links(config, node, listener)
+    if links is not None:
+        server.links = lambda: peers.snapshot(links)
     stop = asyncio.Event()
     watcher = asyncio.create_task(server.watch_accounts())
     refresher = asyncio.create_task(registry.run()) if registry is not None else None

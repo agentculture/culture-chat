@@ -57,8 +57,10 @@ def test_every_event_type_and_frame_the_contract_lists_has_a_rule_entry() -> Non
 
 
 def test_the_enumeration_fails_for_a_type_or_a_frame_with_no_rule() -> None:
-    assert missing_rules({"room.fabricated", "message.post"}, {"rooms", "send"}, {"gossip"}) == [
-        "client frame rooms",
+    assert missing_rules(
+        {"room.fabricated", "message.post"}, {"rooms_fabricated", "send"}, {"gossip"}
+    ) == [
+        "client frame rooms_fabricated",
         "event type room.fabricated",
         "link frame gossip",
     ]
@@ -106,9 +108,20 @@ def test_every_frame_a_client_may_send_has_a_handler_and_no_other_does() -> None
     from culture_chat.server.session import Session
 
     sendable = {f for f, rule in rules.CLIENT_FRAMES.items() if rule.after_hello}
-    assert sendable == {"send", "subscribe", "ping"}
+    assert sendable == {"send", "subscribe", "ping", *rules.QUERY_FRAMES}
     assert set(Session.HANDLERS) == sendable
     assert rules.CLIENT_FRAMES["hello"].sender == "client"  # the first frame only (sign-in)
+
+
+def test_the_query_frames_are_protocol_2_and_no_guest_may_send_one() -> None:
+    assert set(rules.QUERY_FRAMES) == {"rooms", "members", "threads", "presence", "peers"}
+    for kind in rules.QUERY_FRAMES:
+        request, answer = rules.CLIENT_FRAMES[kind], rules.CLIENT_FRAMES[f"{kind}_page"]
+        assert (request.sender, request.protocol, request.guest) == ("client", 2, False)
+        assert (answer.sender, answer.protocol, answer.after_hello) == ("node", 2, False)
+    assert rules.CLIENT_FRAMES["peers"].roles == {"agent"}  # not a person, a personal agent
+    for kind in ("rooms", "members", "threads", "presence"):
+        assert rules.CLIENT_FRAMES[kind].roles >= {"agent", "person", "personal"}
 
 
 def test_every_link_frame_but_hello_has_a_handler() -> None:

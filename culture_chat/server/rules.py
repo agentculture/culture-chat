@@ -263,6 +263,8 @@ class FrameRule(NamedTuple):
     sender: str  # "client" or "node"
     after_hello: bool  # a client sends it once signed in (``hello`` is the first frame only)
     guest: bool  # a guest's session may send it (rule 1: an allow-list of frames)
+    protocol: int = 1  # the client protocol that added it: a lower session refuses it (invalid)
+    roles: frozenset[str] = _ANYONE  # the kinds of session that may send it (else not_permitted)
 
 
 #: Every frame of ``contract/client.json``. A frame with no entry, or one only a node
@@ -278,7 +280,24 @@ CLIENT_FRAMES: dict[str, FrameRule] = {
     "caught_up": FrameRule("node", False, False),
     "error": FrameRule("node", False, False),
     "pong": FrameRule("node", False, False),
+    # The query frames (client protocol 2, design record Decision 5). A guest sends none: its
+    # allow-list (rule 1, the owner's answer 9) is send, subscribe and ping, and widening it
+    # is the owner's to decide (guests are off until D6). Each request is answered from the
+    # same access functions delivery uses; ``peers`` is for an agent with no owner only.
+    "rooms": FrameRule("client", True, False, 2),
+    "members": FrameRule("client", True, False, 2),
+    "threads": FrameRule("client", True, False, 2),
+    "presence": FrameRule("client", True, False, 2),
+    "peers": FrameRule("client", True, False, 2, _AGENT),
+    "rooms_page": FrameRule("node", False, False, 2),
+    "members_page": FrameRule("node", False, False, 2),
+    "threads_page": FrameRule("node", False, False, 2),
+    "presence_page": FrameRule("node", False, False, 2),
+    "peers_page": FrameRule("node", False, False, 2),
 }
+
+#: The query frames a client may send at protocol 2 (``Session.HANDLERS`` answers each).
+QUERY_FRAMES = ("rooms", "members", "threads", "presence", "peers")
 
 #: The frames a guest may send after its hello.
 GUEST_FRAMES = frozenset(f for f, rule in CLIENT_FRAMES.items() if rule.after_hello and rule.guest)

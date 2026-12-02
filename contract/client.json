@@ -33,6 +33,36 @@
     },
     {
       "$ref": "#/$defs/pong"
+    },
+    {
+      "$ref": "#/$defs/rooms"
+    },
+    {
+      "$ref": "#/$defs/rooms_page"
+    },
+    {
+      "$ref": "#/$defs/members"
+    },
+    {
+      "$ref": "#/$defs/members_page"
+    },
+    {
+      "$ref": "#/$defs/threads"
+    },
+    {
+      "$ref": "#/$defs/threads_page"
+    },
+    {
+      "$ref": "#/$defs/presence"
+    },
+    {
+      "$ref": "#/$defs/presence_page"
+    },
+    {
+      "$ref": "#/$defs/peers"
+    },
+    {
+      "$ref": "#/$defs/peers_page"
     }
   ],
   "$defs": {
@@ -341,6 +371,397 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295
+        }
+      }
+    },
+    "rooms": {
+      "description": "Client protocol 2. Asks for the rooms this session may see: those it holds a grant for (a person, a personal agent) or every room the node holds (an agent), with whether it has joined. One page, in the order the rooms were created; send `next` of the answer as `after` for the next page.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "frame"
+      ],
+      "properties": {
+        "frame": {
+          "const": "rooms"
+        },
+        "request": {
+          "$ref": "common.json#/$defs/request_id"
+        },
+        "after": {
+          "$ref": "common.json#/$defs/cursor"
+        },
+        "limit": {
+          "$ref": "common.json#/$defs/page_limit"
+        }
+      }
+    },
+    "rooms_page": {
+      "description": "Answer to `rooms`. `next` is present only while more rooms follow.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "frame",
+        "rooms"
+      ],
+      "properties": {
+        "frame": {
+          "const": "rooms_page"
+        },
+        "request": {
+          "$ref": "common.json#/$defs/request_id"
+        },
+        "rooms": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name",
+              "home",
+              "archived",
+              "joined"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "common.json#/$defs/room_id"
+              },
+              "name": {
+                "$ref": "common.json#/$defs/room_name"
+              },
+              "home": {
+                "$ref": "common.json#/$defs/node"
+              },
+              "title": {
+                "$ref": "common.json#/$defs/title"
+              },
+              "topic": {
+                "$ref": "common.json#/$defs/topic"
+              },
+              "archived": {
+                "type": "boolean"
+              },
+              "joined": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "next": {
+          "$ref": "common.json#/$defs/cursor"
+        }
+      }
+    },
+    "members": {
+      "description": "Client protocol 2. Asks for the members of a room this session may see: each participant that joined and its state, `joined` or `left`, in participant order. A room the session may not see answers as one that does not exist.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "frame",
+        "room"
+      ],
+      "properties": {
+        "frame": {
+          "const": "members"
+        },
+        "request": {
+          "$ref": "common.json#/$defs/request_id"
+        },
+        "room": {
+          "$ref": "common.json#/$defs/room_id"
+        },
+        "after": {
+          "$ref": "common.json#/$defs/cursor"
+        },
+        "limit": {
+          "$ref": "common.json#/$defs/page_limit"
+        }
+      }
+    },
+    "members_page": {
+      "description": "Answer to `members`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "frame",
+        "room",
+        "members"
+      ],
+      "properties": {
+        "frame": {
+          "const": "members_page"
+        },
+        "request": {
+          "$ref": "common.json#/$defs/request_id"
+        },
+        "room": {
+          "$ref": "common.json#/$defs/room_id"
+        },
+        "members": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "participant",
+              "state"
+            ],
+            "properties": {
+              "participant": {
+                "$ref": "common.json#/$defs/participant"
+              },
+              "state": {
+                "enum": [
+                  "joined",
+                  "left"
+                ]
+              }
+            }
+          }
+        },
+        "next": {
+          "$ref": "common.json#/$defs/cursor"
+        }
+      }
+    },
+    "threads": {
+      "description": "Client protocol 2. Asks for the threads of a room this session may see: every top-level message is a thread's root, with the replies it has (none yet is a thread too), in display order of the root. `started` leaves out the roots with no reply that were never closed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "frame",
+        "room"
+      ],
+      "properties": {
+        "frame": {
+          "const": "threads"
+        },
+        "request": {
+          "$ref": "common.json#/$defs/request_id"
+        },
+        "room": {
+          "$ref": "common.json#/$defs/room_id"
+        },
+        "started": {
+          "type": "boolean"
+        },
+        "after": {
+          "$ref": "common.json#/$defs/cursor"
+        },
+        "limit": {
+          "$ref": "common.json#/$defs/page_limit"
+        }
+      }
+    },
+    "threads_page": {
+      "description": "Answer to `threads`. `last_ms` is the wall clock (hlc.wall_ms) of the latest activity: the root, its last reply or its close.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "frame",
+        "room",
+        "threads"
+      ],
+      "properties": {
+        "frame": {
+          "const": "threads_page"
+        },
+        "request": {
+          "$ref": "common.json#/$defs/request_id"
+        },
+        "room": {
+          "$ref": "common.json#/$defs/room_id"
+        },
+        "threads": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "root",
+              "sender",
+              "replies",
+              "last_ms",
+              "closed"
+            ],
+            "properties": {
+              "root": {
+                "$ref": "common.json#/$defs/event_id"
+              },
+              "sender": {
+                "$ref": "common.json#/$defs/participant"
+              },
+              "replies": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "last_ms": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "last_reply": {
+                "$ref": "common.json#/$defs/event_id"
+              },
+              "closed": {
+                "type": "boolean"
+              },
+              "reason": {
+                "$ref": "common.json#/$defs/reason"
+              }
+            }
+          }
+        },
+        "next": {
+          "$ref": "common.json#/$defs/cursor"
+        }
+      }
+    },
+    "presence": {
+      "description": "Client protocol 2. Asks for the last known presence of this session's own participant and of the participants that share a room with it, among the rooms it may reach, in participant order.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "frame"
+      ],
+      "properties": {
+        "frame": {
+          "const": "presence"
+        },
+        "request": {
+          "$ref": "common.json#/$defs/request_id"
+        },
+        "after": {
+          "$ref": "common.json#/$defs/cursor"
+        },
+        "limit": {
+          "$ref": "common.json#/$defs/page_limit"
+        }
+      }
+    },
+    "presence_page": {
+      "description": "Answer to `presence`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "frame",
+        "presence"
+      ],
+      "properties": {
+        "frame": {
+          "const": "presence_page"
+        },
+        "request": {
+          "$ref": "common.json#/$defs/request_id"
+        },
+        "presence": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "participant",
+              "state",
+              "event"
+            ],
+            "properties": {
+              "participant": {
+                "$ref": "common.json#/$defs/participant"
+              },
+              "state": {
+                "enum": [
+                  "online",
+                  "away",
+                  "offline"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "event": {
+                "$ref": "common.json#/$defs/event_id"
+              }
+            }
+          }
+        },
+        "next": {
+          "$ref": "common.json#/$defs/cursor"
+        }
+      }
+    },
+    "peers": {
+      "description": "Client protocol 2. Asks for the node's links to other nodes. Only an agent account with no owner may ask: not a person, a personal agent or a guest.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "frame"
+      ],
+      "properties": {
+        "frame": {
+          "const": "peers"
+        },
+        "request": {
+          "$ref": "common.json#/$defs/request_id"
+        },
+        "after": {
+          "$ref": "common.json#/$defs/cursor"
+        },
+        "limit": {
+          "$ref": "common.json#/$defs/page_limit"
+        }
+      }
+    },
+    "peers_page": {
+      "description": "Answer to `peers`: each neighbour the node dials or is linked to, by name, in name order. It holds no key, address or certificate. A neighbour that only dials in appears while its link is up.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "frame",
+        "peers"
+      ],
+      "properties": {
+        "frame": {
+          "const": "peers_page"
+        },
+        "request": {
+          "$ref": "common.json#/$defs/request_id"
+        },
+        "peers": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "state",
+              "caught_up"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "common.json#/$defs/node"
+              },
+              "state": {
+                "enum": [
+                  "up",
+                  "down"
+                ]
+              },
+              "caught_up": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "next": {
+          "$ref": "common.json#/$defs/cursor"
         }
       }
     }

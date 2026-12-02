@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from culture_chat.protocol.contract import EVENT_TYPES
 from culture_chat.store import Store
+from culture_chat.store.projection import pkey
 
 if TYPE_CHECKING:
     from culture_chat.server.access import Reach
@@ -48,6 +49,7 @@ class Subscription:
         self.participant = participant
         self.rooms = set(rooms) if rooms else None
         self.reach = reach
+        self._me = pkey(participant)
 
     def _rooms(self) -> set[str]:
         """The rooms this session follows now: the named ones it is still a member of and,
@@ -57,13 +59,28 @@ class Subscription:
             current = {room for room in current if self.reach.room_ok(room)}
         return current if self.rooms is None else current & self.rooms
 
+    def following(self) -> set[str]:
+        """The rooms this session follows now (:meth:`_rooms`)."""
+        return self._rooms()
+
+    def sees_presence(self, key: str, mine: set[str] | None = None) -> bool:
+        """Whether the presence of the participant with this key (``pkey``) is shown: its own,
+        or a participant that shares a room with this one among the rooms it follows now.
+
+        ``mine`` is :meth:`_rooms` when the caller already has it (one read for many keys).
+        The ``presence`` query uses this same method, so it shows what delivery shows.
+        """
+        if key == self._me:
+            return True
+        mine = self._rooms() if mine is None else mine
+        return bool(mine & self.store.rooms_of_key(key))
+
     def wants(self, event: dict[str, Any]) -> bool:
         etype, data, me = event.get("type"), event.get("data") or {}, self.participant
         if etype not in DELIVERED_TYPES:
             return False
         if etype == "presence.update":
-            who = data.get("participant")
-            return who == me or bool(self._rooms() & self.store.rooms_of(who))
+            return self.sees_presence(pkey(data.get("participant")))
         room = event["id"] if etype == "room.create" else event.get("room")
         reach = self.reach
         if reach is not None and not (reach.room_ok(room) and reach.takes(event, me)):

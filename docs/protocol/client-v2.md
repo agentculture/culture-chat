@@ -1,6 +1,6 @@
 # culture-chat client protocol, version 2
 
-Status: built in the node (D3 part two, tasks t5 and t6). It follows design record
+Status: built in the node (D3 part two, tasks t5, t6 and t7). It follows design record
 Decisions 1, 3, 4 and 13 (culture-agents `docs/d3/part-two-design.md`, approved
 by the owner on 2026-12-02) and the owner's answer to q6 of the part two spec
 (`docs/specs/2026-12-02-d3-part-two.md`). Everything [`v1.md`](v1.md) says about
@@ -29,8 +29,8 @@ protocol 1 and 2"). culture-chat 0.12.3 itself speaks only 1: it refuses a
 - `welcome.protocol` is 2.
 - `hello.person`: `{"email": ..., "proof": ...}`, allowed only at protocol 2
   (the schema refuses it at 1). It opens the session **for a person**.
-- Nothing else yet. The query frames of Decision 5 are later work (t7,
-  planned): no query frame exists in this version of the contract.
+- The five query frames of Decision 5 and their answers (below, "Queries"). A version 1
+  session that sends one is refused as an unknown frame (`invalid`), as it always was.
 
 ## A person's session
 
@@ -184,7 +184,7 @@ Every event type and every frame of the contract has an entry in the node's
 rule table (`rules.EVENT_RULES`, `rules.CLIENT_FRAMES`, and for links
 `federation.link.LINK_FRAMES`); a type or a frame without one is refused, never
 allowed. `tests/test_rule_table.py` reads the contract's files and fails for
-any type or frame without an entry, so a later frame (the queries, t7, planned)
+any type or frame without an entry, so every later frame
 must come with its rule.
 
 | Event type | Who may ask for it through a client session |

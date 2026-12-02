@@ -20,12 +20,12 @@ Key words: **must**, **must not** and **may** are normative.
 
 | File | Root schema | `$defs` |
 | --- | --- | --- |
-| `common.json` | none | identifiers (`node`, `mesh_id`, `email`, `epoch`, `seq`, `event_id`, `room_id`, `room_name`), `hlc`, `trace`, `sig`, senders (`agent`, `person`, `node_sender`, `participant`, `sender`), `scope`, `position`, `run_id`, `run_ref` and small strings |
+| `common.json` | none | identifiers (`node`, `mesh_id`, `email`, `epoch`, `seq`, `event_id`, `room_id`, `room_name`), `hlc`, `trace`, `sig`, senders (`agent`, `person`, `node_sender`, `participant`, `sender`), `scope`, `position`, `run_id`, `run_ref`, the query paging types (`request_id`, `cursor`, `page_limit`) and small strings |
 | `node.start.json`, `room.create.json`, `room.update.json`, `room.scope.json`, `member.join.json`, `member.leave.json`, `message.post.json`, `thread.close.json`, `presence.update.json`, `run.notice.json`, `room.compaction.json` | one event type, envelope included | `data`, the type's own fields |
 | `event.json` | exactly one of the eleven event types: what a node delivers to a client | none |
 | `envelope.json` | the relay view: any event with valid envelope fields and opaque `data` | none |
 | `link.json` | one frame between two nodes | one per frame: `hello`, `resume`, `resync`, `event`, `caught_up`, `ack`, `refuse`, `ping`, `pong`, `bye` |
-| `client.json` | one frame between a client and its node | one per frame: `hello`, `welcome`, `send`, `sent`, `subscribe`, `event`, `caught_up`, `error`, `ping`, `pong` |
+| `client.json` | one frame between a client and its node | one per frame: `hello`, `welcome`, `send`, `sent`, `subscribe`, `event`, `caught_up`, `error`, `ping`, `pong`, and at client protocol 2 the queries `rooms`, `members`, `threads`, `presence`, `peers` with their answers `rooms_page`, `members_page`, `threads_page`, `presence_page`, `peers_page` |
 | `fixtures/` | example payloads, see [Fixtures](#fixtures) | |
 
 Every `$id` is `https://culture.dev/contract/chat/<file>`. The URL is an
@@ -94,6 +94,13 @@ purpose: `envelope.json`'s `data` (a relay need not know the type) and
   `request` is unique per participant for 24 hours; a repeat gets the same
   `sent`.
 - A `credential` must never be logged or written to any event.
+- The ten query frames (`rooms`, `members`, `threads`, `presence`, `peers` and their `_page`
+  answers) exist at client protocol 2 only; a version 1 session that sends one is refused as
+  an unknown frame. A page holds at most 200 items (100 by default) and at most 1 MiB, and
+  carries `next` only while more follow; `after` and `next` are opaque. A room the asker may
+  not see is answered as a room that does not exist. `peers` is for an agent account with
+  no owner only, and holds no key, certificate or address. See
+  `docs/protocol/client-v2.md` "Queries".
 
 ### Versioning
 
