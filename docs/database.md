@@ -113,8 +113,17 @@ CULTURE_CHAT_PG_DSN=<an empty database> culture-chat database restore --from /sa
       --tool-dsn 'host=127.0.0.1 port=5432 user=<role> dbname=<database>'
   ```
 
-  `--tool-dsn` is the address as the container sees it. A password is then not passed along:
-  use a role the container trusts locally, or put `-e PGPASSWORD` in the command.
+  `--tool-dsn` is the address as the container sees it. If it holds a password, the command
+  strips it from the address and, for a `docker exec` or `podman exec` command, adds
+  `-e PGPASSWORD` right after `exec`: the variable is passed by name, so the client hands the
+  container its own value and the password is never on a command line. (Without that flag the
+  container's tool would not see the variable at all.) Without a password in `--tool-dsn`, use a
+  role the container trusts locally.
+- A failed tool is reported by a fixed message for the failures it can name (password refused,
+  no entry for the client, connection refused, host not found, timeout, role or database
+  missing, version mismatch, permission, object exists) and by a generic one otherwise. The
+  tool's own text is never shown, because libpq's messages name the host, address, port and
+  user. A tool that is not installed or cannot be run exits 2; every other refusal exits 1.
 - **NOT VERIFIED:** a dump restored into an empty database **on the real machine**. The test
   below dumps and restores on the throwaway test container only.
 

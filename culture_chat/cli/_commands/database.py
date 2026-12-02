@@ -16,7 +16,8 @@ COMMANDS = [
 _TOOLS = (
     "Tools: pg_dump and pg_restore of PostgreSQL 17 from PATH. Where the host has none, run\n"
     "them in the Postgres container: `--pg-dump 'docker exec -i <container> pg_dump'` and\n"
-    "`--tool-dsn <the address as the container sees it>`."
+    "`--tool-dsn <the address as the container sees it>` (a password in it reaches the tool by\n"
+    "`-e PGPASSWORD`, passed by name)."
 )
 
 EXPLAIN = {
@@ -90,7 +91,9 @@ def cmd_backup(args: argparse.Namespace) -> int:
     try:
         path = backup.dump(dsn, args.to, pg_dump=args.pg_dump, tool_dsn=args.tool_dsn)
     except backup.BackupError as err:
-        raise _fail(err, EXIT_ENV_ERROR if "PATH" in str(err) else EXIT_USER_ERROR) from None
+        raise _fail(
+            err, EXIT_ENV_ERROR if isinstance(err, backup.ToolMissingError) else EXIT_USER_ERROR
+        ) from None
     out = {"dump": str(path), "mode": "0600", "bytes": path.stat().st_size}
     emit_result(out if args.json else f"wrote {path} (mode 0600, {out['bytes']} bytes)",
                 json_mode=args.json)  # fmt: skip
@@ -108,7 +111,9 @@ def cmd_restore(args: argparse.Namespace) -> int:
                 conn, dsn, args.source, pg_restore=args.pg_restore, tool_dsn=args.tool_dsn
             )
     except backup.BackupError as err:
-        raise _fail(err, EXIT_ENV_ERROR if "PATH" in str(err) else EXIT_USER_ERROR) from None
+        raise _fail(
+            err, EXIT_ENV_ERROR if isinstance(err, backup.ToolMissingError) else EXIT_USER_ERROR
+        ) from None
     except DatabaseError as err:
         raise _fail(err, EXIT_ENV_ERROR) from None
     emit_result(

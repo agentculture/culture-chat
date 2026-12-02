@@ -99,7 +99,7 @@ def test_a_failed_tool_leaves_no_partial_file_and_no_secret_in_the_message(tmp_p
     dsn = f"postgresql://chat:{PW}@db.example.com/chat"
     with pytest.raises(backup.BackupError) as caught:
         backup.dump(dsn, tmp_path / "a.dump", pg_dump=str(tool))
-    assert "connection refused" in str(caught.value)
+    assert "connection was refused" in str(caught.value)
     assert PW not in str(caught.value)
     assert not (tmp_path / "a.dump").exists()
 
