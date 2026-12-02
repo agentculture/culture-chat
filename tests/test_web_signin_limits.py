@@ -12,6 +12,7 @@ import asyncio
 
 from culture_chat.web.limits import SignInLimit
 from culture_chat.web.sessions import MAX_PER_PERSON, Sessions, hash_id
+from tests.db_roles_support import WEB_ROLE, login_as
 from tests.person_support import ANN, add_person
 from tests.web_support import call, web_on_node
 
@@ -65,8 +66,8 @@ def test_an_unapproved_login_that_keeps_trying_is_refused_before_the_node(pg_dsn
 def test_a_person_holds_at_most_twenty_sessions_and_the_oldest_ends(pg_conn, pg_dsn) -> None:
     add_person(pg_conn, ANN)
 
-    async def main() -> None:
-        sessions = Sessions.open(pg_dsn)
+    async def main(web_dsn: str) -> None:
+        sessions = Sessions.open(web_dsn)
         try:
             made = []
             for _ in range(MAX_PER_PERSON):
@@ -81,6 +82,7 @@ def test_a_person_holds_at_most_twenty_sessions_and_the_oldest_ends(pg_conn, pg_
         finally:
             sessions.close()
 
-    asyncio.run(main())
+    with login_as(pg_dsn, pg_dsn, WEB_ROLE) as web_dsn:
+        asyncio.run(main(web_dsn))
     count = pg_conn.execute("SELECT count(*) FROM web_sessions WHERE email = %s", (ANN,))
     assert count.fetchone()[0] == MAX_PER_PERSON

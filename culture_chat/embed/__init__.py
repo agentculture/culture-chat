@@ -13,7 +13,9 @@ only write them. Messages are delivered whether it runs or not.
 - ``admission``: the gateway's admission signal, read as "send" or "do not send";
 - ``gateway``: the gateway's HTTP API; the one module of culture-chat that opens an HTTP client
   (``tests/test_boundaries.py`` lifts the ban for it by name);
-- ``follow``: the named rooms' new messages, read from the node;
+- ``follow``: the named rooms' new messages, read from the node as a stream;
+- ``positions``: each room's position, kept in a small file across restarts;
+- ``retry``: how often one message is tried, and the messages set aside;
 - ``vectors``: the writes to Postgres;
 - ``main``: the loop.
 

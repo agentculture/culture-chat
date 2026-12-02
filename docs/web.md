@@ -280,11 +280,27 @@ stylesheet raises the script's own 32-pixel controls).
   `gemma2-embed`), so a room without a grant gives none (the node's refusal,
   `403 not_permitted`, is passed on) and neither does a vector filed under a room
   for a message the node did not return. The answer is
-  `{"room", "model", "dimension": 256, "count", "messages", "ids", "vectors",
-  "cursor", "more"}`: `vectors` is the rows as little-endian float32, base64;
-  `messages` the number of messages the person may see in the room; at most 4000
-  rows per answer (`more`). `since=<cursor>` gives the rows written from that
-  cursor on, inclusive (the page drops ids it holds). No message text is in it.
+  `{"room", "model", "dimension": 256, "count", "messages", "not_drawn", "ids",
+  "vectors", "cursor", "more"}`: `vectors` is the rows as little-endian float32,
+  base64, ordered by the time each was written and then by message id; `messages`
+  the number of messages the person may see in the room (at most the latest
+  100000); `not_drawn` how many older messages of the room are left out past that
+  cap (the page says so); at most 4000 rows per answer (`more`). The cursor is the
+  last row's time and id (`<microseconds>~<message id>`); `since=<cursor>` gives
+  the rows written after that row, so every answer with rows moves the cursor on,
+  even when more than 4000 rows share one microsecond, and the page stops reading
+  when an answer does not move it. A `since` that is malformed or past the year
+  2286 (more than 16 digits) is refused, 400. No message text is in it.
+- **What is kept between calls.** For each browser session and room the web
+  program keeps the ids the person's replay returned and the position it reached
+  (at most 1000 such pairs, each forgotten 10 minutes after its last use, in
+  memory only), so a later call (the page's poll, the next part of an answer)
+  replays the room on the node only from that position. The node checks the
+  person's access on every call; a refusal forgets what was kept.
+- **How often.** One person may call `/api/vectors` at most 60 times in 60
+  seconds; past that it is refused, `429 too_many_requests` with `Retry-After`,
+  before the node or the database is asked. The count is in memory and starts
+  again at a restart.
 - **What the drawing is given.** A data set with `text_included: false`, the ids,
   the vectors, and an empty label for every point; no search panel (there is no
   text to search). The page reads the full set, then every 15 seconds while it is
@@ -294,11 +310,15 @@ stylesheet raises the script's own 32-pixel controls).
   its own words the model, the dimensions, how many of the room's messages are
   drawn, and that the gateway may embed on another machine of the mesh and never
   outside it.
-- **Cost.** Each answer replays the room's whole log on the node, as a page does;
-  no large room was measured.
+- **Cost.** The first call of a browser session for a room replays the room's
+  whole log on the node, as a page does; later calls replay only from the
+  position reached. Each answer looks up every kept id in `vectors`. No large room
+  was measured.
 
 `tests/test_web_vectors.py` runs the web program as a login role of
-`culture_chat_web`; `tests/test_web_browser_drawing.py` records, in headless
+`<database>_web` (the cursor, a `since` out of range, the call limit);
+`tests/test_web_vectors_units.py` pages through rows of one microsecond, and
+checks what is kept between calls and its bounds; `tests/test_web_browser_drawing.py` records, in headless
 Chrome, every request the drawing makes and every data set handed to the script,
 and finds ids and numbers and no message text.
 
@@ -365,9 +385,9 @@ under 44 pixels).
 `<state>/web.json` (see `culture-chat explain web`); the account, its secret and
 the database come from `<state>/web.env` (`CULTURE_CHAT_AGENT`,
 `CULTURE_CHAT_CREDENTIAL`, `CULTURE_CHAT_PG_DSN`). The database address is a login
-role of `culture_chat_web` ([`database.md`](database.md), "The programs' roles"):
-it keeps the program's sessions and reads vectors, and is refused on people,
-grants and consents. The program never connects as the node's role. The unit is in [`service.md`](service.md).
+role of `<database>_web`, named after the chat's database ([`database.md`](database.md),
+"The programs' roles"): it keeps the program's sessions and reads vectors, and is refused on
+people, grants and consents; the program refuses to start (exit 2) as a role with more rights. The program never connects as the node's role. The unit is in [`service.md`](service.md).
 
 `operators` (optional) names the people the page treats as the operator, at
 most 32 lowercase emails; empty by default. The web program reads the compact

@@ -36,8 +36,9 @@ one node session per signed-in person (`docs/web.md`).
   `CULTURE_CHAT_CREDENTIAL` (in a service, from `<state>/web.env`, mode 0600),
   the node socket (`--socket`, else `$CULTURE_CHAT_SOCKET` or the XDG path),
   and `CULTURE_CHAT_PG_DSN` (also from `web.env`: a login role of
-  `culture_chat_web`, which keeps its sessions and reads vectors, and may not
-  read people or grants; `docs/database.md`).
+  `<database>_web`, named after the chat's database, which keeps its sessions
+  and reads vectors, and may not read people or grants; a role with more
+  rights is refused at start, exit 2; `docs/database.md`).
 
 Sign-in: the proxy's `Tailscale-User-Login` header names the person, believed
 only because it arrived on this socket; the node decides at `hello.person`

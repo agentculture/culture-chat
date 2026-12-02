@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from culture_chat.client import Client
+from tests.db_roles_support import WEB_ROLE, login_as
 from tests.page_support import form, forms, markup, page
 from tests.person_support import ANN, WEB, add_person
 from tests.server_support import Node, running_node
@@ -35,7 +36,10 @@ def run_rig(dsn: str) -> Iterator[tuple[Node, object, Client, Client, str]]:
         room = alice.create_room("d3-chat-split")
         alice.join(room)
         bridge.join(room)
-        with running_web(node.socket, web_env(node, dsn)) as web:
+        with (
+            login_as(dsn, dsn, WEB_ROLE) as web_dsn,
+            running_web(node.socket, web_env(node, web_dsn)) as web,
+        ):
             yield node, web, alice, bridge, room
 
 

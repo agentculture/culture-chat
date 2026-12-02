@@ -116,6 +116,8 @@ def test_the_embed_role_is_refused_everything_else(embed_dsn: str, sql: str) -> 
 
 
 def test_migrating_again_with_the_roles_present_changes_nothing(fresh_db: str) -> None:
+    from psycopg.conninfo import conninfo_to_dict
+
     from culture_chat.db.migrations import migrate
 
     with psycopg.connect(fresh_db) as conn:
@@ -124,10 +126,15 @@ def test_migrating_again_with_the_roles_present_changes_nothing(fresh_db: str) -
     with psycopg.connect(fresh_db) as conn:
         again = migrate(conn)
         conn.commit()
-        roles = conn.execute(
-            "SELECT rolname FROM pg_roles WHERE rolname IN (%s, %s) ORDER BY 1",
-            (EMBED_ROLE, WEB_ROLE),
+        named = conn.execute(
+            "SELECT program, role_name::text FROM program_roles ORDER BY 1"
         ).fetchall()
+        made = conn.execute(
+            "SELECT rolname::text FROM pg_roles WHERE rolname = ANY(%s) ORDER BY 1",
+            ([role for _, role in named],),
+        ).fetchall()
+    database = conninfo_to_dict(fresh_db)["dbname"]
     assert "0005_program_roles" in first
     assert again == []
-    assert roles == [(EMBED_ROLE,), (WEB_ROLE,)]
+    assert named == [("embed", f"{database}_embed"), ("web", f"{database}_web")]
+    assert made == [(f"{database}_embed",), (f"{database}_web",)]

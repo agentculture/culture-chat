@@ -5,7 +5,11 @@ nothing else), refuses a schema it does not know (``require_current``; it never 
 uses one connection with the same bounded waits as the node's (``connect.limit_waits``). A write
 that would repeat a message id changes nothing (``ON CONFLICT DO NOTHING``). Every failure is a
 ``DatabaseError`` whose text holds no address or password; a lost connection is opened again on
-the next call.
+the next call. A write the database refuses for its data (a value out of range, a check, a key)
+is a :class:`VectorRefused`: that one message's failure, not the database's.
+
+Each connection is checked once opened (``connect.check_program_role``): the role it connects as
+must be a login role of this database's embed role and nothing more, else it is refused.
 """
 
 from __future__ import annotations
@@ -13,6 +17,14 @@ from __future__ import annotations
 from typing import Any
 
 from culture_chat.db import DatabaseError
+
+#: The program role the embed program's login must belong to (``connect.check_program_role``).
+PROGRAM = "embed"
+
+
+class VectorRefused(DatabaseError):
+    """The database refused one vector for its data; the database itself answers."""
+
 
 _KNOWN = "SELECT message_id FROM vectors WHERE message_id = ANY(%s)"
 _WRITE = (
@@ -32,13 +44,14 @@ class Vectors:
         self._conn: Any = None
 
     def _connection(self) -> Any:
-        from culture_chat.db.connect import connect, limit_waits
+        from culture_chat.db.connect import check_program_role, connect, limit_waits
         from culture_chat.db.migrations import require_current
 
         if self._conn is None or self._conn.closed:
             conn = connect(self._dsn, autocommit=True)
             try:
                 require_current(conn)
+                check_program_role(conn, PROGRAM)
                 limit_waits(conn)
             except BaseException:
                 conn.close()
@@ -47,7 +60,7 @@ class Vectors:
         return self._conn
 
     def _run(self, sql: str, params: tuple) -> list[tuple]:
-        from culture_chat.db.connect import DriverError, describe
+        from culture_chat.db.connect import DriverError, describe, refuses_data
 
         try:
             cur = self._connection().execute(sql, params)
@@ -56,6 +69,8 @@ class Vectors:
             self.close()
             raise
         except DriverError as err:  # psycopg's own errors, named without importing psycopg here
+            if refuses_data(err):  # the connection is still good (autocommit)
+                raise VectorRefused(describe(err, self._dsn)) from None
             self.close()
             raise DatabaseError(describe(err, self._dsn)) from None
 

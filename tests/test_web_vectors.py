@@ -7,7 +7,7 @@ gives the vectors of those message ids only: a room without a grant gives none, 
 filed under a room for a message the node did not return is not given either. The answer holds
 ids and numbers, never a message's text.
 
-Every test runs a real node, the web program connected as a login role of ``culture_chat_web``,
+Every test runs a real node, the web program connected as a login role of ``<database>_web``,
 and asks as a browser would.
 """
 
@@ -20,6 +20,7 @@ from contextlib import contextmanager
 
 import pytest
 
+from culture_chat.web.vectors import CALLS
 from tests.db_roles_support import WEB_ROLE, login_as, vector_text
 from tests.page_support import markup, page
 from tests.person_support import ANN, add_person, open_person, person_node, room_with
@@ -87,6 +88,7 @@ def test_the_vectors_of_a_granted_room_carry_ids_and_numbers_only(scene) -> None
         "dimension",
         "count",
         "messages",
+        "not_drawn",
         "ids",
         "vectors",
         "cursor",
@@ -119,11 +121,20 @@ def test_since_gives_the_vectors_written_from_the_cursor_on(scene, pg_conn) -> N
     later = _vectors(web, room, cookie, since=first["cursor"]).json()
     assert shown[2] in later["ids"]
     beyond = _vectors(web, room, cookie, since=later["cursor"]).json()
-    assert beyond["ids"] == [shown[2]]  # from the cursor on, inclusive: the page drops repeats
+    assert beyond["ids"] == []  # after the cursor's row: every answer with rows moves it on
+    assert beyond["cursor"] == later["cursor"]
 
 
 @pytest.mark.parametrize(
-    "target", ["/api/vectors", "/api/vectors?room=general", "/api/vectors?room=thor.x.1&since=soon"]
+    "target",
+    [
+        "/api/vectors",
+        "/api/vectors?room=general",
+        "/api/vectors?room=thor.x.1&since=soon",
+        "/api/vectors?room=thor.x.1&since=9999999999999999999",
+        "/api/vectors?room=thor.x.1&since=10000000000000000",
+        "/api/vectors?room=thor.x.1&since=5~a%20b",
+    ],
 )
 def test_a_malformed_request_is_refused(scene, target: str) -> None:
     web, cookie, *_ = scene
@@ -142,3 +153,13 @@ def test_the_drawing_page_names_the_script_and_no_text(scene) -> None:
     assert page(web, f"/drawing?room={hidden}", ANN, cookie).status == 404
     room_page = page(web, f"/room?id={room}", ANN, cookie)
     assert f"/drawing?room={room}".encode() in room_page.body
+
+
+def test_a_person_calling_too_often_is_told_when_to_come_back(scene) -> None:
+    web, cookie, room, *_ = scene
+    statuses = [_vectors(web, room, cookie).status for _ in range(CALLS)]
+    refused = _vectors(web, room, cookie)
+    assert statuses == [200] * CALLS
+    assert refused.status == 429
+    assert refused.json()["error"] == "too_many_requests"
+    assert int(refused.header("Retry-After")) >= 1
