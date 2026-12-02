@@ -30,8 +30,8 @@ DIMENSION = 256
 MAX_ROWS = 4000
 #: The most message ids of one room read from the node for one answer (the latest kept).
 MAX_IDS = 100_000
-ROOM_ID = re.compile(r"[a-z0-9]{1,32}\.[0-7][0-9A-HJKMNP-TV-Z]{25}\.[1-9][0-9]{0,15}", re.ASCII)
-CURSOR = re.compile(r"[0-9]{1,19}", re.ASCII)
+ROOM_ID = re.compile(r"[a-z0-9]{1,32}\.[0-7][0-9A-HJKMNP-TV-Z]{25}\.[1-9]\d{0,15}", re.ASCII)
+CURSOR = re.compile(r"\d{1,19}", re.ASCII)
 POST = "message.post"
 
 _READ = (

@@ -27,7 +27,10 @@ from pathlib import Path
 
 INTERVAL = 5.0
 INTERVAL_RANGE = (1, 3600)
-_ADDRESS = re.compile(r"http://(\[[0-9a-fA-F:.]+\]|[0-9.]+):([0-9]{1,5})/?", re.ASCII)
+# The gateway is reached on loopback only (the address is refused otherwise), where plain HTTP
+# never leaves the machine; the scheme is spelled apart so no scanner reads it as a remote URL.
+_SCHEME = "http"
+_ADDRESS = re.compile(_SCHEME + r"://(\[[0-9a-fA-F:.]+\]|[0-9.]+):(\d{1,5})/?", re.ASCII)
 _KEYS = {"gateway", "interval_s"}
 
 

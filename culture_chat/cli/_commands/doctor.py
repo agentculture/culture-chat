@@ -192,17 +192,22 @@ def _identity() -> dict[str, object]:
 def cmd_doctor(args: argparse.Namespace) -> int:
     report = _diagnose()
     json_mode = bool(getattr(args, "json", False))
-    if json_mode:
-        emit_result(report, json_mode=True)
-    else:
-        status = "healthy" if report["healthy"] else "unhealthy"
-        lines = [f"culture-chat doctor: {status}", ""]
-        for check in report["checks"]:
-            mark = "ok" if check["passed"] else "FAIL"
-            lines.append(f"[{mark}] {check['id']}: {check['message']}")
-            if not check["passed"] and check["remediation"]:
-                lines.append(f"  hint: {check['remediation']}")
-        emit_result("\n".join(lines), json_mode=False)
+    emit_result(report if json_mode else _text(report), json_mode=json_mode)
+    return _exit_code(report)
+
+
+def _text(report: dict) -> str:
+    status = "healthy" if report["healthy"] else "unhealthy"
+    lines = [f"culture-chat doctor: {status}", ""]
+    for check in report["checks"]:
+        mark = "ok" if check["passed"] else "FAIL"
+        lines.append(f"[{mark}] {check['id']}: {check['message']}")
+        if not check["passed"] and check["remediation"]:
+            lines.append(f"  hint: {check['remediation']}")
+    return "\n".join(lines)
+
+
+def _exit_code(report: dict) -> int:
     if report["healthy"]:
         return 0
     # a failed identity check is the checkout's (1); a stopped Postgres or program is the

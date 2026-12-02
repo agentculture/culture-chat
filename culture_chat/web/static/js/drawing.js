@@ -85,18 +85,17 @@ function show(answer) {
 
 // Read from the cursor on until the program says there is no more.
 async function read() {
-  let more = true;
-  while (more) {
-    const response = await fetch(address(state.cursor), {
-      credentials: "same-origin",
-      cache: "no-store",
-    });
-    if (!response.ok) {
-      say("The vectors could not be read. The page tries again in a moment.");
-      return;
-    }
-    const answer = await response.json();
-    more = show(answer) && answer.more === true;
+  const response = await fetch(address(state.cursor), {
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    say("The vectors could not be read. The page tries again in a moment.");
+    return;
+  }
+  const answer = await response.json();
+  if (show(answer) && answer.more === true) {
+    await read(); // the next part starts where this one ended
   }
 }
 

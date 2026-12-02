@@ -26,7 +26,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from culture_chat.client import ChatError, NodeUnavailable
+from culture_chat.client import ChatError
 from culture_chat.compact import asks
 from culture_chat.compact.config import REQUEST, Budgets
 from culture_chat.compact.gateway import ChatGateway
@@ -85,7 +85,7 @@ class Compactor:
                 timeout=NODE_SECONDS,
             ) as client:
                 outcome = self._pass(client)
-        except (NodeUnavailable, ChatError, TimeoutError, OSError) as err:
+        except (ChatError, OSError) as err:  # OSError: no node, a lost one, a timeout
             return self._failed(f"the node could not be read: {type(err).__name__}")
         except GatewayError as err:
             return self._failed(f"no compaction this pass, tried again on the next: {err}")

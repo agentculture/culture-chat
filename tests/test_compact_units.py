@@ -192,8 +192,9 @@ def test_the_request_is_the_chat_shape_and_the_answer_its_text() -> None:
 def test_a_failed_request_says_whether_to_try_again(status, permanent) -> None:
     with stand_in() as fake:
         fake.chat_status = status
+        gateway = _gateway(fake)
         with pytest.raises(GatewayError) as caught:
-            _gateway(fake).compress("m", "i", "a quiet stretch")
+            gateway.compress("m", "i", "a quiet stretch")
         assert caught.value.permanent is permanent
         assert "quiet stretch" not in str(caught.value)  # no text of the request in the error
 
@@ -201,8 +202,9 @@ def test_a_failed_request_says_whether_to_try_again(status, permanent) -> None:
 def test_an_answer_without_text_is_a_failure() -> None:
     with stand_in() as fake:
         fake.chat_text = "   "
+        gateway = _gateway(fake)
         with pytest.raises(GatewayError, match="no text"):
-            _gateway(fake).compress("m", "i", "s")
+            gateway.compress("m", "i", "s")
 
 
 def test_the_chat_client_reaches_loopback_only() -> None:

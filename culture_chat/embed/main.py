@@ -22,7 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from culture_chat.client import ChatError, NodeUnavailable
+from culture_chat.client import ChatError
 from culture_chat.db import DatabaseError
 from culture_chat.embed.follow import Follower, Message
 from culture_chat.embed.gateway import MODEL, Gateway, GatewayError
@@ -73,7 +73,7 @@ class Embedder:
             self._fill()
             self._report()
             outcome = self._drain()
-        except (NodeUnavailable, ChatError, TimeoutError, OSError) as err:
+        except (ChatError, OSError) as err:  # OSError: no node, a lost one, a timeout
             return self._failed(f"the node could not be read: {type(err).__name__}")
         except DatabaseError as err:
             return self._failed(str(err))

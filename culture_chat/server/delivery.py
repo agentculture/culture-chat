@@ -89,15 +89,20 @@ class Subscription:
         reach = self.reach
         if reach is not None and not (reach.room_ok(room) and reach.takes(event, me)):
             return False
-        if event.get("sender") == me:
-            return True
-        if etype == "message.post" and me in data.get("mentions", []):
-            return True
-        if etype == "member.leave" and data.get("participant") == me:
+        if self._about_me(event, etype, data):
             return True
         if self.rooms is not None and room not in self.rooms:
             return False
         return self.store.is_member(room, me)
+
+    def _about_me(self, event: dict[str, Any], etype: Any, data: dict[str, Any]) -> bool:
+        """The participant's own event, a mention of them, or their removal from a room."""
+        me = self.participant
+        if event.get("sender") == me:
+            return True
+        if etype == "message.post" and me in data.get("mentions", []):
+            return True
+        return etype == "member.leave" and data.get("participant") == me
 
     def _reader_wants(self, event: dict[str, Any]) -> bool:
         """A reader (the embed account) is sent the events of the rooms it named that its reach

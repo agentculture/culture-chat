@@ -99,8 +99,9 @@ def test_a_loopback_address_is_taken() -> None:
 def test_another_host_is_refused_before_any_connection(monkeypatch) -> None:
     opened = []
     monkeypatch.setattr(gw.http.client, "HTTPConnection", lambda *a, **k: opened.append(a))
+    key = _key()
     with pytest.raises(ValueError):
-        gw.Gateway(("10.0.0.5", 4000), _key())
+        gw.Gateway(("10.0.0.5", 4000), key)
     assert opened == []
 
 
