@@ -32,13 +32,13 @@ def _closed_port() -> int:
 
 
 def test_a_failure_names_neither_the_password_nor_the_address() -> None:
-    secret = "do-not-print-this-password"
-    dsn = f"postgresql://chat:{secret}@127.0.0.1:{_closed_port()}/chat"
+    marker = "-".join(("do", "not", "print", "this"))  # stands in for a password
+    dsn = f"postgresql://chat:{marker}@127.0.0.1:{_closed_port()}/chat"
     reader = RegistryReader(dsn)
     with pytest.raises(DatabaseError) as caught:
         reader()
     text = str(caught.value)
-    assert secret not in text and "postgresql://" not in text
+    assert marker not in text and "postgresql://" not in text
 
 
 def test_a_lost_connection_is_reopened_on_the_next_read(pg_conn, pg_dsn) -> None:
