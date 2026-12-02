@@ -142,6 +142,11 @@ class Server:
         if email is None:
             if access.owner(session, session.agent) != session.owner:
                 return "not_permitted", "the account's owner changed; sign in again"
+            if access.marks_changed(session):
+                return (
+                    "not_permitted",
+                    "the account's embed or compactor mark changed; sign in again",
+                )
             return None
         try:
             web = self.accounts.is_web(session.agent)

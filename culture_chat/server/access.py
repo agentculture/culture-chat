@@ -168,18 +168,56 @@ def may_send(session: Session, room: str | None) -> bool:
 
 
 def asker(session: Session) -> Asker:
-    """The session as the send rules read it."""
+    """The session as the send rules read it.
+
+    An agent signed in with no mark has no reach, yet a mark may be set on its account while the
+    session is open (the node then closes the session, ``Server.why_stop``, within the watch
+    interval). Until it does, the rules read the marks live: the compactor mark's rooms are the
+    only rooms it may use, and with the embed mark it sends nothing (``rules.check``)."""
     limit = session.reach
     agent = role(session) == AGENT
+    if limit is not None:
+        may_use: Callable[[str | None], bool] | None = limit.room_ok
+    else:
+        may_use = (lambda room: _marked_room(session, room)) if agent else None
     return Asker(
         session.participant,
         role(session),
-        limit.room_ok if limit is not None else None,
+        may_use,
         session.is_bridge if agent else _no,
         (lambda: _compactor(session)) if agent else _no,
         (lambda: creator(session) is not None) if not agent else _no,
         limit.send_ok if limit is not None else None,
+        (lambda: _embed_now(session)) if agent else _no,
     )
+
+
+def marks_changed(session: Session) -> bool:
+    """Whether the embed or the compactor mark appeared on, or disappeared from, the account of
+    an open agent session since it signed in (a session's reach is decided once, at sign-in).
+    While the accounts file cannot be read, ``False``: no session is closed over it."""
+    accounts = session.server.accounts
+    try:
+        embed = accounts.embed_rooms(session.agent) is not None
+        compactor = accounts.is_compactor(session.agent)
+    except AccountsFileError as err:
+        session.server.accounts_unusable(err)
+        return False
+    return embed != session.embed or compactor != session.compactor
+
+
+def _marked_room(session: Session, room: str | None) -> bool:
+    """For an agent session with no reach: whether a room is one it may use as its account's
+    marks say now (any room without a mark; while the file cannot be read, as at sign-in)."""
+    accounts = session.server.accounts
+    try:
+        if accounts.embed_rooms(session.agent) is not None:
+            return False
+        rooms = accounts.compactor_rooms(session.agent)
+    except AccountsFileError as err:
+        session.server.accounts_unusable(err)
+        return True
+    return rooms is None or room in rooms
 
 
 def creator(session: Session) -> str | None:
@@ -202,12 +240,22 @@ def _nowhere(_room: str | None) -> bool:
 
 
 def _compactor(session: Session) -> bool:
-    """The compactor mark as the file says now; while it cannot be read, the last known."""
+    """The compactor mark as the file says now; while it cannot be read, as at sign-in (the
+    session keeps its sign-in value, which ``marks_changed`` compares with the file)."""
     try:
-        session.compactor = session.server.accounts.is_compactor(session.agent)
+        return session.server.accounts.is_compactor(session.agent)
     except AccountsFileError as err:
         session.server.accounts_unusable(err)
-    return session.compactor
+        return session.compactor
+
+
+def _embed_now(session: Session) -> bool:
+    """The embed mark as the file says now; while it cannot be read, as at sign-in."""
+    try:
+        return session.server.accounts.embed_rooms(session.agent) is not None
+    except AccountsFileError as err:
+        session.server.accounts_unusable(err)
+        return session.embed
 
 
 def owner(session: Session, agent: str) -> str | None:
