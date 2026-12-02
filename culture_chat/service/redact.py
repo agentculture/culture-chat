@@ -47,35 +47,101 @@ def _urls(text: str) -> str:
     return "".join(out)
 
 
+#: A run of characters with no space and no quote: a ``user:secret@host`` shows up inside one.
+#: One character class, repeated, so the scan is linear.
+_TOKEN = re.compile(r"[^\s'\"]+")
+
+
 def _userinfo(text: str) -> str:
-    """``text`` with each ``user:secret`` that stands before an ``@`` replaced."""
+    """``text`` with each ``user:secret`` that stands before an ``@`` replaced.
+
+    The secret may hold ``/`` and ``@``, so it ends at the LAST ``@`` of the token: a host
+    name has none.
+    """
     out: list[str] = []
     done = 0
-    for run in _RUN.finditer(text):
-        end = run.end()
-        if text[end : end + 1] == "@" and ":" in run.group()[1:]:
-            out.append(text[done : run.start()])
+    for token in _TOKEN.finditer(text):
+        at = token.group().rfind("@")
+        if at > 0 and ":" in token.group()[1:at]:
+            out.append(text[done : token.start()])
             out.append(REDACTED)
-            done = end
+            done = token.start() + at
     out.append(text[done:])
     return "".join(out)
 
 
+#: The keyword and what follows it up to the value: a quote (the JSON form), ``=`` or ``:``.
+#: Nothing may precede the keyword, so ``PGPASSWORD`` and ``db_password`` are found too. The
+#: value is scanned by hand (:func:`_value_end`): no pattern here can backtrack.
 _KEYWORD = re.compile(
-    r"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key|sslpassword)\b(\s*[=:]\s*)"
-    r"('(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"|[^\s,;]+)"
+    r"(?i)(?:password|passwd|pwd|secret|token|api[_-]?key|sslpassword)[\"']?\s*[=:]\s*"
 )
-#: Anything shorter would blank out ordinary words from the message.
+_UNQUOTED_END = frozenset(" \t\n\r\f\v,;")
+#: Anything shorter would blank out ordinary words from the message when replaced in place.
 _MIN_SECRET = 4
+
+
+def _close(text: str, start: int, quote: str) -> int:
+    """The index of the quote that closes the string opened before ``start``, or -1."""
+    i = start
+    while i < len(text):
+        if text[i] == "\\":
+            i += 2
+        elif text[i] == quote:
+            return i
+        else:
+            i += 1
+    return -1
+
+
+def _value_end(text: str, start: int, no_close: dict[str, int]) -> int:
+    """The index just past the value that begins at ``start``."""
+    quote = text[start : start + 1]
+    if quote in ("'", '"') and no_close.get(quote, len(text) + 1) > start:
+        end = _close(text, start + 1, quote)
+        if end != -1:
+            return end + 1
+        no_close[quote] = start  # no closing quote after this point: do not scan again
+    end = start
+    while end < len(text) and text[end] not in _UNQUOTED_END:
+        end += 1
+    return end
+
+
+def _keywords(text: str) -> str:
+    out: list[str] = []
+    done = 0
+    no_close: dict[str, int] = {}
+    found = _KEYWORD.search(text)
+    while found:
+        end = _value_end(text, found.end(), no_close)
+        out.append(text[done : found.end()])
+        out.append(REDACTED if end > found.end() else "")
+        done = end
+        found = _KEYWORD.search(text, max(end, found.end()))
+    out.append(text[done:])
+    return "".join(out)
+
+
+def _secrets(text: str, secrets: Iterable[str]) -> str:
+    """``text`` without the values the caller knows are secret.
+
+    A secret of ``_MIN_SECRET`` characters or more goes wherever it appears. A shorter one
+    (down to one character) goes only as a whole token, never from inside a longer word.
+    """
+    wanted = sorted({s for s in secrets if s}, key=len, reverse=True)
+    for secret in (s for s in wanted if len(s) >= _MIN_SECRET):
+        text = text.replace(secret, REDACTED)
+    short = [re.escape(s) for s in wanted if len(s) < _MIN_SECRET]
+    if short:
+        text = re.sub(r"(?<!\w)(?:" + "|".join(short) + r")(?!\w)", REDACTED, text)
+    return text
 
 
 def redact(text: str, secrets: Iterable[str] = ()) -> str:
     """``text`` without URLs, user-info, keyword secrets or any of ``secrets``."""
-    text = _userinfo(_urls(text))
-    text = _KEYWORD.sub(lambda m: f"{m.group(1)}{m.group(2)}{REDACTED}", text)
-    for secret in sorted((s for s in secrets if len(s) >= _MIN_SECRET), key=len, reverse=True):
-        text = text.replace(secret, REDACTED)
-    return text
+    text = _secrets(text, secrets)
+    return _keywords(_userinfo(_urls(text)))
 
 
 def describe_failure(err: BaseException, secrets: Iterable[str] = ()) -> str:
