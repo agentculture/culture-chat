@@ -39,7 +39,10 @@ class Counts:
 class StandIn:
     """The gateway's stand-in. ``admit`` is ``True``, ``False`` (hold) or ``None`` (the field
     absent); ``status_body`` replaces the whole status when set; ``embed_status`` the answer of
-    the embeddings route; ``delay`` holds each embedding request that many seconds."""
+    the embeddings route; ``delay`` holds each embedding request that many seconds;
+    ``embed_body`` replaces a 200 answer's body; ``trickle_s`` sends that body one byte at a time,
+    that many seconds apart; ``status_for`` maps an input text to the status it is answered
+    with (a failure of that one message)."""
 
     def __init__(self) -> None:
         self.admit: bool | None = True
@@ -50,6 +53,9 @@ class StandIn:
         self.chat_status = 200
         self.chat_text = "The gist: they agreed on the plan."
         self.delay = 0.0
+        self.embed_body: bytes | None = None
+        self.trickle_s = 0.0
+        self.status_for: dict[str, int] = {}
         self.counts = Counts()
         self.lock = threading.Lock()
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), _handler(self))
@@ -73,6 +79,13 @@ class StandIn:
                 body["reason"] = "pressure"
         return json.dumps(body).encode()
 
+    def embedding(self, body: dict) -> bytes:
+        if self.embed_body is not None:
+            return self.embed_body
+        vector = vector_for(str(body.get("input")), int(body.get("dimensions", 768)))
+        answer = {"data": [{"index": 0, "embedding": vector}], "model": body.get("model")}
+        return json.dumps(answer).encode()
+
 
 def vector_for(text: str, dimensions: int) -> list[float]:
     """A deterministic vector of ``dimensions`` values (the stand-in is not a model)."""
@@ -85,12 +98,20 @@ def _handler(gateway: StandIn) -> type[BaseHTTPRequestHandler]:
         def log_message(self, *_args: Any) -> None:  # quiet: the test reads the counts
             return
 
-        def _send(self, status: int, body: bytes) -> None:
+        def _send(self, status: int, body: bytes, trickle_s: float = 0.0) -> None:
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body)
+            if not trickle_s:
+                self.wfile.write(body)
+                return
+            try:
+                for i in range(len(body)):
+                    self.wfile.write(body[i : i + 1])
+                    threading.Event().wait(trickle_s)
+            except OSError:
+                return  # the client cut the request: what the trickle is there to show
 
         def do_GET(self) -> None:  # noqa: N802 (the standard library's name)
             with gateway.lock:
@@ -118,12 +139,11 @@ def _handler(gateway: StandIn) -> type[BaseHTTPRequestHandler]:
                 if self.path == "/v1/chat/completions":
                     self._chat(body)
                     return
-                if self.path != "/v1/embeddings" or gateway.embed_status != 200:
-                    self._send(gateway.embed_status if gateway.embed_status != 200 else 404, b"{}")
+                status = gateway.status_for.get(str(body.get("input")), gateway.embed_status)
+                if self.path != "/v1/embeddings" or status != 200:
+                    self._send(status if status != 200 else 404, b"{}")
                     return
-                vector = vector_for(str(body.get("input")), int(body.get("dimensions", 768)))
-                answer = {"data": [{"index": 0, "embedding": vector}], "model": body.get("model")}
-                self._send(200, json.dumps(answer).encode())
+                self._send(200, gateway.embedding(body), gateway.trickle_s)
             finally:
                 with gateway.lock:
                     gateway.counts.in_flight -= 1
