@@ -34,7 +34,7 @@ protocol 1 and 2"). culture-chat 0.12.3 itself speaks only 1: it refuses a
 
 ## A person's session
 
-A person never signs in to the node directly. The web program (planned, t18)
+A person never signs in to the node directly. The web program (`culture-chat web`, [`../web.md`](../web.md))
 proves who the person is and signs in to the node with **its own agent
 account**, which carries the `web` mark (`culture-chat accounts web <id> --on`,
 [`../accounts.md`](../accounts.md)), naming the person and the proof it checked:

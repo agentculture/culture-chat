@@ -31,7 +31,7 @@ network (only a link closed from one side was tested), restart after a reboot,
 agentirc accounts, a person as a participant, a question asked by a real
 harness, any real harness on aarch64, a run on the two aarch64 machines with
 chat (no bridge is installed there), and more than 100 messages in a batch or
-any throughput figure. The node's side of a person's session is built (client protocol 2 through an account with the web mark, decided from a copy of people and grants read from Postgres off the event loop, with the four access rules applied on every delivery path and every send, a rule entry for every event type and frame, and the `run.notice` and `room.compaction` types in the contract (guests off; the personal-agent rule for mentions only); `docs/protocol/client-v2.md`) and its five query frames (`rooms`, `members`, `threads`, `presence`, `peers`, each limited to what the asker may see, `culture_chat/server/queries.py`); the web program that proves who a person is,
+any throughput figure. The node's side of a person's session is built (client protocol 2 through an account with the web mark, decided from a copy of people and grants read from Postgres off the event loop, with the four access rules applied on every delivery path and every send, a rule entry for every event type and frame, and the `run.notice` and `room.compaction` types in the contract (guests off; the personal-agent rule for mentions only); `docs/protocol/client-v2.md`) and its five query frames (`rooms`, `members`, `threads`, `presence`, `peers`, each limited to what the asker may see, `culture_chat/server/queries.py`); the web program's transport and sign-in are built (`culture-chat web`, package `culture_chat/web/`, which imports nothing of the node: HTTP/1.1 on a Unix socket of mode 0600 only, the private network proof off until configured, sessions as hashes in Postgres, the Origin and Host guard, one node session per person through `culture_chat/aio_client.py`; `docs/web.md`), but not its pages; the password proof,
 remote clients over TLS and any UI are not built yet. Keep that distinction honest — see
 [Roadmap](#roadmap-planned).
 
@@ -119,6 +119,15 @@ for tooling (e.g. a PR fixer) — keep it in sync if those commands change.
   socket, the state directory and the node name from `server.yaml`.
   `culture_chat/store/` is the durable store. No module calls a model or
   opens an IRC connection (`tests/test_boundaries.py`).
+- **Web program** — `culture_chat/web/` (`culture-chat web`, `docs/web.md`)
+  imports nothing from `server`, `federation`, `store` or `bridge`, and no
+  HTTP library (`tests/test_web_boundaries.py`). `listen.py` (the 0600 Unix
+  socket, no TCP), `httpio.py` (the bounded parser), `server.py` (one request
+  per connection), `guard.py` (Origin and Host), `identity.py` (the proxy's
+  login), `sessions.py` (`web_sessions`, hashes only, off the loop),
+  `people.py` (one node session per person, bounded streams), `app.py` and
+  `routes/` (each route module adds `ROUTES`). Its node client is
+  `culture_chat/aio_client.py` (asyncio), beside the blocking `client.py`.
 - **Identity** — `culture.yaml` declares `suffix: culture-chat`,
   `backend: claude`, which makes this file the **mesh-resident prompt**.
   `whoami`/`doctor` read it at runtime; `doctor` mirrors `steward doctor`'s
@@ -239,7 +248,7 @@ the repo or git history already records.
 Not built yet — tracked in culture-agents#2 (gate **D3 — communication split**,
 then **D6 — migration and deprecation**):
 
-- The web program and its proofs of a person, guests (the rule is built, off until
+- The web program's pages and its password proof (D6), guests (the rule is built, off until
   D6), remote clients over TLS, widening
   a room's scope after creation, and bot/event APIs; agents attach optionally.
 - The acceptance items still NOT VERIFIED (see the paragraph at the top of

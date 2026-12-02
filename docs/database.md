@@ -7,7 +7,8 @@ its own store (`culture_chat/store/`) and is not here.
 
 **What is built today:** the database access package `culture_chat/db/`, its
 migrations, the program `python -m culture_chat.db`, the node's read of people and
-grants, and the tests below. **Not built yet (planned):** the web, embed and compact
+grants, and the tests below. The web program keeps its browser sessions in `web_sessions` only ([`web.md`](web.md)).
+**Not built yet (planned):** the embed and compact
 programs do not exist; the database roles per program and the status and doctor reports
 are later work.
 
