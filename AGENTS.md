@@ -39,6 +39,8 @@ and any UI are not built yet.
 The culture-chat protocol, version 1, is written in `docs/protocol/v1.md`
 with its JSON Schemas and fixtures in `contract/` (approved by the owner
 on 2026-11-30, with `cryptography` as the server's one runtime dependency).
+The owner approved `psycopg` (with its `binary` and `pool` extras) as the second
+on 2026-12-02, for the chat's Postgres database (`docs/database.md`).
 
 ## Boundaries
 
@@ -60,7 +62,8 @@ on 2026-11-30, with `cryptography` as the server's one runtime dependency).
 
 ```bash
 uv sync
-uv run pytest -n auto                                   # full suite
+uv run python scripts/test-postgres.py -n auto          # full suite on a throwaway Postgres
+uv run pytest -n auto                                   # full suite; needs CULTURE_CHAT_TEST_PG_DSN
 uv run pytest tests/test_cli.py::test_version_flag -v   # single test
 uv run black --check culture_chat tests && uv run isort --check-only culture_chat tests
 uv run flake8 culture_chat tests && uv run bandit -c pyproject.toml -r culture_chat
@@ -74,8 +77,11 @@ uv run python scripts/harness-smoke.py --stage config   # all harness configs
 
 - CLI contract: every command supports `--json`; results to stdout,
   diagnostics to stderr; exit `0` ok, `1` user error, `2` environment error.
-  The one runtime dependency is `cryptography`, imported only by the server's
-  key module; the client and the rest of the CLI use the standard library.
+  The two runtime dependencies are `cryptography` (approved 2026-11-30), imported
+  only by the server's key and certificate modules, and `psycopg` with its `binary`
+  and `pool` extras (approved 2026-12-02), imported only by
+  `culture_chat/db/connect.py`; the client, the CLI and the accounts module never
+  import psycopg (`tests/test_boundaries.py`).
 - A verb group is one module in `culture_chat/cli/_commands/` plus one name in
   `culture_chat/cli/_registry.py`'s `GROUPS`; it carries its own `EXPLAIN`.
 - Every tracked Python file stays at or under **400 lines** (CI `lint` job;

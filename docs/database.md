@@ -1,0 +1,101 @@
+# The chat's Postgres database
+
+Design record Decision 13 (culture-agents `docs/d3/part-two-design.md`, approved by
+the owner on 2026-12-02) puts the registry of people, grants and web sessions, and the
+vectors of messages, in Postgres with pgvector. The node's signed message log stays in
+its own store (`culture_chat/store/`) and is not here.
+
+**What is built today:** the database access package `culture_chat/db/`, its
+migrations, the program `python -m culture_chat.db`, and the tests below. **Not built
+yet (planned):** no part of the node, the CLI or a service unit connects to the
+database; the web, embed and compact programs do not exist; the database roles per
+program, the environment file for the units, and the status and doctor reports are
+later work.
+
+## The dependency
+
+`psycopg` with its `binary` and `pool` extras (`psycopg-binary`, `psycopg-pool`) is a
+runtime dependency, an exact pin in `pyproject.toml`, approved by the owner on
+2026-12-02. With `cryptography` (approved 2026-11-30) these are the two runtime
+dependencies; `tests/test_boundaries.py` names both and fails on a third.
+
+Only `culture_chat/db/connect.py` imports psycopg. The client (`culture_chat/client.py`),
+the CLI (`culture_chat/cli/`) and the accounts module (`culture_chat/server/accounts.py`)
+never load it: a test imports them in a fresh process and finds no psycopg module.
+
+## The schema and its migrations
+
+- The schema is made and changed only by the numbered SQL files in
+  `culture_chat/db/migrations/` (`NNNN_name.sql`, from 0000, no gaps). Each applied file
+  is a row in `schema_version`.
+- `migrate()` applies the missing files in the caller's transaction under a
+  transaction-level advisory lock, so two programs started at once against one database
+  create the schema once: the second waits, re-reads `schema_version`, and applies
+  nothing.
+- A database whose schema is newer than the files this release ships is refused with a
+  message that says so (`SchemaError`), never used until a missing column fails. So is a
+  history that differs from the shipped files. `require_current()` is the check for a
+  program that does not migrate: it also refuses a schema that is missing or older.
+- `0001_registry_and_vectors.sql` holds the tables later work builds on:
+  - `people`: a person keyed by email, with a state (`approved`, `invited`, `removed`,
+    `banned` or `deleted`);
+  - `grants`: one row per person and room;
+  - `web_sessions`: a browser session of the web program, kept as a hash of its secret
+    with its end time;
+  - `vectors`: one 256-dimension vector per message id, with its room and model. There
+    is no similarity index (HNSW or IVFFlat): vectors are read by room for a drawing,
+    never searched, and on the shared server such an index would compete for memory. A
+    plain index on room serves the read by room.
+- The first migration runs `CREATE EXTENSION IF NOT EXISTS vector`. Where the chat's
+  role may not create extensions, the operator runs that statement once as the
+  superuser in the chat's database before the first start.
+
+## The program
+
+```bash
+CULTURE_CHAT_PG_DSN=... uv run python -m culture_chat.db migrate   # create or update the schema
+CULTURE_CHAT_PG_DSN=... uv run python -m culture_chat.db check     # is it the one this release knows?
+```
+
+`CULTURE_CHAT_PG_DSN` names the database (in a service it will come from a file of
+mode 0600, never a command line or a tracked file; planned). Exit codes follow the CLI
+contract: `0` ok, `1` usage error, `2` the database cannot be used (the variable unset,
+no answer, or a schema this release cannot use). Errors go to stderr as one line, never
+a traceback, and never print the connection string.
+
+## Tests
+
+Every test run needs a Postgres 17 with pgvector. The suite reads its address from
+`CULTURE_CHAT_TEST_PG_DSN`; its role must be allowed to `CREATE DATABASE`. With the
+variable unset, or no server answering, pytest stops before collection with one error
+naming the variable. No test is skipped for lack of a database.
+
+Locally, `scripts/test-postgres.py` starts a throwaway `pgvector/pgvector:pg17`
+container, runs pytest against it with your arguments, and removes it when pytest
+ends:
+
+```bash
+uv run python scripts/test-postgres.py -n auto
+uv run python scripts/test-postgres.py tests/test_db_program.py -v
+```
+
+The container has a name of its own (`culture-chat-test-pg-<random>`), publishes only
+on 127.0.0.1 on a port Docker picks free, uses trust authentication (there is no
+password) and runs with durability off. It touches no other container. To use a server
+you started yourself, set `CULTURE_CHAT_TEST_PG_DSN` and run `uv run pytest -n auto` as
+usual; `culture.yaml`'s gate needs the same variable.
+
+In CI, the `test` jobs of `tests.yml` and `publish.yml` run a `pgvector/pgvector:pg17`
+service container and set the variable; `tests/test_pg_required.py` fails if a job that
+runs pytest lacks either.
+
+Isolation (`tests/pg_support.py`, `tests/conftest.py`):
+
+- the controller process builds one migrated template database per run;
+- each xdist worker clones it into its own database (`pg_dsn`) and drops it at the end;
+- `pg_conn` gives a test that worker's database with its tables emptied (the migration
+  ledger is kept);
+- `fresh_db` gives a test an empty database of its own, for the migration tests.
+
+A crashed run against a server you keep can leave `culture_chat_test_*` databases
+behind; drop them by hand. The throwaway container takes them with it.

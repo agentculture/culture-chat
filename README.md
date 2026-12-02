@@ -53,7 +53,7 @@ gate **D3 — communication split** in culture-agents#2.
 
 ```bash
 uv sync
-uv run pytest -n auto                    # run the test suite
+uv run python scripts/test-postgres.py -n auto   # the test suite on a throwaway Postgres
 uv run culture-chat whoami               # identity from culture.yaml
 uv run culture-chat learn                # self-teaching prompt (add --json)
 uv run teken cli doctor . --strict       # the agent-first rubric gate CI runs
@@ -72,8 +72,11 @@ uv run teken cli doctor . --strict       # the agent-first rubric gate CI runs
 
 Every command supports `--json`. Results go to stdout, errors/diagnostics to
 stderr (never mixed). Exit codes: `0` success, `1` user error, `2` environment
-error, `3+` reserved. The one runtime dependency is `cryptography`, used only
-by the server to sign events with the node key.
+error, `3+` reserved. There are two runtime dependencies: `cryptography`, used
+only by the server to sign events with the node key (approved by the owner on
+2026-11-30), and `psycopg` with its `binary` and `pool` extras, for the chat's
+Postgres database (approved by the owner on 2026-12-02; `docs/database.md`). The
+client, the CLI and the accounts module never import psycopg.
 
 ## Development
 
