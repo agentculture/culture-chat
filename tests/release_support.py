@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
-import json
-import sqlite3
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from culture_chat.store.schema import DDL
+from culture_chat.server.keys import NodeKey
+from culture_chat.server.node import Node
+from culture_chat.store import Cursor, Store
 from tests.service_support import REPO, build_wheel
 
 #: The commit of release 0.12.3 (this repo has no tags). Only its own history is read.
 RELEASED_0_12_3 = "25fde2d"
+RUN_ID = "thor-bridge.run.01ARZ3NDEKTSV4RRFFQ69G5FAV"
 
 
 def released_wheel(base: Path) -> Path:
@@ -36,42 +37,32 @@ def released_wheel(base: Path) -> Path:
 
 
 def add_what_a_newer_build_adds(db: Path) -> None:
-    """Write into ``db`` what the later tasks of this delivery add, and nothing else.
+    """Write into ``db`` what this build adds, through this build's own store, and nothing else.
 
-    The tables this build adds, each with a row in it: link rewind points (``link_rewind``)
-    and events kept aside for a room this node was added to (``scope_held``), both created by
-    this build's own schema (``culture_chat/store/schema.py``) when it opened the store; a
-    table still planned (a read of threads with no reply); and one event of a type 0.12.3
-    does not know (a compaction), stored in the log as a node would store it. The schema
-    version stays 1.
+    The node is stopped. Opening the store creates this build's tables and indexes
+    (``culture_chat/store/schema.py``). Then, signed by the node's key as the node would sign
+    them: a bridge's ``run.notice`` and a compactor's ``room.compaction`` in the room of the
+    latest message (each sender joined first), both per their contract
+    (``contract/run.notice.json``, ``contract/room.compaction.json``) and types 0.12.3 does not
+    know; a rewind point per kind (``link_rewind``); and one event kept aside for a replay
+    (``scope_held``, ``scope_held_since``). The schema version stays 1.
     """
-    conn = sqlite3.connect(db)
+    store = Store(db, "thor")
     try:
-        for stmt in DDL.split(";\n"):  # what this build creates; already there after it ran
-            if stmt.strip():
-                conn.execute(stmt)
-        conn.executescript("""
-            CREATE TABLE IF NOT EXISTS thread_unanswered (
-                thread TEXT PRIMARY KEY, room TEXT NOT NULL, since_okey TEXT NOT NULL
-            );
-            INSERT INTO link_rewind VALUES ('atlas', 'odin', 1, 'thor.X.1');
-            INSERT INTO link_rewind VALUES ('atlas', 'loki', NULL, NULL);
-            INSERT INTO scope_held VALUES ('odin.X.1', 'odin.X.1', 'atlas', 'k', '{}');
-            """)
-        row = conn.execute(
-            "SELECT id, room, okey, raw FROM log WHERE type = 'message.post' "
-            "ORDER BY position DESC LIMIT 1"
-        ).fetchone()
-        event_id, room, okey, raw = row
-        ev = json.loads(raw)
-        ev["id"] = event_id.rsplit(".", 1)[0] + ".9999"
-        ev["type"] = "room.compact"
-        ev["data"] = {"through": event_id}
-        conn.execute(
-            "INSERT INTO log (id, digest, type, room, thread, okey, raw) "
-            "VALUES (?, 'x', 'room.compact', ?, NULL, ?, ?)",
-            (ev["id"], room, okey + "~", json.dumps(ev, sort_keys=True)),
-        )
-        conn.commit()
+        node = Node("thor", store, NodeKey.load_or_create(db.parent / "node.key"))
+        post = [s.event for s in store.iter_log(0) if s.event["type"] == "message.post"][-1]
+        room, root = post["room"], post["id"]
+        bridge = {"kind": "agent", "id": "thor-bridge"}
+        compactor = {"kind": "agent", "id": "thor-compact"}
+        notice = {"text": "not passed on", "thread": root, "reply_to": root, "run_id": RUN_ID}
+        gist = {"first": root, "last": root, "model": "gateway-chat", "text": "the gist"}
+        node.originate("member.join", bridge, {}, room=room)
+        sent = node.originate("run.notice", bridge, notice, room=room).event
+        node.originate("member.join", compactor, {}, room=room)
+        node.originate("room.compaction", compactor, gist, room=room)
+        store.note_rewind("atlas", "odin", Cursor("atlas", 1, f"atlas.{store.epoch}.1"))
+        store.note_rewind("atlas", "loki", None)
+        kept = dict(sent, id=f"odin.{store.epoch}.9")  # an event of another origin, kept aside
+        store.hold(kept, room, "atlas")
     finally:
-        conn.close()
+        store.close()

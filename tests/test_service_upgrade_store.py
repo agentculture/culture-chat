@@ -113,6 +113,6 @@ def test_a_roll_back_to_0_12_3_starts_on_a_store_a_newer_build_added_to(wheels, 
             version = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
         finally:
             conn.close()
-        assert "room.compact" in held
-        assert {"thread_unanswered", "link_rewind", "scope_held"} <= tables
+        assert {"run.notice", "room.compaction"} <= held
+        assert {"link_rewind", "scope_held", "scope_held_since"} <= tables
         assert version == ("1",)
