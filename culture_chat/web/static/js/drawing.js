@@ -83,10 +83,13 @@ function show(answer) {
   const drawn = state.held.size;
   const older = answer.not_drawn > 0 ? ` ${answer.not_drawn} older messages are not drawn.` : "";
   if (drawn === 0) {
-    const none = state.messages === 0 ? "This room has no messages yet." : "";
+    const why =
+      state.messages === 0
+        ? "This room has no messages yet."
+        : `None of this room's ${state.messages} latest messages has a vector.`;
     say(
-      `Nothing to draw yet: none of this room's ${state.messages} messages has a vector. ${none} ` +
-        "Vectors are made by the embed program, which the node's operator turns on for a room.",
+      `Nothing to draw yet. ${why} Vectors are made by the embed program, ` +
+        "which the node's operator turns on for a room.",
     );
     return true;
   }

@@ -83,3 +83,10 @@ def test_a_query_string_and_the_health_route_stay_out_of_the_log(pg_dsn) -> None
         text = web.stderr_text()
         assert "in-the-query" not in text
         assert "/health" not in text
+
+
+def test_a_request_the_program_cannot_read_is_logged_as_refused(pg_dsn) -> None:
+    with web_on_node(pg_dsn) as (_node, web, _):
+        assert exchange(web.socket, b"BREW /x HTTP/1.1\r\nHost: x\r\n\r\n").status in (405, 501)
+        assert exchange(web.socket, b"GET /x HTTP/9.9\r\nHost: x\r\n\r\n").status == 505
+        assert _lines(web, r"request refused status=505$") != []

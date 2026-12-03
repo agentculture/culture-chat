@@ -15,7 +15,7 @@ from typing import Any
 import psycopg
 from psycopg_pool import ConnectionPool
 
-from culture_chat.db import DSN_ENV, DatabaseError
+from culture_chat.db import DSN_ENV, DatabaseError, NotReady
 from culture_chat.service.redact import redact
 
 CONNECT_TIMEOUT = 10  # seconds, for one connection attempt
@@ -50,7 +50,7 @@ def connect(dsn: str, *, autocommit: bool = False, **params: Any) -> psycopg.Con
         )
     except psycopg.OperationalError as exc:
         why = redact(_reason(exc), _secrets(dsn))
-        raise DatabaseError(f"could not connect to the chat database: {why}") from None
+        raise NotReady(f"could not connect to the chat database: {why}") from None
 
 
 def limit_waits(conn: psycopg.Connection) -> None:

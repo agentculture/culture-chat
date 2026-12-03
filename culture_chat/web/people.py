@@ -51,7 +51,7 @@ class Stream:
         #: Beside each item: (position, type, wall_ms) of a chat event, for the log; or None.
         self.marks: collections.deque[tuple | None] = collections.deque()
         self.mark: tuple | None = None  # of the item ``next`` returned last
-        self.written = 0  # chat events handed to the writer
+        self.written = 0  # chat events written to the page (counted by the writer)
         self.size = 0
         self.ended = ""  # why: behind, replaced, node_closed, signed_out, expired
         self.wake = asyncio.Event()
@@ -100,7 +100,6 @@ class Stream:
             return None
         data = self.items.popleft()
         self.mark = self.marks.popleft()
-        self.written += self.mark is not None
         self.size -= len(data)
         return data
 

@@ -40,6 +40,7 @@ async def _write(writer, data: bytes) -> None:
 
 def _log_event(stream: Stream, who: str) -> None:
     position, kind, wall_ms = stream.mark
+    stream.written += 1
     lag = weblog.lag_ms(wall_ms)
     weblog.log(f"event position={position} type={kind} lag_ms={lag} person={who}")
 

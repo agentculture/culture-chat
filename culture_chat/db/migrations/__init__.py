@@ -23,7 +23,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any, Iterable
 
-from culture_chat.db import SchemaError
+from culture_chat.db import SchemaBehind, SchemaError
 
 #: The ``pg_advisory_xact_lock`` key of the runner: "chatmigr" in ASCII, a fixed bigint that
 #: does not collide with another product's key on a shared server.
@@ -160,14 +160,14 @@ def require_current(conn: Any) -> int:
     """
     applied = _applied(conn)
     if not applied:
-        raise SchemaError(
+        raise SchemaBehind(
             "the chat database's schema has not been created: start the program that "
             "migrates it (python -m culture_chat.db migrate) first"
         )
     _refuse_newer(applied, CURRENT_VERSION)
     _pending(applied, _SHIPPED)  # a diverged history is refused here too
     if max(applied) < CURRENT_VERSION:
-        raise SchemaError(
+        raise SchemaBehind(
             f"the chat database's schema is at version {max(applied)}, older than this "
             f"culture-chat needs ({CURRENT_VERSION}): migrate it first"
         )

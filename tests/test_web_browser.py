@@ -16,7 +16,7 @@ import pytest
 from tests.browser_support import EVENTS_PATH, BrowserRig, browser_binary
 from tests.page_support import form
 from tests.person_support import ANN, add_person, agent
-from tests.web_support import Stream, sign_in, web_on_node
+from tests.web_support import BEHIND_PROXY, Stream, sign_in_forwarded, web_on_node
 
 BINARY = browser_binary()
 pytestmark = pytest.mark.skipif(
@@ -61,15 +61,15 @@ LAYOUT = """(() => {
 @contextmanager
 def browsing(pg_conn, pg_dsn, rooms: int = 1) -> Iterator[tuple]:
     """A node, a web program, an agent with ``rooms`` rooms ann holds and joined, a browser."""
-    with web_on_node(pg_dsn) as (node, web, _):
+    with web_on_node(pg_dsn, BEHIND_PROXY) as (node, web, _):
         alice = agent(node)
         made = [alice.create_room("d3-chat-split" if i == 0 else f"room-{i}") for i in range(rooms)]
         for room in made:
             alice.join(room)
         add_person(pg_conn, ANN, rooms=tuple(made))
-        cookie = sign_in(web, ANN)
+        cookie = sign_in_forwarded(web, ANN)
         for room in made:
-            assert form(web, "/join", ANN, cookie, {"room": room}).status == 303
+            assert form(web, "/join", ANN, cookie, {"room": room}, forwarded=True).status == 303
         rig = BrowserRig(BINARY, web.socket, ANN)
         try:
             yield web, alice, made, rig
@@ -209,8 +209,10 @@ def test_the_page_reconnects_and_fetches_again_what_it_missed(pg_conn, pg_dsn) -
         _open_room(rig, room)
         assert proxy.wait_streams(1) == 1
         proxy.streams_pass.clear()  # the page's next stream waits in the proxy
-        cookie = sign_in(web, ANN)
-        others = [Stream(web, ANN, cookie) for _ in range(8)]  # the ninth ends the oldest
+        cookie = sign_in_forwarded(web, ANN)
+        others = [
+            Stream(web, ANN, cookie, forwarded=True) for _ in range(8)
+        ]  # the ninth ends the oldest
         try:
             for other in others:
                 assert other.head() == 200

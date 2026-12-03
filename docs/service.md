@@ -71,7 +71,8 @@ when the socket's directory is wider than 0700, and makes the socket 0600;
 `install --with-web` refuses such a directory first (exit 1; a missing one is
 made 0700 by the program). `--web-proxy-group GROUP` is for a proxy that is
 another user and may not override file modes (the Tailscale snap): the
-directory must then exist, be the user's, of that group and mode 2750, the
+directory must then exist, be the user's, of that group, mode 2750 and
+without an access control list, the
 socket is 0660 of that group, and `upgrade` keeps the option
 ([`web.md`](web.md), "A proxy that is another user"). Its
 configuration (the page's public name and whether the private network proof

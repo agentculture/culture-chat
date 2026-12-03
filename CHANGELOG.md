@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.3] - 2026-12-03
+
+### Changed
+
+- **The page's name is read from `X-Forwarded-Host` only when `web.json` says `"forwarded_host": true`** (0.14.2 read the header whenever a request carried one). A page that reached a pass-through proxy under another name can set that header itself, so the check against DNS rebinding depended on the proxy. With the switch on, `Host` is not read and a request without the header is refused; off (the default), only `Host` is read. An install behind `tailscale serve` with a `unix:` target must add the key at this upgrade, or every page answers `wrong_host`.
+
+### Fixed
+
+- With `--proxy-group`, a directory or socket that carries an access control list is refused: a list could give a user outside the group the socket while the mode still read 2750. The directory must also let the group read and enter (0700 passed the check and the proxy then answered 502).
+- The web program waits up to 30 seconds at start for a database that does not answer yet or that the node has not migrated yet (`CULTURE_CHAT_DATABASE_WAIT`), where it exited and made `service start` report a failure on a first start that then worked (seen on a real machine).
+- `service install` run again without `--listen` keeps the link address of the server unit already installed, where it wrote the unit without it (seen on a real machine).
+- The log: a request whose handler failed has its line (status 500), a request the program could not read is logged as refused, lines are written by a thread of their own so a slow journal cannot hold the program, `events=` counts events written, and `lag_ms` is documented as what it is for an event from another member.
+- `--proxy-group` with a name that is not a group or a plain number is a user error (exit 1), an empty name no longer turns the option off, `--web-proxy-group` without `--with-web` is refused, and the option's help no longer says the directory is made.
+- The drawing's empty message no longer reads "0 messages" beside "no messages yet".
+
 ## [0.14.2] - 2026-12-03
 
 ### Added

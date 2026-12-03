@@ -94,16 +94,20 @@ of another user or open a 0600 socket, and the page answers 502. For that
 case `--proxy-group GROUP` (in a service, `install --web-proxy-group GROUP`
 with `--web-socket`) names the one group that may reach the socket: the
 directory must exist already (the program never makes it), belong to the
-program's user and to that group, and have mode 2750 at most (no write for
-the group, nothing for others); the socket is made 0660 and must carry the
-group, which the directory's setgid bit gives. For the snap, as root once:
+program's user and to that group, and have mode 2750 or 0750 (the group reads
+and enters, writes nothing; others get nothing); the socket is made 0660 and
+must carry the group, which the directory's setgid bit gives. A directory or
+socket that carries an access control list is refused: a list can give a user
+outside the group the socket while the mode still reads 2750. For the snap, as root once:
 
 ```bash
 install -d -o <user> -g root -m 2750 /var/snap/tailscale/common/culture-chat
 ```
 
-then `--web-socket /var/snap/tailscale/common/culture-chat/web.sock
---web-proxy-group root`, and the proxy's `unix:` target is that path. With
+then `service install --with-web --web-socket
+/var/snap/tailscale/common/culture-chat/web.sock --web-proxy-group root`, the
+proxy's `unix:` target is that path, and `web.json` says `"forwarded_host":
+true`. With
 this option the proof rests on the group as well as the user: every process
 in the group can sign in as any approved person, so name a group that holds
 the proxy and nothing else (root's own group holds only what root runs).
@@ -118,12 +122,16 @@ The proof is ambient, so SameSite is not relied on:
 - every other personal request needs that Host (DNS rebinding);
 - `/health` answers under any Host and says nothing personal.
 
-"Host" here is the name the browser asked for: the proxy's `X-Forwarded-Host`
-when the request carries one, else `Host`. `tailscale serve` with a `unix:`
-target sends `Host: localhost` and puts the browser's Host in
-`X-Forwarded-Host`, replacing one the browser sent itself (seen on a real
-machine, 2026-12-03, Tailscale 1.102). The header is believed for the reason
-the user statement is: only the proxy reaches the socket.
+"Host" here is the name the browser asked for. By default that is the `Host`
+header. With `"forwarded_host": true` in `web.json` it is the proxy's
+`X-Forwarded-Host` instead, `Host` is not read, and a request without the
+header is refused. `tailscale serve` with a `unix:` target needs the switch:
+it sends `Host: localhost` and puts the browser's Host in `X-Forwarded-Host`,
+replacing one the browser sent itself (seen on a real machine, 2026-12-03,
+Tailscale 1.102). The switch is the operator's statement that the proxy
+replaces that header. Leave it off behind a proxy that passes a browser's own
+`X-Forwarded-Host` on: a page that reached the proxy under another name can
+set the header itself, and the check against DNS rebinding would then pass.
 
 All of it runs before the cookie is looked up and before the node is asked.
 
@@ -139,13 +147,26 @@ culture-chat web: event position=322 type=message.post lag_ms=41 person=1f3a9c2e
 culture-chat web: stream closed why=replaced seconds=120 events=3 person=1f3a9c2e
 ```
 
-`lag_ms` is from the node accepting the event (the event's own clock reading)
-to the web program writing it to the page's connection; it does not include
-the proxy or the phone. A stream whose page went away is logged as closed at
-the next write to it, at most 15 seconds later (the heartbeat). No line holds
-a login, a message's text, a query string, a cookie or a header: `person` is
-the first 8 hex digits of the SHA-256 of the login, and `-` when the request
-named nobody. `/health` is not logged.
+`lag_ms` is the time from the event's own clock reading to the web program
+writing it to the page's connection; it does not include the proxy or the
+phone. The reading is taken by the node that made the event: for an event
+from another member it also holds the link's delay and the difference between
+the two machines' clocks, and can be negative (`-` when there is no reading).
+A request the program could not read is `request refused status=400` with no
+method or path; a request whose handler failed has its line with status 500.
+A stream whose page went away is logged as closed at the next write to it, at
+most 15 seconds later (the heartbeat). No line holds a login, a message's
+text, a query string, a cookie or a header. `person` is the first 8 hex
+digits of the SHA-256 of the login, and `-` when the request named nobody: a
+stand-in, not a secret, which anyone who holds the log and can guess a login
+can compute. `/health` is not logged. Lines are written by a thread of their
+own, so a slow journal never holds a request; when more than 10,000 wait, the
+rest are dropped and the next line says how many (`dropped=N`).
+
+**At start.** A database that does not answer yet, or that the node has not
+migrated to this release yet, is tried again every second for 30 seconds
+(`CULTURE_CHAT_DATABASE_WAIT`, seconds) before the program exits 2; a refusal
+that will not pass (a role with more rights, a newer schema) exits at once.
 
 ## Headers on every response
 
@@ -457,7 +478,9 @@ Seen on one real machine on 2026-12-03 (x86_64, the Tailscale snap 1.102,
 requests made with `curl` from that machine): `tailscale serve` forwards to
 the socket with the user statement, replaces a forged `Tailscale-User-Login`
 with the real one, sends `Host: localhost` with the browser's Host in
-`X-Forwarded-Host`, and a sign-in from another Origin is refused. A person
+`X-Forwarded-Host`, and a sign-in from another Origin is refused. Playwright 1.65
+in Chromium and WebKit at a phone's size, through that proxy: an agent's
+answer on the page 134 and 143 ms after the person's send, without a reload. A person
 signed in from a phone and posted; the message reached an agent.
 
 NOT VERIFIED: that the proxy adds no statement for a tagged device; how it

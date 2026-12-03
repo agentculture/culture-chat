@@ -20,7 +20,7 @@ from tests.page_support import form
 from tests.person_support import ANN, add_person, agent
 from tests.test_web_browser import LAYOUT, _open_room
 from tests.test_web_compaction import _compactor
-from tests.web_support import on, sign_in, web_on_node
+from tests.web_support import on, sign_in_forwarded, web_on_node
 
 BINARY = browser_binary()
 pytestmark = pytest.mark.skipif(
@@ -32,7 +32,11 @@ LOAD = "Number(document.getElementById('load').dataset.messages)"
 
 def test_compact_now_then_the_marker_opens_to_both_texts_at_390_pixels(pg_conn, pg_dsn) -> None:
     with (
-        web_on_node(pg_dsn, on(operators=[ANN]), agents=(COMPACT,)) as (node, web, _),
+        web_on_node(pg_dsn, on(operators=[ANN], forwarded_host=True), agents=(COMPACT,)) as (
+            node,
+            web,
+            _,
+        ),
         stand_in() as fake,
     ):
         alice = agent(node)
@@ -42,8 +46,8 @@ def test_compact_now_then_the_marker_opens_to_both_texts_at_390_pixels(pg_conn, 
         for i in range(12):
             alice.post(room, f"original {i}: a line of ordinary length for the phone")
         add_person(pg_conn, ANN, rooms=(room,))
-        cookie = sign_in(web, ANN)
-        assert form(web, "/join", ANN, cookie, {"room": room}).status == 303
+        cookie = sign_in_forwarded(web, ANN)
+        assert form(web, "/join", ANN, cookie, {"room": room}, forwarded=True).status == 303
         fake.chat_text = "The gist: they agreed on the plan, and the run goes first."
         rig = BrowserRig(BINARY, web.socket, ANN)
         try:
