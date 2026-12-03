@@ -66,15 +66,28 @@ def _certificate(directory: Path) -> tuple[Path, Path, str]:
 
 
 def _rewrite_head(head: bytes, login: str) -> tuple[bytes, str]:
-    """The request head with the browser's identity headers replaced by the proxy's own."""
+    """The request head as the real proxy sends it to a ``unix:`` target (seen 2026-12-03).
+
+    The browser's identity and forwarding headers are dropped, ``Host`` becomes ``localhost``
+    and the browser's own Host goes in ``X-Forwarded-Host``, beside the proxy's user statement.
+    """
     lines = head.split(b"\r\n")
-    kept = [
-        line
-        for line in lines[1:]
-        if line and line.split(b":", 1)[0].strip().lower() not in IDENTITY_HEADERS
-    ]
+    kept, asked = [], b""
+    for line in lines[1:]:
+        name = line.split(b":", 1)[0].strip().lower()
+        if name == b"host":
+            asked = line.split(b":", 1)[1].strip()
+        elif line and name not in IDENTITY_HEADERS and not name.startswith(b"x-forwarded-"):
+            kept.append(line)
     target = lines[0].split(b" ")[1].decode("latin-1") if b" " in lines[0] else ""
-    out = [lines[0], *kept, b"Tailscale-User-Login: " + login.encode()]
+    out = [
+        lines[0],
+        b"Host: localhost",
+        *kept,
+        b"Tailscale-User-Login: " + login.encode(),
+        b"X-Forwarded-Host: " + asked,
+        b"X-Forwarded-Proto: https",
+    ]
     return b"\r\n".join(out) + b"\r\n\r\n", target.split("?", 1)[0]
 
 

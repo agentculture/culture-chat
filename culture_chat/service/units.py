@@ -20,6 +20,7 @@ from pathlib import Path
 
 RESTART_SEC = 5
 _UNSAFE = re.compile(r"[\s%$\"'\\;]")
+_GROUP = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}")
 _AGENT = re.compile(r"[a-z0-9]{1,32}-[a-z0-9_]+(-[a-z0-9_]+)*", re.ASCII)
 _LISTEN = re.compile(r"(\d{1,3}(?:\.\d{1,3}){3}|\[[0-9A-Fa-f:.]+\]):(\d{1,5})", re.ASCII)
 
@@ -136,13 +137,15 @@ def render_optional(
     socket: Path,
     env_files: tuple[Path, ...],
     web_socket: Path | None = None,
+    web_group: str | None = None,
 ) -> str:
     """The unit of ``culture-chat web``, ``embed`` or ``compact``: off unless installed.
 
     Like the bridge it follows the node (``After=`` and ``Wants=``, never ``Requires=``)
     and reads its secrets only from ``env_files`` (mode 0600, see ``envfiles``); the unit
     never holds a password, a key or a connection string. The web program listens on a
-    Unix socket, never a TCP port.
+    Unix socket, never a TCP port; ``web_group`` names the one group whose members may reach
+    that socket too (``culture-chat web --proxy-group``).
     """
     if kind not in OPTIONAL:
         raise UnitError(f"not an optional unit: {kind!r}")
@@ -153,6 +156,10 @@ def render_optional(
         if web_socket is None:
             raise UnitError("the web unit needs the path of its Unix socket")
         command += f" --listen-unix {_safe(web_socket)}"
+        if web_group is not None:
+            if not _GROUP.fullmatch(web_group):
+                raise UnitError(f"not a group name a unit can carry: {web_group!r}")
+            command += f" --proxy-group {web_group}"
     return f"""\
 [Unit]
 Description=culture-chat {kind} {node}

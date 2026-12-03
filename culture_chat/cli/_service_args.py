@@ -63,3 +63,7 @@ def install_options(p: argparse.ArgumentParser) -> None:
         help="Also install the compact unit (off by default; needs compact.env, gateway.env).",
     )
     p.add_argument("--web-socket", help="Unix socket of the web unit (default: <state>/web.sock).")
+    p.add_argument(
+        "--web-proxy-group",
+        help="Group whose members may reach the web socket too (a proxy that is another user).",
+    )

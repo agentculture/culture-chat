@@ -27,6 +27,7 @@ not block, written beside the blocking `client.py`.
    adds `Tailscale-User-Login`.
 2. `listen.py`: the socket is mode 0600 in a directory of mode 0700 owned by
    the program's user; a wider directory stops the start. No TCP listener.
+   (`--proxy-group` opens it to one named group; see "Who can sign in".)
 3. `server.py`: one request per connection (`Connection: close`), at most 512
    connections at once.
 4. `httpio.py`: the request is read with bounds and a 10-second deadline;
@@ -84,6 +85,29 @@ directory, so keep the whole path owned by the program's user or root (the
 default, `<state>/web.sock`, is under the state directory, which `service
 install --with-web` checks is 0700).
 
+**A proxy that is another user.** The proxy reaches the socket only if the
+kernel lets it. A proxy daemon that runs as root with every capability passes
+any file mode; one that is confined and may not override file modes (the
+Tailscale snap is one: its daemon is root without that capability, and it may
+open files only under its own data directory) cannot enter a 0700 directory
+of another user or open a 0600 socket, and the page answers 502. For that
+case `--proxy-group GROUP` (in a service, `install --web-proxy-group GROUP`
+with `--web-socket`) names the one group that may reach the socket: the
+directory must exist already (the program never makes it), belong to the
+program's user and to that group, and have mode 2750 at most (no write for
+the group, nothing for others); the socket is made 0660 and must carry the
+group, which the directory's setgid bit gives. For the snap, as root once:
+
+```bash
+install -d -o <user> -g root -m 2750 /var/snap/tailscale/common/culture-chat
+```
+
+then `--web-socket /var/snap/tailscale/common/culture-chat/web.sock
+--web-proxy-group root`, and the proxy's `unix:` target is that path. With
+this option the proof rests on the group as well as the user: every process
+in the group can sign in as any approved person, so name a group that holds
+the proxy and nothing else (root's own group holds only what root runs).
+
 ## The guard
 
 The proof is ambient, so SameSite is not relied on:
@@ -93,6 +117,13 @@ The proof is ambient, so SameSite is not relied on:
   or `wrong_host`); a missing Origin is a refusal and Referer is never read;
 - every other personal request needs that Host (DNS rebinding);
 - `/health` answers under any Host and says nothing personal.
+
+"Host" here is the name the browser asked for: the proxy's `X-Forwarded-Host`
+when the request carries one, else `Host`. `tailscale serve` with a `unix:`
+target sends `Host: localhost` and puts the browser's Host in
+`X-Forwarded-Host`, replacing one the browser sent itself (seen on a real
+machine, 2026-12-03, Tailscale 1.102). The header is believed for the reason
+the user statement is: only the proxy reaches the socket.
 
 All of it runs before the cookie is looked up and before the node is asked.
 
@@ -400,17 +431,22 @@ port (no trailing newline or space). `:443` is refused at start: browsers drop
 the default port from `Origin` and `Host`, so a name written with it would make
 the guard refuse every request.
 
-## NOT VERIFIED
+## Seen behind a real proxy, and NOT VERIFIED
 
-Only a real proxy and a real phone can show: that `tailscale serve` forwards to
-the socket with the user statement and the original Host, replaces a forged
-statement and adds none for a tagged device; how it treats a long-lived event
-stream through a `fetch` body (and whether it speaks HTTP/2 to the browser);
-whether a phone's browser buffers a streamed `fetch` body; an event seen on a
-phone within 2 seconds; the referrer and Origin behaviour of browsers other than
-Chrome; the layout and the keyboard on a real phone (iOS Safari in particular,
-which does not resize the page for its keyboard). That another local user's
-connection is refused is the kernel's
+Seen on one real machine on 2026-12-03 (x86_64, the Tailscale snap 1.102,
+requests made with `curl` from that machine): `tailscale serve` forwards to
+the socket with the user statement, replaces a forged `Tailscale-User-Login`
+with the real one, sends `Host: localhost` with the browser's Host in
+`X-Forwarded-Host`, and a sign-in from another Origin is refused. A person
+signed in from a phone and posted; the message reached an agent.
+
+NOT VERIFIED: that the proxy adds no statement for a tagged device; how it
+treats a long-lived event stream through a `fetch` body (and whether it speaks
+HTTP/2 to the browser); whether a phone's browser buffers a streamed `fetch`
+body; an event seen on a phone within 2 seconds; the referrer and Origin
+behaviour of browsers other than Chrome; the layout and the keyboard on a real
+phone (iOS Safari in particular, which does not resize the page for its
+keyboard). That another local user's connection is refused is the kernel's
 file-mode check; no test runs as a second user.
 
 ## A person removed while a request is in flight

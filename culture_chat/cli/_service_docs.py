@@ -78,11 +78,15 @@ for the embed program, a `<database>_embed` login role) and `compact.env` (the
 compact program's account and its secret; no database).
 `install` exits 1 on one wider than 0600, warns about a missing one, and never
 reads or prints a file's content. The web unit listens on a Unix socket
-(`--web-socket`, default `<state>/web.sock`), never a port.
+(`--web-socket`, default `<state>/web.sock`), never a port. `--web-proxy-group
+GROUP` is for a proxy that runs as another user and may not override file
+modes (a confined daemon): the socket's directory must then exist, be yours,
+of that group and mode 2750, and the socket is made 0660 of that group.
 
 {_COMMON}
     culture-chat service install --bridge-agent ID [--without-bridge] [--listen IP:PORT] \\
         [--database] [--with-web] [--with-embed] [--with-compact] [--web-socket PATH] \\
+        [--web-proxy-group GROUP] \\
         [--wheel PATH] [--label NAME] [--installer-arg ARG] [--apply]
 """,
     ("service", "uninstall"): f"""\

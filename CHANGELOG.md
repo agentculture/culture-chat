@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.2] - 2026-12-03
+
+### Added
+
+- `culture-chat web --proxy-group GROUP` and `service install --web-proxy-group GROUP`: a proxy that runs as another user and may not override file modes reaches the web socket through one named group. Found on a real machine: the Tailscale snap's daemon is root without that capability and may open files only under its own data directory, so it could not reach the 0600 socket in the 0700 state directory and the page answered 502. With the option the socket's directory must exist already, be the program's user's, of that group and mode 2750 at most, and the socket is made 0660 of that group; `service upgrade` keeps the option. Without the option nothing changes (0600 in a 0700 directory). `docs/web.md` says what the proof then rests on.
+
+### Fixed
+
+- The page refused every request behind the real proxy (`wrong_host`). Seen on a real machine: `tailscale serve` with a `unix:` target sends `Host: localhost` and puts the browser's Host in `X-Forwarded-Host`, replacing one the browser sent. The guard now takes the asked name from `X-Forwarded-Host` when the request carries one, else from `Host`; the test suite's stand-in proxy sends what the real one does.
+- `service install` no longer tells the operator to run `loginctl enable-linger` when linger is already on.
+
 ## [0.14.1] - 2026-12-02
 
 ### Fixed

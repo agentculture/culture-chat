@@ -103,6 +103,34 @@ def test_a_page_asked_for_under_another_host_is_refused(pg_conn, pg_dsn) -> None
             assert ANN not in resp.body.decode()
 
 
+def test_the_proxys_forwarded_host_is_the_asked_name(pg_conn, pg_dsn) -> None:
+    """The real proxy sends ``Host: localhost`` and the browser's Host in ``X-Forwarded-Host``."""
+    with web_on_node(pg_dsn) as (node, web, _):
+        _ann_in_general(pg_conn, node)
+        cookie = sign_in(web, ANN)
+        ours = [("X-Forwarded-Host", PAGE)]
+        resp = call(web, "GET", "/api/me", ANN, cookie, origin=None, host="localhost", extra=ours)
+        assert resp.status == 200, resp.body
+        # a page asked for under another name is refused whatever Host the proxy then sends
+        for host in ("localhost", PAGE):
+            theirs = [("X-Forwarded-Host", "evil.example")]
+            resp = call(web, "GET", "/api/me", ANN, cookie, origin=None, host=host, extra=theirs)
+            assert resp.status == 403, host
+        resp = call(web, "POST", "/api/session", BEN, host="localhost", extra=ours)
+        assert resp.status == 200, resp.body
+        theirs = [("X-Forwarded-Host", PAGE)]
+        resp = call(
+            web,
+            "POST",
+            "/api/session",
+            BEN,
+            host="localhost",
+            extra=theirs,
+            origin="https://x.example",
+        )
+        assert resp.status == 403
+
+
 def test_every_response_carries_the_security_headers(pg_conn, pg_dsn) -> None:
     with web_on_node(pg_dsn) as (node, web, _):
         _ann_in_general(pg_conn, node)

@@ -6,11 +6,19 @@ refuses to start when the socket's directory is not a directory owned by its use
 permission for group or others (a missing one is made with mode 0700), and it makes the socket
 under ``umask 0177`` and sets 0600 again. There is no TCP listener, and no option makes one.
 That another user's connection is refused is then the kernel's file-mode check.
+
+One exception, off unless asked for (``--proxy-group``): a proxy that runs as another user and
+may not override file modes (a confined daemon) reaches the socket through one named group. The
+directory must then exist already, belong to the program's user and to that group, and give the
+group no more than read and enter (no write, nothing for others); the socket is made 0660 and
+must carry that group (the directory's setgid bit gives it, or the user's own membership). The
+proof then rests on that group: every process in it can sign in as any approved person.
 """
 
 from __future__ import annotations
 
 import asyncio
+import grp
 import os
 import socket
 import stat
@@ -22,6 +30,37 @@ from culture_chat.web.httpio import LIMITS
 
 class ListenError(Exception):
     """The socket cannot be made safely; the message names the path and why."""
+
+
+def group_id(name: str) -> int:
+    """The id of the group ``name`` (a name or a number); a :class:`ListenError` if unknown."""
+    try:
+        return int(name) if name.isdigit() else grp.getgrnam(name).gr_gid
+    except KeyError:
+        raise ListenError(f"no group named {name!r} on this machine") from None
+
+
+def check_shared_directory(directory: Path, gid: int) -> None:
+    """Refuse ``directory`` unless it is the user's, of group ``gid``, at most 0750 (+setgid)."""
+    try:
+        info = directory.lstat()
+    except OSError as err:
+        raise ListenError(
+            f"cannot read {directory}: {err.strerror or err} (with --proxy-group the "
+            "directory is made beforehand: yours, of that group, mode 2750)"
+        ) from None
+    if not stat.S_ISDIR(info.st_mode):
+        raise ListenError(f"{directory} is not a directory (a link is refused too)")
+    if info.st_uid != os.getuid():
+        raise ListenError(f"{directory} belongs to another user")
+    if info.st_gid != gid:
+        raise ListenError(f"{directory} is of group {info.st_gid}, not the proxy group {gid}")
+    mode = stat.S_IMODE(info.st_mode) & 0o777
+    if mode & 0o027:
+        raise ListenError(
+            f"{directory} has mode {mode:04o}: with --proxy-group the group may read and enter "
+            "and others nothing (chmod 2750 it)"
+        )
 
 
 def check_directory(directory: Path) -> None:
@@ -66,15 +105,41 @@ def clear_stale(path: Path) -> None:
 
 
 async def open_listener(
-    path: Path, handler: Callable[[asyncio.StreamReader, asyncio.StreamWriter], Awaitable[None]]
+    path: Path,
+    handler: Callable[[asyncio.StreamReader, asyncio.StreamWriter], Awaitable[None]],
+    gid: int | None = None,
 ) -> asyncio.AbstractServer:
-    """The listener on ``path``, mode 0600, after the checks above."""
-    check_directory(path.parent)
+    """The listener on ``path`` after the checks above: 0600, or 0660 of group ``gid``."""
+    if gid is None:
+        check_directory(path.parent)
+    else:
+        check_shared_directory(path.parent, gid)
     clear_stale(path)
     old = os.umask(0o177)
     try:
         server = await asyncio.start_unix_server(handler, path=str(path), limit=LIMITS.line + 2)
     finally:
         os.umask(old)
-    os.chmod(path, 0o600)
+    if gid is None:
+        os.chmod(path, 0o600)
+        return server
+    try:
+        _share(path, gid)
+    except ListenError:
+        server.close()
+        path.unlink(missing_ok=True)
+        raise
     return server
+
+
+def _share(path: Path, gid: int) -> None:
+    """Give the 0600 socket to group ``gid`` and only then open it to the group (0660)."""
+    if path.lstat().st_gid != gid:
+        try:
+            os.chown(path, -1, gid)
+        except OSError:
+            raise ListenError(
+                f"{path} did not take the proxy group {gid}: set the directory's setgid bit "
+                f"(chmod g+s {path.parent}) or join the group"
+            ) from None
+    os.chmod(path, 0o660)
