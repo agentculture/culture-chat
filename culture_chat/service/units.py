@@ -20,7 +20,7 @@ from pathlib import Path
 
 RESTART_SEC = 5
 _UNSAFE = re.compile(r"[\s%$\"'\\;]")
-_GROUP = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}")
+_GROUP = re.compile(r"\w[\w.-]{0,31}", re.ASCII)
 _AGENT = re.compile(r"[a-z0-9]{1,32}-[a-z0-9_]+(-[a-z0-9_]+)*", re.ASCII)
 _LISTEN = re.compile(r"(\d{1,3}(?:\.\d{1,3}){3}|\[[0-9A-Fa-f:.]+\]):(\d{1,5})", re.ASCII)
 
