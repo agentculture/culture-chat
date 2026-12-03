@@ -15,6 +15,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - The page refused every request behind the real proxy (`wrong_host`). Seen on a real machine: `tailscale serve` with a `unix:` target sends `Host: localhost` and puts the browser's Host in `X-Forwarded-Host`, replacing one the browser sent. The guard now takes the asked name from `X-Forwarded-Host` when the request carries one, else from `Host`; the test suite's stand-in proxy sends what the real one does.
+- The drawing of a room with no vectors says so, and that the embed program makes them, where it said "0 of N messages drawn" over an empty stage (seen on a real machine where the embed program is not installed).
 - `service install` no longer tells the operator to run `loginctl enable-linger` when linger is already on.
 
 ## [0.14.1] - 2026-12-02
