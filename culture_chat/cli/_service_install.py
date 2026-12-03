@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import os
+import pwd
 from pathlib import Path
 
 from culture_chat.cli._errors import EXIT_USER_ERROR, CliError
@@ -58,10 +60,11 @@ def unit_texts(ctx: Ctx, args: argparse.Namespace) -> dict[str, str]:
                 ctx.node, ctx.root, ctx.state, ctx.socket, args.bridge_agent
             )
         socket = web_socket(ctx, args)
+        group = getattr(args, "web_proxy_group", None)
         for kind in wanted(args):
             files = tuple(ctx.state / name for name in OPTIONAL_ENV[kind])
             texts[units.optional_unit_name(kind, ctx.node)] = units.render_optional(
-                kind, ctx.node, ctx.root, ctx.state, ctx.socket, files, socket
+                kind, ctx.node, ctx.root, ctx.state, ctx.socket, files, socket, group
             )
     except units.UnitError as err:
         raise CliError(EXIT_USER_ERROR, str(err), _unit_hint()) from None
@@ -96,7 +99,8 @@ def web_socket(ctx: Ctx, args: argparse.Namespace) -> Path:
 def check_secret_files(ctx: Ctx, args: argparse.Namespace) -> None:
     """Refuse a secret file that is a link, another user's, or wider than 0600 (or in a
     directory others may write); warn about one that is missing. With the web unit, refuse a
-    socket directory wider than 0700, which the web program would refuse at start.
+    socket directory wider than 0700 (with ``--web-proxy-group``: one that is not the user's, of
+    that group and at most 2750), which the web program would refuse at start.
 
     Only metadata is read, never the content, and no message quotes the content.
     """
@@ -111,7 +115,31 @@ def check_secret_files(ctx: Ctx, args: argparse.Namespace) -> None:
             )
     if "web" in wanted(args):
         directory = web_socket(ctx, args).parent
+        group = getattr(args, "web_proxy_group", None)
+        if group:
+            _check_shared(directory, group)
+            return
         try:
             check_private_directory(directory)
         except EnvFileError as err:
             raise CliError(EXIT_USER_ERROR, str(err), f"chmod 700 {directory}") from None
+
+
+def _check_shared(directory: Path, group: str) -> None:
+    from culture_chat.web.listen import ListenError, check_shared_directory, group_id
+
+    try:
+        check_shared_directory(directory, group_id(group))
+    except ListenError as err:
+        raise CliError(
+            EXIT_USER_ERROR, str(err), f"make {directory} yours, of group {group}, mode 2750"
+        ) from None
+
+
+def lingers() -> bool:
+    """Whether the user's units already start at boot (systemd's linger marker exists)."""
+    directory = os.environ.get("CULTURE_CHAT_LINGER_DIR", "/var/lib/systemd/linger")
+    try:
+        return (Path(directory) / pwd.getpwuid(os.getuid()).pw_name).exists()
+    except (KeyError, OSError):
+        return False

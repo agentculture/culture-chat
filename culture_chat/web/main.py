@@ -48,6 +48,8 @@ class Settings:
     dsn: str | None = None
     #: The node's state directory: the compact program's budgets and asks (``compaction.py``).
     state: Path | None = None
+    #: The one group whose members may reach the socket too (``listen.py``); None: nobody else.
+    proxy_gid: int | None = None
 
 
 def _open_sessions(settings: Settings) -> Any:
@@ -86,7 +88,7 @@ async def serve(settings: Settings, on_ready: Callable[[dict[str, Any]], None]) 
         compaction = Compaction(settings.state) if settings.state is not None else None
         server = Server(App(settings.config, people, sessions, compaction))
         try:
-            listener = await open_listener(settings.listen, server.handle)
+            listener = await open_listener(settings.listen, server.handle, settings.proxy_gid)
         except Exception as err:
             raise StartError(str(err)) from None
         if sessions is not None and people is not None:

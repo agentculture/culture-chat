@@ -27,6 +27,11 @@ one node session per signed-in person (`docs/web.md`).
   socket of mode 0600 in a directory of mode 0700 owned by its user (a missing
   one is made; a wider one stops the start, exit 2). There is no TCP listener
   and no option that makes one; the operator's proxy forwards to the socket.
+  `--proxy-group GROUP` is for a proxy that runs as another user and may not
+  override file modes: the directory must exist, be yours, of that group and
+  at most mode 2750 (exit 2 otherwise; it is never made), and the socket is
+  0660 of that group. Every process in that group can then sign in as any
+  approved person.
 - configuration: `--config PATH` (default `<state>/web.json`), JSON with no
   secret: `public_name` (the name the page is reached by, for example
   `chat.example.com`), `proof` (`private_network`, or absent: sign-in off),
@@ -62,7 +67,8 @@ When the socket listens, one readiness line goes to stdout (with `--json`:
 `listen`, `public_name`, `proof`). Exit 1 for an invalid configuration, 2 when
 the program cannot start (a wide directory, a live socket, no database).
 
-    culture-chat web [--listen-unix PATH] [--config PATH] [--socket PATH] [--json]
+    culture-chat web [--listen-unix PATH] [--proxy-group GROUP] [--config PATH] \\
+        [--socket PATH] [--json]
 """,
 }
 
@@ -70,6 +76,7 @@ the program cannot start (a wide directory, a live socket, no database).
 def cmd_web(args: argparse.Namespace) -> int:
     from culture_chat.db import DSN_ENV
     from culture_chat.web.config import ConfigError, load
+    from culture_chat.web.listen import ListenError, group_id
     from culture_chat.web.main import Settings, StartError, run
 
     state = state_dir()
@@ -77,6 +84,10 @@ def cmd_web(args: argparse.Namespace) -> int:
         config = load(Path(args.config) if args.config else state / "web.json")
     except ConfigError as err:
         raise CliError(EXIT_USER_ERROR, str(err), "see: culture-chat explain web") from None
+    try:
+        proxy_gid = group_id(args.proxy_group) if args.proxy_group else None
+    except ListenError as err:
+        raise CliError(EXIT_USER_ERROR, str(err), "name a group of this machine") from None
     settings = Settings(
         listen=Path(args.listen_unix).absolute() if args.listen_unix else state / "web.sock",
         config=config,
@@ -85,6 +96,7 @@ def cmd_web(args: argparse.Namespace) -> int:
         credential=os.environ.get("CULTURE_CHAT_CREDENTIAL", ""),
         dsn=os.environ.get(DSN_ENV, "").strip() or None,
         state=state,
+        proxy_gid=proxy_gid,
     )
 
     def ready(info: dict) -> None:
@@ -106,6 +118,10 @@ def cmd_web(args: argparse.Namespace) -> int:
 def register(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("web", help="Serve the web program on a Unix socket until SIGTERM.")
     p.add_argument("--listen-unix", help="Unix socket to listen on (default: <state>/web.sock).")
+    p.add_argument(
+        "--proxy-group",
+        help="Group whose members may reach the socket too (0660); its directory is made first.",
+    )
     p.add_argument("--config", help="Configuration file (default: <state>/web.json).")
     p.add_argument("--socket", help="Node socket (default: $CULTURE_CHAT_SOCKET or XDG path).")
     p.add_argument("--json", action="store_true", help="Emit structured JSON.")

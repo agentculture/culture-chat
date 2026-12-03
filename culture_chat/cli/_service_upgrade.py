@@ -110,7 +110,14 @@ def _render(kind: str, node: str, text: str) -> str | None:
     files = tuple(Path(state) / name for name in OPTIONAL_ENV[kind])
     web = _flag(argv, "--listen-unix")
     return units.render_optional(
-        kind, node, root, Path(state), Path(socket), files, Path(web) if web else None
+        kind,
+        node,
+        root,
+        Path(state),
+        Path(socket),
+        files,
+        Path(web) if web else None,
+        _flag(argv, "--proxy-group"),
     )
 
 

@@ -11,6 +11,12 @@ SameSite for it:
 - every other personal request needs that Host (a page asked for under another name is how
   DNS rebinding reaches a local service).
 
+The name the browser asked for is the proxy's ``X-Forwarded-Host`` when the request carries one,
+else ``Host``. Seen on a real machine (2026-12-03): ``tailscale serve`` with a ``unix:`` target
+sends ``Host: localhost`` and puts the browser's Host in ``X-Forwarded-Host``, replacing one the
+browser sent itself. The header is believed for the reason the user statement is: only the proxy
+reaches the socket.
+
 The checks run before anything else of the request: before the cookie is looked up and before
 the node is asked anything, so a refused request reaches neither.
 """
@@ -24,11 +30,17 @@ from culture_chat.web.response import Response, refusal
 SAFE_METHODS = ("GET", "HEAD")
 
 
+def asked_host(request: Request) -> str | None:
+    """The name the browser asked for: the proxy's ``X-Forwarded-Host``, else ``Host``."""
+    forwarded = request.header("x-forwarded-host")
+    return forwarded if forwarded is not None else request.header("host")
+
+
 def host_refusal(request: Request, config: WebConfig) -> Response | None:
-    """A refusal unless the Host is the configured public name (exactly, port included)."""
+    """A refusal unless the asked name is the configured public name (exactly, port included)."""
     if config.public_name is None:
         return refusal(403, "sign_in_off", "no public name is configured")
-    if request.header("host") != config.public_name:
+    if asked_host(request) != config.public_name:
         return refusal(403, "wrong_host", "this page is served under its configured name only")
     return None
 

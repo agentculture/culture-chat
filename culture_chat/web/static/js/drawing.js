@@ -82,6 +82,14 @@ function show(answer) {
   state.messages = answer.messages;
   const drawn = state.held.size;
   const older = answer.not_drawn > 0 ? ` ${answer.not_drawn} older messages are not drawn.` : "";
+  if (drawn === 0) {
+    const none = state.messages === 0 ? "This room has no messages yet." : "";
+    say(
+      `Nothing to draw yet: none of this room's ${state.messages} messages has a vector. ${none} ` +
+        "Vectors are made by the embed program, which the node's operator turns on for a room.",
+    );
+    return true;
+  }
   say(`${drawn} of ${state.messages} messages drawn, embedded by ${answer.model}.${older}`);
   return true;
 }

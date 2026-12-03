@@ -48,13 +48,17 @@ class Stream:
     def __init__(self, limit: int, session_hash: str):
         self.limit, self.session_hash = limit, session_hash
         self.items: collections.deque[bytes] = collections.deque()
+        #: Beside each item: (position, type, wall_ms) of a chat event, for the log; or None.
+        self.marks: collections.deque[tuple | None] = collections.deque()
+        self.mark: tuple | None = None  # of the item ``next`` returned last
+        self.written = 0  # chat events handed to the writer
         self.size = 0
         self.ended = ""  # why: behind, replaced, node_closed, signed_out, expired
         self.wake = asyncio.Event()
         self.done = asyncio.Event()  # set once, when the stream ends
         self.abort: Callable[[], None] | None = None  # set by the writer: drop the connection
 
-    def offer(self, data: bytes) -> None:
+    def offer(self, data: bytes, mark: tuple | None = None) -> None:
         """Queue one event; past the limit the stream ends (never waits, never grows on)."""
         if self.ended:
             return
@@ -62,6 +66,7 @@ class Stream:
             self.end("behind")
             return
         self.items.append(data)
+        self.marks.append(mark)
         self.size += len(data)
         self.wake.set()
 
@@ -76,6 +81,7 @@ class Stream:
             return
         self.ended = why
         self.items.clear()
+        self.marks.clear()
         self.size = 0
         self.wake.set()
         self.done.set()
@@ -93,6 +99,8 @@ class Stream:
         if self.ended or not self.items:
             return None
         data = self.items.popleft()
+        self.mark = self.marks.popleft()
+        self.written += self.mark is not None
         self.size -= len(data)
         return data
 
@@ -105,8 +113,10 @@ class Person:
 
     def on_event(self, frame: dict[str, Any]) -> None:
         data = sse("chat", frame, frame.get("position"))
+        event = frame.get("event") or {}
+        mark = (frame.get("position"), event.get("type"), (event.get("hlc") or {}).get("wall_ms"))
         for stream in tuple(self.streams):
-            stream.offer(data)
+            stream.offer(data, mark)
 
 
 class People:

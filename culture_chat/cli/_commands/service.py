@@ -17,7 +17,12 @@ from culture_chat.cli._output import emit_diagnostic, emit_result
 from culture_chat.cli._service_args import common, install_options, settle, wheel
 from culture_chat.cli._service_ctx import SETTLE, make_context  # noqa: F401  (SETTLE re-exported)
 from culture_chat.cli._service_docs import COMMANDS, EXPLAIN  # noqa: F401  (re-exported)
-from culture_chat.cli._service_install import check_bridge_env, check_secret_files, unit_texts
+from culture_chat.cli._service_install import (
+    check_bridge_env,
+    check_secret_files,
+    lingers,
+    unit_texts,
+)
 from culture_chat.cli._service_steps import (
     build_steps,
     finish,
@@ -60,7 +65,8 @@ def cmd_install(args: argparse.Namespace) -> int:
     if not args.without_bridge:
         check_bridge_env(ctx)
     code = finish(args, ctx, plan, {"release": label})
-    emit_diagnostic('culture-chat: to start at boot, run once: loginctl enable-linger "$USER"')
+    if not lingers():
+        emit_diagnostic('culture-chat: to start at boot, run once: loginctl enable-linger "$USER"')
     return code
 
 
