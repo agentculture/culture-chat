@@ -28,14 +28,17 @@ one node session per signed-in person (`docs/web.md`).
   one is made; a wider one stops the start, exit 2). There is no TCP listener
   and no option that makes one; the operator's proxy forwards to the socket.
   `--proxy-group GROUP` is for a proxy that runs as another user and may not
-  override file modes: the directory must exist, be yours, of that group and
-  at most mode 2750 (exit 2 otherwise; it is never made), and the socket is
-  0660 of that group. Every process in that group can then sign in as any
-  approved person.
+  override file modes: the directory must exist, be yours, of that group,
+  mode 2750 or 0750, with no access control list (exit 2 otherwise; it is
+  never made), and the socket is 0660 of that group. Every process in that
+  group can then sign in as any approved person.
 - configuration: `--config PATH` (default `<state>/web.json`), JSON with no
   secret: `public_name` (the name the page is reached by, for example
   `chat.example.com`), `proof` (`private_network`, or absent: sign-in off),
-  `stream_buffer` (bytes, optional). A missing file means sign-in off: only
+  `stream_buffer` (bytes, optional), `forwarded_host` (true when the proxy
+  replaces `X-Forwarded-Host` with the browser's Host, as `tailscale serve`
+  with a `unix:` target does; the page's name is then read from that header
+  and never from `Host`; false by default). A missing file means sign-in off: only
   `/health` answers, every personal route is refused.
 - with the proof on: the web-marked account `CULTURE_CHAT_AGENT` and its secret
   `CULTURE_CHAT_CREDENTIAL` (in a service, from `<state>/web.env`, mode 0600),
@@ -43,7 +46,10 @@ one node session per signed-in person (`docs/web.md`).
   and `CULTURE_CHAT_PG_DSN` (also from `web.env`: a login role of
   `<database>_web`, named after the chat's database, which keeps its sessions
   and reads vectors, and may not read people or grants; a role with more
-  rights is refused at start, exit 2; `docs/database.md`).
+  rights is refused at start, exit 2; `docs/database.md`). A database that
+  does not answer yet, or that the node has not migrated to this release yet,
+  is tried again every second for 30 seconds (`CULTURE_CHAT_DATABASE_WAIT`,
+  seconds; 0 fails at once) before the program gives up with exit 2.
 
 Sign-in: the proxy's `Tailscale-User-Login` header names the person, believed
 only because it arrived on this socket; the node decides at `hello.person`
@@ -73,6 +79,21 @@ the program cannot start (a wide directory, a live socket, no database).
 }
 
 
+#: How long the program waits at start for a database that is not ready yet.
+DATABASE_WAIT = 30.0
+DATABASE_WAIT_ENV = "CULTURE_CHAT_DATABASE_WAIT"
+
+
+def _database_wait() -> float:
+    raw = os.environ.get(DATABASE_WAIT_ENV, "").strip()
+    try:
+        return max(0.0, float(raw)) if raw else DATABASE_WAIT
+    except ValueError:
+        raise CliError(
+            EXIT_USER_ERROR, f"{DATABASE_WAIT_ENV} is not a number of seconds", "unset it"
+        ) from None
+
+
 def cmd_web(args: argparse.Namespace) -> int:
     from culture_chat.db import DSN_ENV
     from culture_chat.web.config import ConfigError, load
@@ -85,7 +106,7 @@ def cmd_web(args: argparse.Namespace) -> int:
     except ConfigError as err:
         raise CliError(EXIT_USER_ERROR, str(err), "see: culture-chat explain web") from None
     try:
-        proxy_gid = group_id(args.proxy_group) if args.proxy_group else None
+        proxy_gid = None if args.proxy_group is None else group_id(args.proxy_group)
     except ListenError as err:
         raise CliError(EXIT_USER_ERROR, str(err), "name a group of this machine") from None
     settings = Settings(
@@ -97,6 +118,7 @@ def cmd_web(args: argparse.Namespace) -> int:
         dsn=os.environ.get(DSN_ENV, "").strip() or None,
         state=state,
         proxy_gid=proxy_gid,
+        database_wait=_database_wait(),
     )
 
     def ready(info: dict) -> None:
@@ -120,7 +142,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--listen-unix", help="Unix socket to listen on (default: <state>/web.sock).")
     p.add_argument(
         "--proxy-group",
-        help="Group whose members may reach the socket too (0660); its directory is made first.",
+        help="Group whose members may reach the socket too (0660); you make its directory first.",
     )
     p.add_argument("--config", help="Configuration file (default: <state>/web.json).")
     p.add_argument("--socket", help="Node socket (default: $CULTURE_CHAT_SOCKET or XDG path).")

@@ -34,10 +34,32 @@ class ListenError(Exception):
 
 def group_id(name: str) -> int:
     """The id of the group ``name`` (a name or a number); a :class:`ListenError` if unknown."""
+    if name.isascii() and name.isdigit():
+        return int(name)
     try:
-        return int(name) if name.isdigit() else grp.getgrnam(name).gr_gid
-    except KeyError:
+        return grp.getgrnam(name).gr_gid
+    except (KeyError, ValueError):
         raise ListenError(f"no group named {name!r} on this machine") from None
+
+
+_ACLS = ("system.posix_acl_access", "system.posix_acl_default")
+
+
+def refuse_acl(path: Path) -> None:
+    """Refuse ``path`` when it carries an access control list.
+
+    A list can give a user outside the group the socket while the mode still reads 2750 or
+    0660 (the group bits then show the list's mask), so the mode check alone would pass.
+    """
+    try:
+        names = os.listxattr(path, follow_symlinks=False)
+    except OSError:  # a filesystem without extended attributes has no lists either
+        return
+    if any(name in _ACLS for name in names):
+        raise ListenError(
+            f"{path} carries an access control list, which could open the socket to users "
+            f"outside the proxy group (setfacl -b {path})"
+        )
 
 
 def check_shared_directory(directory: Path, gid: int) -> None:
@@ -56,11 +78,12 @@ def check_shared_directory(directory: Path, gid: int) -> None:
     if info.st_gid != gid:
         raise ListenError(f"{directory} is of group {info.st_gid}, not the proxy group {gid}")
     mode = stat.S_IMODE(info.st_mode) & 0o777
-    if mode & 0o027:
+    if mode & 0o027 or mode & 0o050 != 0o050:
         raise ListenError(
-            f"{directory} has mode {mode:04o}: with --proxy-group the group may read and enter "
-            "and others nothing (chmod 2750 it)"
+            f"{directory} has mode {mode:04o}: with --proxy-group the group reads and enters, "
+            "writes nothing, and others get nothing (chmod 2750 it)"
         )
+    refuse_acl(directory)
 
 
 def check_directory(directory: Path) -> None:
@@ -142,5 +165,6 @@ def _share(path: Path, gid: int) -> None:
                 f"{path} did not take the proxy group {gid}: set the directory's setgid bit "
                 f"(chmod g+s {path.parent}) or join the group"
             ) from None
+    refuse_acl(path)  # one inherited from above the directory would open with the mode
     # The group is the one the operator named, checked above; others get nothing.
     os.chmod(path, 0o660)  # nosec B103

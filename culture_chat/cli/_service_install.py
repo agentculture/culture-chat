@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import pwd
+import shlex
 from pathlib import Path
 
 from culture_chat.cli._errors import EXIT_USER_ERROR, CliError
@@ -47,7 +48,33 @@ def _unit_hint() -> str:
     return "use paths without spaces, % $ \\ or quotes"
 
 
+def keep_listen(ctx: Ctx, args: argparse.Namespace) -> None:
+    """Without ``--listen``, keep the link address of the server unit already installed.
+
+    An install that adds a unit (``--with-web``) would otherwise write the server unit without
+    its address and take the node off its links (seen on a real machine, 2026-12-03).
+    """
+    if args.listen:
+        return
+    try:
+        text = (ctx.unit_dir / ctx.names[0]).read_text(encoding="utf-8")
+    except OSError:
+        return
+    line = next((x for x in text.splitlines() if x.startswith("ExecStart=")), "")
+    try:
+        argv = shlex.split(line[len("ExecStart=") :])
+    except ValueError:
+        return
+    if "--listen" in argv[:-1]:
+        args.listen = argv[argv.index("--listen") + 1]
+        emit_diagnostic(
+            f"culture-chat: keeping the installed link address {args.listen} "
+            "(pass --listen to change it)"
+        )
+
+
 def unit_texts(ctx: Ctx, args: argparse.Namespace) -> dict[str, str]:
+    keep_listen(ctx, args)
     server, bridge = ctx.names
     try:
         texts = {
@@ -113,10 +140,12 @@ def check_secret_files(ctx: Ctx, args: argparse.Namespace) -> None:
                 f"culture-chat: warning: {path} is missing; the unit that names it will not "
                 "start until it exists (mode 0600)"
             )
+    if getattr(args, "web_proxy_group", None) is not None and "web" not in wanted(args):
+        raise CliError(EXIT_USER_ERROR, "--web-proxy-group needs --with-web", "add --with-web")
     if "web" in wanted(args):
         directory = web_socket(ctx, args).parent
         group = getattr(args, "web_proxy_group", None)
-        if group:
+        if group is not None:
             _check_shared(directory, group)
             return
         try:

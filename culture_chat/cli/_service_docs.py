@@ -66,6 +66,8 @@ The unit requires `<state>/bridge.env`, one line `CULTURE_CHAT_CREDENTIAL=<the
 account's secret>`, mode 0600; `install` warns (and still installs) when it is
 missing or not 0600. `--without-bridge` installs the server unit only.
 `--listen <ip>:<port>` puts the node's link listen address on the server unit.
+Without it, an install over an installed server unit keeps that unit's address
+(uninstall first to remove it).
 
 Off unless asked: `--with-web`, `--with-embed`, `--with-compact` also write that
 program's unit (`culture-chat-<name>-<node>.service`). `--database` makes the
@@ -81,7 +83,8 @@ reads or prints a file's content. The web unit listens on a Unix socket
 (`--web-socket`, default `<state>/web.sock`), never a port. `--web-proxy-group
 GROUP` is for a proxy that runs as another user and may not override file
 modes (a confined daemon): the socket's directory must then exist, be yours,
-of that group and mode 2750, and the socket is made 0660 of that group.
+of that group, mode 2750 and without an access control list, and the socket
+is made 0660 of that group; it needs `--with-web`.
 
 {_COMMON}
     culture-chat service install --bridge-agent ID [--without-bridge] [--listen IP:PORT] \\

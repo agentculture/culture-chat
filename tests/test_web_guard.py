@@ -16,8 +16,10 @@ from tests.web_support import (
     build,
     call,
     exchange,
+    on,
     person_headers,
     sign_in,
+    sign_in_forwarded,
     web_on_node,
 )
 
@@ -103,32 +105,41 @@ def test_a_page_asked_for_under_another_host_is_refused(pg_conn, pg_dsn) -> None
             assert ANN not in resp.body.decode()
 
 
-def test_the_proxys_forwarded_host_is_the_asked_name(pg_conn, pg_dsn) -> None:
+def test_the_proxys_forwarded_host_is_the_asked_name_only_when_configured(pg_conn, pg_dsn) -> None:
     """The real proxy sends ``Host: localhost`` and the browser's Host in ``X-Forwarded-Host``."""
+    ours, theirs = [("X-Forwarded-Host", PAGE)], [("X-Forwarded-Host", "evil.example")]
+    with web_on_node(pg_dsn, on(forwarded_host=True)) as (node, web, _):
+        _ann_in_general(pg_conn, node)
+        cookie = sign_in_forwarded(web, ANN)
+
+        def me(host: str, extra: list | None) -> int:
+            return call(web, "GET", "/api/me", ANN, cookie, origin=None, host=host, extra=extra)
+
+        assert me("localhost", ours).status == 200
+        # a page asked for under another name is refused whatever Host the proxy then sends
+        assert me("localhost", theirs).status == 403
+        assert me(PAGE, theirs).status == 403
+        # Host itself is the proxy's own and proves nothing: without the header, a refusal
+        assert me(PAGE, None).status == 403
+        other = "https://x.example"
+        resp = call(web, "POST", "/api/session", BEN, host="localhost", extra=ours, origin=other)
+        assert resp.status == 403
+
+
+def test_a_forwarded_host_is_not_believed_unless_configured(pg_conn, pg_dsn) -> None:
+    """A page that reached a pass-through proxy under another name can set the header itself."""
     with web_on_node(pg_dsn) as (node, web, _):
         _ann_in_general(pg_conn, node)
         cookie = sign_in(web, ANN)
-        ours = [("X-Forwarded-Host", PAGE)]
-        resp = call(web, "GET", "/api/me", ANN, cookie, origin=None, host="localhost", extra=ours)
-        assert resp.status == 200, resp.body
-        # a page asked for under another name is refused whatever Host the proxy then sends
-        for host in ("localhost", PAGE):
-            theirs = [("X-Forwarded-Host", "evil.example")]
-            resp = call(web, "GET", "/api/me", ANN, cookie, origin=None, host=host, extra=theirs)
-            assert resp.status == 403, host
-        resp = call(web, "POST", "/api/session", BEN, host="localhost", extra=ours)
-        assert resp.status == 200, resp.body
-        theirs = [("X-Forwarded-Host", PAGE)]
+        forged = [("X-Forwarded-Host", PAGE)]
         resp = call(
-            web,
-            "POST",
-            "/api/session",
-            BEN,
-            host="localhost",
-            extra=theirs,
-            origin="https://x.example",
+            web, "GET", "/api/me", ANN, cookie, origin=None, host="evil.example", extra=forged
         )
         assert resp.status == 403
+        resp = call(web, "GET", "/api/me", ANN, cookie, origin=None, host="localhost", extra=forged)
+        assert resp.status == 403
+        resp = call(web, "GET", "/api/me", ANN, cookie, origin=None)
+        assert resp.status == 200
 
 
 def test_every_response_carries_the_security_headers(pg_conn, pg_dsn) -> None:

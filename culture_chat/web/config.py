@@ -36,7 +36,7 @@ STREAM_BUFFER = 1024 * 1024
 STREAM_BUFFER_RANGE = (4096, 4 * 1024 * 1024)
 _LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 _NAME = re.compile(rf"{_LABEL}(?:\.{_LABEL})*(?::[1-9][0-9]{{0,4}})?")
-_KEYS = {"public_name", "proof", "stream_buffer", "operators"}
+_KEYS = {"public_name", "proof", "stream_buffer", "operators", "forwarded_host"}
 MOST_OPERATORS = 32
 
 
@@ -50,6 +50,8 @@ class WebConfig:
     proof: str | None = None
     stream_buffer: int = STREAM_BUFFER
     operators: frozenset[str] = frozenset()
+    #: The proxy replaces ``X-Forwarded-Host`` with the browser's Host (``guard.py``).
+    forwarded_host: bool = False
 
     @property
     def origin(self) -> str | None:
@@ -85,7 +87,10 @@ def parse(data: object) -> WebConfig:
     low, high = STREAM_BUFFER_RANGE
     if isinstance(buffer, bool) or not isinstance(buffer, int) or not low <= buffer <= high:
         raise ConfigError(f"stream_buffer is a number of bytes from {low} to {high}")
-    return WebConfig(name, proof, buffer, _operators(data.get("operators", [])))
+    forwarded = data.get("forwarded_host", False)
+    if not isinstance(forwarded, bool):
+        raise ConfigError("forwarded_host is true or false")
+    return WebConfig(name, proof, buffer, _operators(data.get("operators", [])), forwarded)
 
 
 def _operators(value: object) -> frozenset[str]:

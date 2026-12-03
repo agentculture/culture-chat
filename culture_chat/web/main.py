@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import signal
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,6 +33,10 @@ from culture_chat.web.server import Server, log
 
 SWEEP_EVERY = 3600.0  # seconds between two sweeps of expired sessions
 REAP_EVERY = 60.0  # seconds between two looks for idle node sessions
+
+
+#: Seconds between two tries of a database that is not ready yet.
+DATABASE_RETRY = 1.0
 
 
 class StartError(Exception):
@@ -50,18 +55,29 @@ class Settings:
     state: Path | None = None
     #: The one group whose members may reach the socket too (``listen.py``); None: nobody else.
     proxy_gid: int | None = None
+    #: Seconds to wait at start for a database that is not ready yet (0: fail at once).
+    database_wait: float = 0.0
 
 
 def _open_sessions(settings: Settings) -> Any:
+    """The sessions' store; waits up to ``settings.database_wait`` seconds for a database
+    that is not ready yet (it does not answer, or the node is still migrating it)."""
     if not settings.dsn:
         raise StartError("sign-in is on and CULTURE_CHAT_PG_DSN is not set (web.env)")
-    from culture_chat.db import DatabaseError
+    from culture_chat.db import DatabaseError, NotReady
     from culture_chat.web.sessions import Sessions
 
-    try:
-        return Sessions.open(settings.dsn)
-    except DatabaseError as err:
-        raise StartError(str(err)) from None
+    deadline = time.monotonic() + settings.database_wait
+    while True:
+        try:
+            return Sessions.open(settings.dsn)
+        except NotReady as err:
+            if time.monotonic() >= deadline:
+                raise StartError(str(err)) from None
+            log(f"the database is not ready ({type(err).__name__}); trying again")
+            time.sleep(DATABASE_RETRY)
+        except DatabaseError as err:
+            raise StartError(str(err)) from None
 
 
 async def _every(seconds: float, work: Callable[[], Any]) -> None:

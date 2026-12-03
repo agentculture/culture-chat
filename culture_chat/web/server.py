@@ -62,6 +62,7 @@ class Server:
             response = refusal(err.status, _ERRORS.get(err.status, "bad_request"), err.detail)
             if err.status == 405:
                 response.headers.append(("Allow", "GET, HEAD, POST"))
+            log(f"request refused status={err.status}")
             await self._send(writer, response)
             return
         if request is None:

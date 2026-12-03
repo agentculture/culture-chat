@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import pwd
+import shutil
 import stat
 import subprocess
 from pathlib import Path
@@ -153,3 +154,64 @@ def test_the_linger_hint_is_printed_only_when_linger_is_off(tmp_path, monkeypatc
     (marks / pwd.getpwuid(os.getuid()).pw_name).touch()
     on = cli("service", *_inst(tmp_path))
     assert "enable-linger" not in on.stderr
+
+
+def test_install_without_listen_keeps_the_installed_link_address(tmp_path, monkeypatch) -> None:
+    plant_systemctl(tmp_path, monkeypatch)
+    _secrets(tmp_path)
+    first = cli("service", *_inst(tmp_path), "--listen", "127.0.0.1:7740", "--apply")
+    assert first.returncode == 0, first.stderr
+    unit = tmp_path / "units" / "culture-chat-server-thor.service"
+    before = unit.read_text()
+    assert "--listen 127.0.0.1:7740" in before
+    again = cli("service", *_inst(tmp_path), "--with-web", "--apply")
+    assert again.returncode == 0, again.stderr
+    assert unit.read_text() == before
+    assert "keeping the installed link address" in again.stderr
+    changed = cli("service", *_inst(tmp_path), "--listen", "127.0.0.1:7741", "--apply")
+    assert changed.returncode == 0, changed.stderr
+    assert "--listen 127.0.0.1:7741" in unit.read_text()
+
+
+@pytest.mark.parametrize("mode", [0o700, 0o710, 0o740])
+def test_a_directory_the_group_cannot_read_and_enter_stops_the_start(mode: int) -> None:
+    with short_dir() as base:
+        made = _shared(base, mode)
+        done = _start(made / "web.sock", base / "web.json")
+        assert done.returncode == 2, done.stderr
+        assert f"{mode:04o}" in done.stderr
+
+
+def test_a_directory_with_an_access_control_list_stops_the_start() -> None:
+    """A list could give a user outside the group the socket while the mode still reads 2750."""
+    setfacl = shutil.which("setfacl")
+    if setfacl is None:
+        pytest.skip("no setfacl on this machine")
+    with short_dir() as base:
+        made = _shared(base)
+        for spec in (f"d:u:{os.getuid()}:rw", f"u:{os.getuid()}:rx"):
+            done = subprocess.run([setfacl, "-m", spec, str(made)], capture_output=True)
+            if done.returncode != 0:
+                pytest.skip("this filesystem takes no access control list")
+            os.chmod(made, 0o2750)
+            refused = _start(made / "web.sock", base / "web.json")
+            assert refused.returncode == 2, refused.stderr
+            assert "access control list" in refused.stderr
+            assert not (made / "web.sock").exists()
+            subprocess.run([setfacl, "-b", str(made)], check=True)
+
+
+@pytest.mark.parametrize("name", ["\u00b2", "\u0661\u0662", ""])
+def test_a_group_that_is_not_a_plain_number_or_a_name_is_a_user_error(name: str) -> None:
+    with short_dir() as base:
+        done = _start(_shared(base) / "web.sock", base / "web.json", name)
+        assert done.returncode == 1, done.stderr
+        assert "no group named" in done.stderr
+
+
+def test_the_proxy_group_needs_the_web_unit(tmp_path, monkeypatch) -> None:
+    plant_systemctl(tmp_path, monkeypatch)
+    _secrets(tmp_path)
+    out = cli("service", *_inst(tmp_path), "--web-proxy-group", str(GID))
+    assert out.returncode == 1
+    assert "--with-web" in out.stderr

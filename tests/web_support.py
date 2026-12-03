@@ -79,6 +79,7 @@ def web_command(listen: Path, config: Path, node_socket: Path) -> list[str]:
 def web_env(node: Node | None, dsn: str | None, account: str = WEB) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if k != "CULTURE_CHAT_PG_DSN"}
     env["CULTURE_CHAT_AGENT"] = account
+    env.setdefault("CULTURE_CHAT_DATABASE_WAIT", "0")  # a start that fails, fails at once
     env["CULTURE_CHAT_CREDENTIAL"] = node.secrets.get(account, "") if node else "none"
     if node is not None:  # the state the web program shares with the compact program
         env["CULTURE_CHAT_STATE_DIR"] = str(node.state)
@@ -163,6 +164,10 @@ def on(**extra) -> dict:
     return {"public_name": PAGE, "proof": "private_network", **extra}
 
 
+#: The configuration behind a proxy that replaces ``X-Forwarded-Host`` (``tests/page_proxy.py``).
+BEHIND_PROXY = on(forwarded_host=True)
+
+
 # -- raw HTTP ----------------------------------------------------------------------
 
 
@@ -206,8 +211,11 @@ def person_headers(
     origin: str | None = ORIGIN,
     host: str = PAGE,
     extra: list[tuple[str, str]] | None = None,
+    forwarded: bool = False,
 ) -> list[tuple[str, str]]:
-    headers = [("Host", host)]
+    """A person's request headers; ``forwarded``: as the real proxy sends them, with its own
+    ``Host`` and the page's name in ``X-Forwarded-Host``."""
+    headers = [("Host", "localhost"), ("X-Forwarded-Host", host)] if forwarded else [("Host", host)]
     if origin is not None:
         headers.append(("Origin", origin))
     if email is not None:
@@ -248,19 +256,35 @@ def sign_in(web: Web, email: str) -> str:
     return cookie_of(resp)
 
 
+def sign_in_forwarded(web: Web, email: str) -> str:
+    """Sign in as the real proxy sends it: ``Host: localhost`` and the page in the header."""
+    resp = call(web, "POST", "/api/session", email, forwarded=True)
+    assert resp.status == 200, (resp.status, resp.body)
+    return cookie_of(resp)
+
+
 # -- event streams -----------------------------------------------------------------
 
 
 class Stream:
     """One open event stream: the socket and the events read from it so far."""
 
-    def __init__(self, web: Web, email: str, cookie: str, rcvbuf: int | None = None):
+    def __init__(
+        self,
+        web: Web,
+        email: str,
+        cookie: str,
+        rcvbuf: int | None = None,
+        *,
+        forwarded: bool = False,
+    ):
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         if rcvbuf is not None:
             self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, rcvbuf)
         self.sock.settimeout(10.0)
         self.sock.connect(str(web.socket))
-        self.sock.sendall(build("POST", "/api/events", person_headers(email, cookie)))
+        headers = person_headers(email, cookie, forwarded=forwarded)
+        self.sock.sendall(build("POST", "/api/events", headers))
         self.buf = b""
         self.status = 0
 

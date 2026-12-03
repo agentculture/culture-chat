@@ -140,7 +140,11 @@ class App:
         """Answer one request, and write its line to the log (``weblog.py``)."""
         started = time.monotonic()
         ctx = Context(self, request)
-        result = await self._dispatch(request, ctx)
+        try:
+            result = await self._dispatch(request, ctx)
+        except BaseException:  # the server answers 500; the line says which request it was
+            weblog.request(request.method, request.path, 500, started, ctx.login)
+            raise
         status = result.status if isinstance(result, Response) else result.response.status
         weblog.request(request.method, request.path, status, started, ctx.login)
         return result

@@ -15,7 +15,7 @@ from tests.browser_support import BrowserRig, browser_binary
 from tests.db_roles_support import vector_text
 from tests.page_support import form
 from tests.person_support import ANN, add_person, agent
-from tests.web_support import sign_in, web_on_node
+from tests.web_support import BEHIND_PROXY, sign_in_forwarded, web_on_node
 
 BINARY = browser_binary()
 pytestmark = pytest.mark.skipif(
@@ -53,7 +53,7 @@ RECORD = """(() => {
 
 
 def test_the_drawing_is_given_ids_and_numbers_and_no_text(pg_conn, pg_dsn) -> None:
-    with web_on_node(pg_dsn) as (node, web, _):
+    with web_on_node(pg_dsn, BEHIND_PROXY) as (node, web, _):
         alice = agent(node)
         room = alice.create_room("drawn")
         alice.join(room)
@@ -64,8 +64,8 @@ def test_the_drawing_is_given_ids_and_numbers_and_no_text(pg_conn, pg_dsn) -> No
                 (message, room, vector_text(i / 10), "gemma2-embed"),
             )
         add_person(pg_conn, ANN, rooms=(room,))
-        cookie = sign_in(web, ANN)
-        assert form(web, "/join", ANN, cookie, {"room": room}).status == 303
+        cookie = sign_in_forwarded(web, ANN)
+        assert form(web, "/join", ANN, cookie, {"room": room}, forwarded=True).status == 303
         rig = BrowserRig(BINARY, web.socket, ANN)
         try:
             browser = rig.browser
@@ -102,13 +102,13 @@ def test_the_drawing_is_given_ids_and_numbers_and_no_text(pg_conn, pg_dsn) -> No
 def test_the_drawing_page_fits_390_pixels(pg_conn, pg_dsn) -> None:
     from tests.test_web_browser import LAYOUT
 
-    with web_on_node(pg_dsn) as (node, web, _):
+    with web_on_node(pg_dsn, BEHIND_PROXY) as (node, web, _):
         alice = agent(node)
         room = alice.create_room("drawn")
         alice.join(room)
         add_person(pg_conn, ANN, rooms=(room,))
-        cookie = sign_in(web, ANN)
-        assert form(web, "/join", ANN, cookie, {"room": room}).status == 303
+        cookie = sign_in_forwarded(web, ANN)
+        assert form(web, "/join", ANN, cookie, {"room": room}, forwarded=True).status == 303
         rig = BrowserRig(BINARY, web.socket, ANN)
         try:
             browser = rig.browser
@@ -140,13 +140,13 @@ STUCK = """(() => {
 
 
 def test_the_drawing_stops_on_an_answer_that_does_not_move_the_cursor(pg_conn, pg_dsn) -> None:
-    with web_on_node(pg_dsn) as (node, web, _):
+    with web_on_node(pg_dsn, BEHIND_PROXY) as (node, web, _):
         alice = agent(node)
         room = alice.create_room("stuck")
         alice.join(room)
         add_person(pg_conn, ANN, rooms=(room,))
-        cookie = sign_in(web, ANN)
-        assert form(web, "/join", ANN, cookie, {"room": room}).status == 303
+        cookie = sign_in_forwarded(web, ANN)
+        assert form(web, "/join", ANN, cookie, {"room": room}, forwarded=True).status == 303
         rig = BrowserRig(BINARY, web.socket, ANN)
         try:
             browser = rig.browser

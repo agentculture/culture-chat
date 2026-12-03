@@ -21,5 +21,15 @@ class DatabaseError(Exception):
     """The database cannot be used: no address, no answer, or a schema this code cannot use."""
 
 
+class NotReady(DatabaseError):
+    """The database may be usable in a moment: it does not answer, or the node has not
+    migrated it to this release yet (the node grants the programs' roles their rights in a
+    migration). A program that starts beside the node waits a bounded time on this."""
+
+
 class SchemaError(DatabaseError):
     """The migrations on disk and the database's ``schema_version`` cannot be reconciled."""
+
+
+class SchemaBehind(SchemaError, NotReady):
+    """The schema is missing or older than this release: the node has not migrated it yet."""
