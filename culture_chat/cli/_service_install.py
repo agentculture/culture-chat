@@ -58,7 +58,7 @@ def keep_listen(ctx: Ctx, args: argparse.Namespace) -> None:
         return
     try:
         text = (ctx.unit_dir / ctx.names[0]).read_text(encoding="utf-8")
-    except (FileNotFoundError, OSError):
+    except OSError:
         return
     line = next((x for x in text.splitlines() if x.startswith("ExecStart=")), "")
     try:

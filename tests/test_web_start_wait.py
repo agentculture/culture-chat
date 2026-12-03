@@ -49,16 +49,18 @@ def test_a_database_that_is_not_ready_is_tried_again(monkeypatch) -> None:
 
 def test_the_wait_is_bounded_and_zero_fails_at_once(monkeypatch) -> None:
     calls = _failing(monkeypatch, [NotReady("no answer")] * 50)
+    settings = _settings(0.0)
     with pytest.raises(main.StartError, match="no answer"):
-        main._open_sessions(_settings(0.0))
+        main._open_sessions(settings)
     assert len(calls) == 1
 
 
 @pytest.mark.parametrize("error", [DatabaseError("a role with more rights"), SchemaError("newer")])
 def test_a_refusal_that_will_not_pass_is_not_tried_again(monkeypatch, error) -> None:
     calls = _failing(monkeypatch, [error])
+    settings = _settings(5.0)
     with pytest.raises(main.StartError):
-        main._open_sessions(_settings(5.0))
+        main._open_sessions(settings)
     assert len(calls) == 1
 
 
