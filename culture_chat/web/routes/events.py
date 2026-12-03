@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 
+from culture_chat.web import weblog
 from culture_chat.web.app import Context, Refused, Route, Streaming
 from culture_chat.web.httpio import WRITE_DEADLINE
 from culture_chat.web.people import Stream, sse
@@ -37,7 +38,13 @@ async def _write(writer, data: bytes) -> None:
     await asyncio.wait_for(writer.drain(), WRITE_DEADLINE)
 
 
-async def _pump(writer, stream: Stream, ends: float) -> None:
+def _log_event(stream: Stream, who: str) -> None:
+    position, kind, wall_ms = stream.mark
+    lag = weblog.lag_ms(wall_ms)
+    weblog.log(f"event position={position} type={kind} lag_ms={lag} person={who}")
+
+
+async def _pump(writer, stream: Stream, ends: float, who: str = "-") -> None:
     """Write the stream's events until it ends; each write bounded by the deadline."""
     loop = asyncio.get_running_loop()
     await _write(writer, f"retry: {RETRY_MS}\n\n".encode() + sse("ready", {}))
@@ -46,12 +53,14 @@ async def _pump(writer, stream: Stream, ends: float) -> None:
         if stream.ended:
             break
         await _write(writer, data if data is not None else b": ping\n\n")
+        if data is not None and stream.mark is not None:
+            _log_event(stream, who)
 
 
-async def _serve(writer, stream: Stream, ends: float) -> None:
+async def _serve(writer, stream: Stream, ends: float, who: str = "-") -> None:
     """Run the writes until they finish or the stream ends, whichever is first."""
     loop = asyncio.get_running_loop()
-    pump = asyncio.ensure_future(_pump(writer, stream, ends))
+    pump = asyncio.ensure_future(_pump(writer, stream, ends, who))
     ended = asyncio.ensure_future(stream.done.wait())
     timer = loop.call_at(ends, stream.end, "expired")
     try:
@@ -79,10 +88,17 @@ async def events(ctx: Context) -> Streaming:
 
     async def run(writer) -> None:
         stream.abort = writer.transport.abort
+        who, loop = weblog.tag(ctx.login), asyncio.get_running_loop()
+        opened = loop.time()
+        weblog.log(f"stream opened person={who}")
         try:
-            await _serve(writer, stream, ends)
+            await _serve(writer, stream, ends, who)
         finally:
             people.detach(ctx.login, stream)
+            weblog.log(
+                f"stream closed why={stream.ended or 'gone'} seconds={round(loop.time() - opened)} "
+                f"events={stream.written} person={who}"
+            )
 
     response = Response(200, content_type="text/event-stream; charset=utf-8")
     response.headers.append(("X-Accel-Buffering", "no"))

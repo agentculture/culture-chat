@@ -10,6 +10,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - `culture-chat web --proxy-group GROUP` and `service install --web-proxy-group GROUP`: a proxy that runs as another user and may not override file modes reaches the web socket through one named group. Found on a real machine: the Tailscale snap's daemon is root without that capability and may open files only under its own data directory, so it could not reach the 0600 socket in the 0700 state directory and the page answered 502. With the option the socket's directory must exist already, be the program's user's, of that group and mode 2750 at most, and the socket is made 0660 of that group; `service upgrade` keeps the option. Without the option nothing changes (0600 in a 0700 directory). `docs/web.md` says what the proof then rests on.
+- The web program logs what happened: one line per request (method, path, status, milliseconds), per event stream opened and closed (with the reason, its seconds and its count of events) and per chat event written to a page (its position, type and the milliseconds since the node accepted it). In a service the lines are in the journal. No line holds a login (a person is the first 8 hex digits of the SHA-256 of the login), a message's text, a query string or a cookie; `/health` is not logged. Before this the program logged nothing per request, so nobody could tell from the log whether a post or an answer had happened.
 
 ### Fixed
 

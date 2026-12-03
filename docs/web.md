@@ -127,6 +127,26 @@ the user statement is: only the proxy reaches the socket.
 
 All of it runs before the cookie is looked up and before the node is asked.
 
+## The log
+
+The program writes to stderr (the journal in a service: `journalctl --user -u
+culture-chat-web-<node>`), one line each (`culture_chat/web/weblog.py`):
+
+```text
+culture-chat web: request method=POST path=/api/messages status=200 ms=12 person=1f3a9c2e
+culture-chat web: stream opened person=1f3a9c2e
+culture-chat web: event position=322 type=message.post lag_ms=41 person=1f3a9c2e
+culture-chat web: stream closed why=replaced seconds=120 events=3 person=1f3a9c2e
+```
+
+`lag_ms` is from the node accepting the event (the event's own clock reading)
+to the web program writing it to the page's connection; it does not include
+the proxy or the phone. A stream whose page went away is logged as closed at
+the next write to it, at most 15 seconds later (the heartbeat). No line holds
+a login, a message's text, a query string, a cookie or a header: `person` is
+the first 8 hex digits of the SHA-256 of the login, and `-` when the request
+named nobody. `/health` is not logged.
+
 ## Headers on every response
 
 `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src

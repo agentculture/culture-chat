@@ -20,12 +20,13 @@ from __future__ import annotations
 import importlib
 import inspect
 import pkgutil
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from culture_chat.aio_client import AsyncSession, NodeError
-from culture_chat.web import guard
+from culture_chat.web import guard, weblog
 from culture_chat.web.compaction import Compaction
 from culture_chat.web.config import WebConfig
 from culture_chat.web.httpio import Request
@@ -136,6 +137,15 @@ class App:
             self.routes.setdefault(route.path, []).append(route)
 
     async def dispatch(self, request: Request) -> Response | Streaming:
+        """Answer one request, and write its line to the log (``weblog.py``)."""
+        started = time.monotonic()
+        ctx = Context(self, request)
+        result = await self._dispatch(request, ctx)
+        status = result.status if isinstance(result, Response) else result.response.status
+        weblog.request(request.method, request.path, status, started, ctx.login)
+        return result
+
+    async def _dispatch(self, request: Request, ctx: Context) -> Response | Streaming:
         candidates = self.routes.get(request.path)
         if not candidates:
             return refusal(404, "not_found")
@@ -146,7 +156,6 @@ class App:
             response = refusal(405, "method_not_allowed")
             response.headers.append(("Allow", ", ".join(allowed)))
             return response
-        ctx = Context(self, request)
         try:
             if route.personal:
                 await self._admit(route, ctx)

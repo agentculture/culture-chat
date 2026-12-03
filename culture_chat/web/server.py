@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import sys
 
 from culture_chat.web.app import App, Streaming
 from culture_chat.web.httpio import WRITE_DEADLINE, HttpError, read_request
 from culture_chat.web.response import Response, refusal
+from culture_chat.web.weblog import log
 
 MAX_CONNECTIONS = 512
 _ERRORS = {
@@ -27,10 +27,6 @@ _ERRORS = {
     501: "not_implemented",
     505: "unsupported_version",
 }
-
-
-def log(line: str) -> None:
-    print(f"culture-chat web: {line}", file=sys.stderr, flush=True)
 
 
 class Server:
