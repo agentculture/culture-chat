@@ -142,4 +142,5 @@ def _share(path: Path, gid: int) -> None:
                 f"{path} did not take the proxy group {gid}: set the directory's setgid bit "
                 f"(chmod g+s {path.parent}) or join the group"
             ) from None
-    os.chmod(path, 0o660)
+    # The group is the one the operator named, checked above; others get nothing.
+    os.chmod(path, 0o660)  # nosec B103
