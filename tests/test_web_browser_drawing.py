@@ -114,10 +114,8 @@ def test_the_drawing_page_fits_390_pixels(pg_conn, pg_dsn) -> None:
             browser = rig.browser
             browser.phone(390, 844)
             browser.open(rig.url(f"/drawing?room={room}"))
-            browser.wait_for(
-                shown = "document.getElementById('drawing-count').textContent"
-                browser.wait_for(f"{shown}.startsWith('Nothing to draw yet')")
-            )
+            shown = "document.getElementById('drawing-count').textContent"
+            browser.wait_for(f"{shown}.startsWith('Nothing to draw yet')")
             found = browser.eval(LAYOUT)
             problems = browser.problems()
         finally:
