@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.4] - 2026-12-07
+
+### Fixed
+
+- **A person whose grant is read-only is no longer shown a composer.** The room page and the thread page drew the message box for every person, so a reader could type and send and was then refused by the node (403 `not_permitted`). The pages now read the room's `writable` and show the line "You may read this room, not post in it." in the composer's place. Found on a real node on 2026-12-07 with a browser behind the private-network proxy. A run question's answer form is still drawn for a reader; its post is refused like any other.
+
 ## [0.14.3] - 2026-12-03
 
 ### Changed

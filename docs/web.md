@@ -265,6 +265,8 @@ entity passed through, no other scheme). Run output (a message with `run`, a
   same page as a room that does not exist.
 - `/thread?room=&root=`: the root and its replies, and a composer that replies
   in the thread (none once the thread is closed).
+- A person whose grant for the room is read-only (`writable` false) gets no
+  composer on the room page or the thread page, and a line saying so.
 - `/threads?room=`, `/runs?room=`: the phone's other two tabs: the threads with
   a reply, and each run of the room by its latest post.
 - `/drawing?room=`: the room's messages drawn from their vectors

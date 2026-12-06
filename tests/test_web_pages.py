@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from culture_chat.web.response import CSP
 from tests.page_support import HTML_TYPE, form, forms, markup, page
-from tests.person_support import ANN, BEN, add_person, agent, room_with
+from tests.person_support import ANN, BEN, add_person, agent, grant, room_with
 from tests.web_support import call, sign_in, web_on_node
 
 SCRIPT = "<script>window.__pwned=1</script>"
@@ -219,3 +219,26 @@ def test_who_is_here_and_the_member_count_are_shown(pg_conn, pg_dsn) -> None:
         assert "3 members" in text
         assert "thor-bob" in text
         assert "reviewing" in text
+
+
+def test_a_person_with_a_read_only_grant_is_shown_no_composer(pg_conn, pg_dsn) -> None:
+    with web_on_node(pg_dsn) as (node, web, _):
+        alice, room = room_with(node)
+        add_person(pg_conn, ANN)
+        grant(pg_conn, ANN, room, "read")
+        cookie = sign_in(web, ANN)
+        form(web, "/join", ANN, cookie, {"room": room})
+        root = alice.post(room, "a root a reader may read")
+        for target in (_room_target(room), f"/thread?room={room}&root={root}"):
+            shown = markup(page(web, target, ANN, cookie))
+            assert "a root a reader may read" in shown.joined()
+            assert "You may read this room, not post in it." in shown.joined()
+            assert [f for f in forms(shown) if f["action"] == "/post"] == []
+        # the same pages keep the composer for a person who may write
+        add_person(pg_conn, BEN, rooms=(room,))
+        writer = sign_in(web, BEN)
+        form(web, "/join", BEN, writer, {"room": room})
+        for target in (_room_target(room), f"/thread?room={room}&root={root}"):
+            shown = markup(page(web, target, BEN, writer))
+            assert len([f for f in forms(shown) if f["action"] == "/post"]) == 1
+            assert "You may read this room" not in shown.joined()
