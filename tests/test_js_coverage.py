@@ -6,6 +6,8 @@ import importlib.util
 import json
 from pathlib import Path
 
+import pytest
+
 from tests import js_coverage
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "js_coverage_lcov.py"
@@ -124,9 +126,8 @@ class _Gone:
 
 
 def test_a_browser_that_cannot_answer_is_warned_about(tmp_path, monkeypatch) -> None:
-    import pytest
-
     monkeypatch.setenv(js_coverage.ENV, str(tmp_path))
+    gone = _Gone()
     with pytest.warns(RuntimeWarning, match="no script coverage was captured"):
-        js_coverage.take(_Gone())
+        js_coverage.take(gone)
     assert list(tmp_path.iterdir()) == []
