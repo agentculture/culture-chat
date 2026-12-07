@@ -12,11 +12,15 @@ its deadline, and SIGTERM is seen within about that interval even during a reque
 
 - ``GET /status``: the admission signal (``admission.read_admission``), within
   :data:`STATUS_SECONDS`. Any failure to read it is "do not send".
-- ``POST /v1/embeddings``: ``{"model": "gemma2-embed", "input": <text>, "dimensions": 256,
-  "prompt_name": "document"}`` with the key as ``Authorization: Bearer``. The model and the
-  dimensions are design record Decision 10's; ``prompt_name`` is its "document prompt", named as
-  the EmbeddingGemma checkpoint's prompt table names it (lobes-cli ``docs/embeddinggemma-2.md``;
-  NOT VERIFIED against a live gateway), within :data:`EMBED_SECONDS`. The answer must be one
+- ``POST /v1/embeddings``: ``{"model": <model>, "input": <text>, "dimensions": 256,
+  "prompt_name": <prompt name>}`` with the key as ``Authorization: Bearer``, within
+  :data:`EMBED_SECONDS`. The model and the prompt name are the node's setting
+  (``config.EmbedConfig``; by default ``gemma2-embed`` and ``document``, design record Decision
+  10's model and its "document prompt", named as the EmbeddingGemma checkpoint's prompt table
+  names it, lobes-cli ``docs/embeddinggemma-2.md``); a prompt name of ``None`` leaves the field
+  out. The dimensions are 256, the database column's size. Seen answered by a live gateway (lobes
+  model gateway 0.99.0) with one vector of 256 numbers for ``gemma2-embed`` with ``document``,
+  and for ``Qwen/Qwen3-Embedding-0.6B`` with and without a prompt name. The answer must be one
   vector of 256 finite numbers, each within float32's range (pgvector stores float32).
 
 Every failure is a :class:`GatewayError` whose text is built from fixed words, a status number
@@ -37,10 +41,9 @@ import time
 from dataclasses import dataclass
 
 from culture_chat.embed.admission import Admission, read_admission
+from culture_chat.embed.config import MODEL, PROMPT_NAME
 
-MODEL = "gemma2-embed"
 DIMENSIONS = 256
-PROMPT_NAME = "document"
 #: The deadline of a whole request, in seconds: the status, and one embedding.
 STATUS_SECONDS = 1.0
 EMBED_SECONDS = 30.0
@@ -126,11 +129,20 @@ class _Watch:
 
 
 class Gateway:
-    def __init__(self, address: tuple[str, int], key: str, stop: threading.Event | None = None):
+    def __init__(
+        self,
+        address: tuple[str, int],
+        key: str,
+        stop: threading.Event | None = None,
+        model: str = MODEL,
+        prompt_name: str | None = PROMPT_NAME,
+    ):
         host, port = address
         if not ipaddress.ip_address(host).is_loopback:  # never a request to another host
             raise ValueError("the gateway is reached on loopback only")
         self._host, self._port, self._key, self._stop = host, int(port), key, stop
+        #: The embedding request's model and ``prompt_name`` (``None``: no such field).
+        self.model, self.prompt_name = model, prompt_name
 
     def call(self, method: str, path: str, body: bytes | None, seconds: float) -> Answer:
         """One request, done within ``seconds`` in all; :class:`GatewayError` when it fails."""
@@ -187,12 +199,13 @@ class Gateway:
 
     def embed(self, text: str) -> list[float]:
         """The vector of one text; :class:`GatewayError` (without the text) when it fails."""
-        request = {
-            "model": MODEL,
+        request: dict[str, object] = {
+            "model": self.model,
             "input": text,
             "dimensions": DIMENSIONS,
-            "prompt_name": PROMPT_NAME,
         }
+        if self.prompt_name is not None:
+            request["prompt_name"] = self.prompt_name
         answer = self.call("POST", "/v1/embeddings", json.dumps(request).encode(), EMBED_SECONDS)
         if answer.status != 200:
             raise status_error(answer.status)

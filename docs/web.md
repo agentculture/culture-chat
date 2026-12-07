@@ -377,13 +377,17 @@ stylesheet raises the script's own 32-pixel controls).
   `GET /api/vectors?room=<id>`. The web program replays the room on a second,
   short-lived node session of the person, as a page's history is read; the node
   applies the grants and membership. Only the ids of the `message.post` events it
-  returned are looked up in `vectors` (`message_id = ANY(...)`, the model
-  `gemma2-embed`), so a room without a grant gives none (the node's refusal,
+  returned are looked up in `vectors` (`message_id = ANY(...)`, and only the
+  rows of the model `<state>/embed.json` names, read again for each answer;
+  `gemma2-embed` when the file is missing, the model read last while the file
+  is there and cannot be used;
+  [`embed.md`](embed.md), "The model"), so a room without a grant gives none (the node's refusal,
   `403 not_permitted`, is passed on) and neither does a vector filed under a room
   for a message the node did not return. The answer is
   `{"room", "model", "dimension": 256, "count", "messages", "not_drawn", "ids",
   "vectors", "cursor", "more"}`: `vectors` is the rows as little-endian float32,
-  base64, ordered by the time each was written and then by message id; `messages`
+  base64, ordered by the time each was written and then by message id; `model`
+  the model whose vectors these are; `messages`
   the number of messages the person may see in the room (at most the latest
   100000); `not_drawn` how many older messages of the room are left out past that
   cap (the page says so); at most 4000 rows per answer (`more`). The cursor is the
@@ -406,9 +410,15 @@ stylesheet raises the script's own 32-pixel controls).
   the vectors, and an empty label for every point; no search panel (there is no
   text to search). The page reads the full set, then every 15 seconds while it is
   shown appends what the embed program wrote since ([`embed.md`](embed.md)).
+  Vectors of two models are never drawn together: when an answer names another
+  model than the drawing holds (the operator changed it), the page reads the
+  drawing again from the start, with the new model's vectors only. After a
+  change of model the messages embedded before it are not drawn: they keep their
+  old model's vector and are not embedded again ([`embed.md`](embed.md), "The
+  model").
 - **What the page says.** The cited script's mode switch and provenance block are
   hidden by the page's stylesheet, as the approved design does; the page says in
-  its own words the model, the dimensions, how many of the room's messages are
+  its own words the model (the configured one), the dimensions, how many of the room's messages are
   drawn, and that the gateway may embed on another machine of the mesh and never
   outside it.
 - **Cost.** The first call of a browser session for a room replays the room's
@@ -417,11 +427,13 @@ stylesheet raises the script's own 32-pixel controls).
   was measured.
 
 `tests/test_web_vectors.py` runs the web program as a login role of
-`<database>_web` (the cursor, a `since` out of range, the call limit);
+`<database>_web` (the cursor, a `since` out of range, the call limit, only the
+configured model's vectors, named in the answer and on the page);
 `tests/test_web_vectors_units.py` pages through rows of one microsecond, and
 checks what is kept between calls and its bounds; `tests/test_web_browser_drawing.py` records, in headless
 Chrome, every request the drawing makes and every data set handed to the script,
-and finds ids and numbers and no message text.
+and finds ids and numbers and no message text, and that a change of model reads
+the drawing again from the start.
 
 ## The load and compaction
 

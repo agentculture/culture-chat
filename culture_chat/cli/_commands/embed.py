@@ -31,16 +31,23 @@ Runs the embed program in the foreground until SIGTERM or SIGINT, then exits 0
 socket, signed in with an account that carries the `embed` mark
 (`culture-chat accounts embed <id> --rooms ...`): the node sends it the events of
 the rooms the mark names, and refuses everything it would send. Each new message
-of those rooms is embedded by the model gateway's `gemma2-embed` lane at 256
-dimensions, one request at a time, and its vector written to Postgres (the
-`vectors` table, keyed by message id). Before each request it reads the
+of those rooms is embedded by the model gateway's lane that `model` names
+(default `gemma2-embed`) at 256 dimensions, one request at a time, and its
+vector written to Postgres under that model's name (the `vectors` table, one
+vector per message id). Before each request it reads the
 gateway's status: while the gateway says hold, or its status cannot be read, it
 sends nothing and looks again after `interval_s`. A message's text goes to the
 gateway only, never into a log line.
 
 - configuration: `--config PATH` (default `<state>/embed.json`), JSON with no
   secret: `gateway` (`http://<loopback ip>:<port>`; another host, or a name, is
-  refused before any request) and `interval_s` (optional, 1 to 3600, default 5).
+  refused before any request), `interval_s` (optional, 1 to 3600, default 5),
+  `model` (optional, default `gemma2-embed`: the gateway's name for the
+  embedding model, 1 to 200 characters of printable ASCII without spaces) and
+  `prompt_name` (optional, default `document`, at most 64 such characters;
+  `null` sends no `prompt_name`). The web program draws only the vectors of the
+  model named in `<state>/embed.json`. A message that already has a vector is
+  not embedded again when `model` changes (`docs/embed.md`).
 - environment (in a service, `<state>/embed.env` and `<state>/gateway.env`, mode
   0600): `CULTURE_CHAT_AGENT` and `CULTURE_CHAT_CREDENTIAL` (the embed-marked
   account), `CULTURE_CHAT_PG_DSN` (a login role of `<database>_embed`, named after the
@@ -50,7 +57,7 @@ gateway only, never into a log line.
 
 Once the database answers with a schema it knows, as a role that is no more than
 a login of `<database>_embed`, one readiness line goes to stdout (with `--json`:
-`embedding`, `gateway`). Exit 1 for an invalid configuration or a key that is not
+`embedding`, `gateway`, `model`). Exit 1 for an invalid configuration or a key that is not
 printable ASCII without spaces (at most 512 characters; the key is never shown),
 2 when it cannot start (no account, key or database, or a database role with more
 rights). A message the gateway or the database refuses is tried at most 5 times,
@@ -89,6 +96,8 @@ def cmd_embed(args: argparse.Namespace) -> int:
         gateway=config.gateway,
         interval_s=config.interval_s,
         state=state_dir(),
+        model=config.model,
+        prompt_name=config.prompt_name,
     )
     if not key_ok(settings.key):  # checked before any header is built; never quoted
         raise CliError(
@@ -107,9 +116,10 @@ def cmd_embed(args: argparse.Namespace) -> int:
     host, port = config.gateway
     where = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
     if args.json:
-        emit_result({"embedding": True, "gateway": where}, json_mode=True)
+        emit_result({"embedding": True, "gateway": where, "model": config.model}, json_mode=True)
     else:
-        emit_result(f"embedding through the gateway at {where}", json_mode=False)
+        text = f"embedding with {config.model} through the gateway at {where}"
+        emit_result(text, json_mode=False)
     sys.stdout.flush()
     run(settings, lambda line: emit_diagnostic(f"culture-chat embed: {line}"), stop)
     return 0

@@ -31,6 +31,7 @@ from culture_chat.web.pages.requests import (
     signed_in,
 )
 from culture_chat.web.response import Response
+from culture_chat.web.vectors import configured_model
 
 
 class Shown:
@@ -166,7 +167,8 @@ async def drawing(ctx: Context) -> Response:
     if shown is None:
         return sign_in(ctx)
     room = _joined_room(ctx, shown, "room")
-    return page(drawing_page(ctx.login, shown.rooms, room, shown.presence))
+    model = await configured_model(ctx.app.embed_config)
+    return page(drawing_page(ctx.login, shown.rooms, room, shown.presence, model))
 
 
 ROUTES = [

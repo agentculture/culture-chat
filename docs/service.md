@@ -94,7 +94,9 @@ and its database address as a login role of `<database>_web`
 it does not touch the database), as `NAME=value` lines. Each program names only
 its own file, so the web and embed programs never connect as the node's role
 ([`database.md`](database.md), "The programs' roles"). The embed program's
-configuration (the gateway's loopback address) is `<state>/embed.json`, and the
+configuration (the gateway's loopback address, and the embedding model and prompt
+name, `gemma2-embed` and `document` unless it names others) is `<state>/embed.json`,
+which the web program also reads for the model it draws, and the
 compact program's (the gateway, its chat model and the rooms' budgets)
 `<state>/compact.json`; neither holds a secret ([`embed.md`](embed.md),
 [`compact.md`](compact.md)). A unit never holds either: not
@@ -128,6 +130,9 @@ default root is `$HOME/.local/share/culture-chat`; a root inside a `.venv` or a
 unless `--allow-dev-root` is given.
 
 ## One documented sequence
+
+A first install with the database and the web program, from an empty machine,
+is walked through in [`first-install.md`](first-install.md).
 
 Build two wheels (`uv build --wheel`), then on the node:
 
@@ -335,7 +340,7 @@ on real machines); reboot and check again (NOT VERIFIED).
 | Item | Where it comes from |
 | --- | --- |
 | Whether Postgres answers, and the age of the node's copy of people and grants | the node's `registry-status.json`, written once a second from `registry_report` in `culture_chat/server/report.py` (the wall time of its last successful read, why the last read failed as a fixed reason and a class name, whether the copy is expired); Postgres answers when the node is running, its last read did not fail and succeeded within the last 5 seconds (a number chosen, not measured) |
-| Messages waiting to be embedded, whether the gateway said hold | the embed program's `embed-status.json`: the length of its queue (`at least` when it holds the most it keeps, 1000), and the hold it last read from the gateway with the gateway's reason |
+| The model it asks for, messages waiting to be embedded, whether the gateway said hold | the embed program's `embed-status.json`: the model named in its configuration (`model` under `embed` with `--json`; the line reads `embed: running; model <name>; ...`), the length of its queue (`at least` when it holds the most it keeps, 1000), and the hold it last read from the gateway with the gateway's reason |
 | Whether the gateway said hold | the compact program's `compact-status.json`, the same way |
 | The last compaction per room | the node's store, opened read only (`culture_chat/observe/compactions.py`): the room, its name, the count and the age of the last room-level compaction, for the 200 rooms whose last compaction is newest, newest first, and how many rooms were left out; never its text |
 

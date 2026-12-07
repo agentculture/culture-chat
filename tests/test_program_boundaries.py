@@ -69,20 +69,23 @@ def test_a_relative_import_of_a_program_is_found() -> None:
     assert found == {SERVER_NODE: ["imports culture_chat.compact.main"]}
 
 
-def test_the_web_program_may_import_the_three_pure_modules_by_name_only() -> None:
+def test_the_web_program_may_import_the_four_pure_modules_by_name_only() -> None:
     assert WEB_PURE == (
         "culture_chat.compact.load",
         "culture_chat.compact.asks",
         "culture_chat.compact.config",
+        "culture_chat.embed.config",
     )
     for line in (
         "from culture_chat.compact.load import Budget",
         "from culture_chat.compact import asks",
         "from culture_chat.compact.config import budgets",
+        "from culture_chat.embed.config import model_of",
     ):
         assert _faults(WEB_APP, line) == {}, line
         assert list(_faults(SERVER_NODE, line)) == [SERVER_NODE], line  # the web program only
     assert list(_faults(WEB_APP, "from culture_chat.compact import stretch")) == [WEB_APP]
+    assert list(_faults(WEB_APP, "from culture_chat.embed import vectors")) == [WEB_APP]
 
 
 @pytest.mark.parametrize(

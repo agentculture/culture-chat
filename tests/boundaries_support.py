@@ -34,8 +34,15 @@ NODE_PACKAGES = tuple(
 NODE_MODULES = frozenset(
     {"culture_chat/client.py", "culture_chat/query_client.py", "culture_chat/aio_client.py"}
 )
-#: What the web program imports of the compact program: its pure modules, by name.
-WEB_PURE = ("culture_chat.compact.load", "culture_chat.compact.asks", "culture_chat.compact.config")
+#: What the web program imports of the compact and embed programs: their pure modules (standard
+#: library only, no client of anything), by name. ``culture_chat.embed.config`` gives the drawing
+#: the configured embedding model (``web/vectors.py``); ``compact.config`` already imports it.
+WEB_PURE = (
+    "culture_chat.compact.load",
+    "culture_chat.compact.asks",
+    "culture_chat.compact.config",
+    "culture_chat.embed.config",
+)
 WEB_HOME = "culture_chat/web/"
 TOOLS = re.compile(r"(^|/)(curl|wget)(\s|$)")
 RUNNERS = frozenset({"run", "Popen", "call", "check_call", "check_output", "system", "popen"})
