@@ -708,6 +708,19 @@ time {
   display: contents;
 }
 
+/* Text that was typed and could not be sent, kept for copying (static/js/drafts.js). */
+.unsent {
+  flex: none;
+  padding: 0 32px 20px;
+  color: var(--muted);
+}
+
+.unsent textarea {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+}
+
 /* -- lists: rooms, threads, runs ------------------------------------------------------------ */
 
 .room-cards,

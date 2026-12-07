@@ -267,18 +267,32 @@ entity passed through, no other scheme). Run output (a message with `run`, a
   in the thread (none once the thread is closed).
 - A person whose grant for the room is read-only (`writable` false) gets no
   composer on the room page or the thread page, and a line saying so; a run's
-  question is shown with no answer form (room, thread and runs pages, and a
-  question that arrives on the open page), and a message nobody answered offers
-  "Open the thread", not "Reply in a thread".
+  question is shown with no answer form (room, thread and runs pages, a
+  compaction's original messages, and a question that arrives on the open
+  page), and a message nobody answered offers "Open the thread", not "Reply in
+  a thread". A question whose thread is closed has no answer form for anyone.
 - The composer's place is one element, `#post`, with its state in `data-post`:
   `write`, `read` or `closed` (a closed thread). When the page fetches itself
   again the script replaces it only when the state changed, so a composer that
   stays keeps its draft. A change of grant sends the page no event. The page
   fetches itself again when the person comes back to the tab
   (`visibilitychange`) and when a post is refused with `not_permitted` or
-  `thread_closed`, besides every `ready` of the stream. A page that stays in
-  front and is never posted from learns of a grant made writable only at its
-  next fetch or a reload (stated limit).
+  `thread_closed`, besides every `ready` of the stream; a fetch asked for
+  while one is under way is followed by one more. A page that stays in front
+  and is never posted from learns of a grant made writable only at its next
+  fetch or a reload (stated limit).
+- What a fetch replaces: the message list, the room's header, load and side
+  parts, and the body of a list page (the rooms, a room's threads, a room's
+  runs). The Runs page also fetches itself when a run posts in its room, and a
+  room or thread page when a thread of its room closes. A fetch answered `401`,
+  `403` or `404` (the room is no longer the person's) loads the address again,
+  so the person sees what the server says.
+- Text typed and not sent is kept across a fetch (`static/js/drafts.js`): each
+  text goes back into the field of the same id (a run question's answer field
+  is `answer-<event id>`). A text whose field is gone (the grant became
+  read-only, the thread closed) is shown read-only under the page's main
+  column, in `#unsent`, so the person can copy it; it stays until the page is
+  left.
 - `/threads?room=`, `/runs?room=`: the phone's other two tabs: the threads with
   a reply, and each run of the room by its latest post.
 - `/drawing?room=`: the room's messages drawn from their vectors

@@ -106,6 +106,11 @@ def test_a_grant_made_read_only_takes_the_composer_away_at_the_refused_post(
         )
         assert "You may read this room, not post in it." in browser.eval("document.body.innerText")
         assert all(e["data"].get("text") != "no longer allowed" for e in alice.history(room))
+        # the refused text is not thrown away with the box: it is shown, to be copied
+        assert browser.eval("document.querySelector('#unsent textarea').value") == (
+            "no longer allowed"
+        )
+        assert browser.eval("document.querySelector('#unsent textarea').readOnly") is True
 
 
 def test_a_question_that_arrives_on_a_readers_page_has_no_answer_form(pg_conn, pg_dsn) -> None:

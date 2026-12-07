@@ -70,8 +70,14 @@ def answer_form(event: Event) -> str:
     )
 
 
-def run_card(event: Event, *, answerable: bool = True) -> str:
-    """A run's card; a question's answer form only for a person who may post in the room."""
+def may_post(room: dict[str, Any]) -> bool:
+    """False only for a read-only grant (the node's ``writable``); a missing key is not one."""
+    return room.get("writable") is not False
+
+
+def run_card(event: Event, *, answerable: bool) -> str:
+    """A run's card; a question's answer form only where an answer can be posted (the person
+    may post in the room and the question's thread is open). Every caller says which."""
     data = event.get("data") or {}
     run = data.get("run") or {}
     kind = run.get("kind", "result")
@@ -96,7 +102,7 @@ def notice(event: Event) -> str:
     )
 
 
-def _replies(event: Event, replies: int, room_view: bool, may_reply: bool = True) -> str:
+def _replies(event: Event, replies: int, room_view: bool, may_reply: bool) -> str:
     if not room_view:
         return ""
     first = "Reply in a thread" if may_reply else "Open the thread"
@@ -109,16 +115,26 @@ def _replies(event: Event, replies: int, room_view: bool, may_reply: bool = True
 
 
 def message(
-    event: Event, me: str, *, replies: int = 0, room_view: bool = False, answerable: bool = True
+    event: Event,
+    me: str,
+    *,
+    answerable: bool,
+    closed: bool = False,
+    replies: int = 0,
+    room_view: bool = False,
 ) -> str:
-    """One event of a room: a message (a card when it is run output) or a run notice."""
+    """One event of a room: a message (a card when it is run output) or a run notice.
+
+    ``answerable`` says whether the person may post in the room, ``closed`` that the event's
+    thread is closed: a run's question gets its answer form only when neither stands in the way.
+    """
     if event.get("type") == "run.notice":
         return notice(event)
     data = event.get("data") or {}
     sender = event.get("sender") or {}
     pill = '<span class="pill">agent</span>' if sender.get("kind") == "agent" else ""
     if "run" in data:
-        body = run_card(event, answerable=answerable)
+        body = run_card(event, answerable=answerable and not closed)
     else:
         body = f'<div class="msg-text">{message_text(data.get("text", ""))}</div>'
     return (

@@ -11,6 +11,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from culture_chat.client import Client
+from culture_chat.web.history import Stretch
+from culture_chat.web.pages.compaction import compaction_main
 from tests.db_roles_support import WEB_ROLE, login_as
 from tests.page_support import form, forms, markup, page
 from tests.person_support import ANN, WEB, add_person, grant
@@ -144,3 +146,44 @@ def test_a_reader_sees_a_run_question_with_no_answer_form(pg_conn, pg_dsn) -> No
             assert len(cards) == 1, target
             assert QUESTION in parsed.joined()
             assert [f for f in forms(parsed) if f["action"] == "/post"] == [], target
+
+
+def test_a_question_in_a_closed_thread_has_no_answer_form(pg_conn, pg_dsn) -> None:
+    with run_rig(pg_dsn) as (_node, web, alice, bridge, room):
+        add_person(pg_conn, ANN, rooms=(room,))
+        cookie = sign_in(web, ANN)
+        form(web, "/join", ANN, cookie, {"room": room})
+        question = _question(bridge, room)
+        alice.close_thread(room, question)
+        targets = (
+            f"/room?id={room}",
+            f"/thread?room={room}&root={question}",
+            f"/runs?room={room}",
+        )
+        for target in targets:
+            parsed = markup(page(web, target, ANN, cookie))
+            assert QUESTION in parsed.joined()
+            answers = [f for f in forms(parsed) if f["fields"].get("reply_to") == question]
+            assert answers == [], target
+
+
+def test_a_reader_sees_no_answer_form_among_a_compaction_s_originals() -> None:
+    room = {"id": "thor.01M8KQ4TABCDEFGHJKMNPQRSTV.1", "name": "general"}
+    question = {
+        "id": "thor.01M8KQ4TABCDEFGHJKMNPQRSTV.4",
+        "type": "message.post",
+        "room": room["id"],
+        "sender": {"kind": "agent", "id": BRIDGE},
+        "hlc": {"wall_ms": 1764504000000},
+        "data": {"text": QUESTION, "run": {"run_id": RUN_ID, "kind": "question"}},
+    }
+    compaction = {
+        "id": "thor.01M8KQ4TABCDEFGHJKMNPQRSTV.9",
+        "type": "room.compaction",
+        "room": room["id"],
+        "hlc": {"wall_ms": 1764504000900},
+        "data": {"text": "a summary", "model": "a-model"},
+    }
+    stretch = Stretch(compaction=compaction, resolved=True, count=1, originals=[question])
+    assert 'class="answer' in compaction_main(room, ANN, stretch)
+    assert 'class="answer' not in compaction_main({**room, "writable": False}, ANN, stretch)

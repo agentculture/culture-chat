@@ -14,6 +14,7 @@ import json
 import os
 import re
 import uuid
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -50,13 +51,15 @@ def ranges_by_script(result: list[dict[str, Any]]) -> dict[str, list[list[int]]]
 
 
 def take(browser: Any) -> None:
-    """Write what ran since the last capture; never fails a test."""
+    """Write what ran since the last capture. A browser that cannot answer fails no test, but
+    it is warned about: a missing capture must not pass for a script that did not run."""
     target = directory()
     if target is None:
         return
     try:
         result = browser.call("Profiler.takePreciseCoverage")["result"]
-    except Exception:  # noqa: BLE001 - a browser that is already gone has nothing to say
+    except Exception as err:  # noqa: BLE001 - also raised by a browser that is already gone
+        warnings.warn(f"no script coverage was captured: {err}", RuntimeWarning, stacklevel=2)
         return
     found = ranges_by_script(result)
     if found:

@@ -101,3 +101,32 @@ def test_nothing_is_recorded_unless_asked(monkeypatch, tmp_path) -> None:
     written = list((tmp_path / "captures").glob("*.json"))
     assert len(written) == 1
     assert json.loads(written[0].read_text(encoding="utf-8")) == {"js/main.js": [[0, 4, 1]]}
+
+
+def test_a_block_comment_is_not_a_code_line() -> None:
+    source = "/* one\n * two\n */\nconst a = 1; /* after code */\n/* alone */\n"
+    assert lcov_script.code_lines(source) == [4]
+    assert lcov_script.covered_lines(source, [[0, len(source), 1]]) == {4}
+
+
+def test_places_are_counted_in_utf16_units() -> None:
+    """A character outside the basic plane is two units for V8: the range of the second line
+    starts one unit later than its place in Python's text."""
+    source = 'const a = "\U0001f600";\nconst b = 2;'
+    start = source.index("const b") + 1
+    assert lcov_script.covered_lines(source, [[start, start + len("const b = 2;"), 1]]) == {2}
+    assert lcov_script.covered_lines(source, [[0, start - 1, 1]]) == {1}
+
+
+class _Gone:
+    def call(self, method: str, params: dict | None = None) -> dict:
+        raise RuntimeError("the browser closed its pipe")
+
+
+def test_a_browser_that_cannot_answer_is_warned_about(tmp_path, monkeypatch) -> None:
+    import pytest
+
+    monkeypatch.setenv(js_coverage.ENV, str(tmp_path))
+    with pytest.warns(RuntimeWarning, match="no script coverage was captured"):
+        js_coverage.take(_Gone())
+    assert list(tmp_path.iterdir()) == []

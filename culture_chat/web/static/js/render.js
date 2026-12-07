@@ -104,6 +104,11 @@ function readOnly() {
   return document.body.dataset.post === "read";
 }
 
+// Whether a question drawn now takes an answer: not from a reader, not in a closed thread.
+function answerable() {
+  return !readOnly() && document.getElementById("post")?.dataset.post !== "closed";
+}
+
 function hidden(name, value) {
   return el("input", { type: "hidden", name, value });
 }
@@ -138,8 +143,8 @@ export function runCard(event) {
     ]),
     textInto(el("div", { class: "run-text" }), data.text || "", false),
   ]);
-  // No answer form for a person who may only read the room.
-  if (kind === "question" && !readOnly()) {
+  // No answer form for a person who may only read the room, or in a thread that is closed.
+  if (kind === "question" && answerable()) {
     card.append(...answerForm(event));
   }
   return card;
