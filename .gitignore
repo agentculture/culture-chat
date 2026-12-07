@@ -239,3 +239,6 @@ skills.local.yaml
 # .qwen/settings.json.example to .qwen/settings.json locally, never commit it.
 .qwen/settings.json
 
+# script coverage of the browser tests (tests/js_coverage.py)
+js-coverage/
+js-lcov.info

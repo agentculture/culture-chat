@@ -40,7 +40,10 @@ function payload(form) {
   return out;
 }
 
-async function send(form, afterSend) {
+// Refusals that mean the page shows a control the person may no longer use: fetch it again.
+const STALE_PAGE = new Set(["not_permitted", "thread_closed"]);
+
+async function send(form, afterSend, afterRefusal) {
   const body = payload(form);
   if (!body.text.trim()) {
     return;
@@ -65,6 +68,9 @@ async function send(form, afterSend) {
       afterSend();
     } else {
       say(MESSAGES[answer.error] || "The message was not sent.");
+      if (STALE_PAGE.has(answer.error)) {
+        afterRefusal();
+      }
     }
   } catch {
     say("The message was not sent: the connection failed.");
@@ -73,14 +79,14 @@ async function send(form, afterSend) {
   }
 }
 
-export function enhanceForms(afterSend) {
+export function enhanceForms(afterSend, afterRefusal) {
   document.addEventListener("submit", (event) => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement) || !form.classList.contains("js-post")) {
       return;
     }
     event.preventDefault();
-    void send(form, afterSend);
+    void send(form, afterSend, afterRefusal);
   });
   document.addEventListener("keydown", (event) => {
     const field = event.target;

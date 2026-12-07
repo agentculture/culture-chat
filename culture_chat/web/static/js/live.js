@@ -3,19 +3,28 @@
 // to it, a mention of the person in another room raises that room's count in the list. A
 // compaction of the room shown fetches the page again: the server draws its marker and the load.
 
+import { keepDrafts } from "./drafts.js";
 import { message } from "./render.js";
 import { localTimes } from "./times.js";
 
 const body = document.body;
 const SHOWN = new Set(["message.post", "run.notice"]);
 const ROOMS_CHANGED = new Set(["room.create", "room.update", "member.join", "member.leave"]);
-// The parts of a page fetched again after a reconnect: everything that shows the room.
-const REFRESHED = ["#messages", "#load", "nav.rooms", ".room-head", "aside.details"];
+// The parts of a page fetched again after a reconnect: everything that shows the room, and the
+// body of a page that is a list (the rooms, a room's threads, a room's runs).
+const REFRESHED = ["#messages", "#load", "nav.rooms", ".room-head", "aside.details", ".page-body"];
+// What changes the room shown without adding a message to it: the page is fetched again.
+const REDRAWN = new Set(["room.compaction", "thread.close"]);
+// A refresh answered with one of these has no page to show any more: the browser loads the
+// address again and shows what the server says (sign-in, or that there is no such room).
+const GONE = new Set([401, 403, 404]);
 // Mentions counted since the page was opened, by room; kept when the list is fetched again.
 const counts = new Map();
 // Events added while a fetch of the page is under way: added again to the fresh page.
 let during = null;
 let refreshing = null;
+// Asked for while one was under way: another follows it, so nothing after its fetch is missed.
+let again = false;
 
 function threadUrl(room, root) {
   return `/thread?${new URLSearchParams({ room, root })}`;
@@ -86,7 +95,7 @@ export function applyEvent(frame) {
     void refresh();
     return;
   }
-  if (event.type === "room.compaction" && event.room === body.dataset.room) {
+  if (REDRAWN.has(event.type) && event.room === body.dataset.room) {
     void refresh();
     return;
   }
@@ -100,11 +109,32 @@ export function applyEvent(frame) {
     }
     return;
   }
+  if (body.dataset.view === "runs") {
+    if (event.data?.run) {
+      void refresh();
+    }
+    return;
+  }
   if (during) {
     during.push(event);
   }
   add(event);
   countReply(event);
+}
+
+// The composer's place: replaced only when its state changed (a grant made read-only or
+// writable, a thread closed), so a composer that stays keeps its draft.
+function swapPost(fresh) {
+  if (fresh.body.dataset.post) {
+    body.dataset.post = fresh.body.dataset.post;
+  } else {
+    delete body.dataset.post;
+  }
+  const now = document.querySelector("#post");
+  const next = fresh.querySelector("#post");
+  if (now && next && now.dataset.post !== next.dataset.post) {
+    now.replaceWith(document.adoptNode(next));
+  }
 }
 
 function swap(text) {
@@ -113,6 +143,7 @@ function swap(text) {
     location.reload();
     return;
   }
+  const putBack = keepDrafts();
   REFRESHED.forEach((selector) => {
     const now = document.querySelector(selector);
     const next = fresh.querySelector(selector);
@@ -120,7 +151,9 @@ function swap(text) {
       now.replaceWith(document.adoptNode(next));
     }
   });
+  swapPost(fresh);
   (during || []).forEach(add);
+  putBack();
   showCounts();
   localTimes(document);
   body.dataset.refreshed = String(Number(body.dataset.refreshed || "0") + 1);
@@ -146,9 +179,11 @@ function ownAddress() {
   return null;
 }
 
-// Fetch this page again and put its fresh parts in place (the composer and its draft stay).
+// Fetch this page again and put its fresh parts in place. Text typed and not sent is kept
+// (drafts.js). Asked for while a fetch is under way, one more fetch follows it.
 export function refresh() {
   if (refreshing) {
+    again = true;
     return refreshing;
   }
   const address = ownAddress();
@@ -157,7 +192,12 @@ export function refresh() {
   }
   during = [];
   refreshing = fetch(address, { credentials: "same-origin", cache: "no-store" })
-    .then((response) => (response.ok ? response.text() : null))
+    .then((response) => {
+      if (GONE.has(response.status)) {
+        location.reload();
+      }
+      return response.ok ? response.text() : null;
+    })
     .then((text) => {
       if (text !== null) {
         swap(text);
@@ -169,6 +209,11 @@ export function refresh() {
     .finally(() => {
       during = null;
       refreshing = null;
+      if (again) {
+        again = false;
+        return refresh();
+      }
+      return undefined;
     });
   return refreshing;
 }

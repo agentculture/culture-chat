@@ -234,6 +234,13 @@ def test_a_person_with_a_read_only_grant_is_shown_no_composer(pg_conn, pg_dsn) -
             assert "a root a reader may read" in shown.joined()
             assert "You may read this room, not post in it." in shown.joined()
             assert [f for f in forms(shown) if f["action"] == "/post"] == []
+            slot = [d for d in shown.all("div") if d.get("id") == "post"]
+            assert [d.get("data-post") for d in slot] == ["read"]
+            assert shown.all("body")[0].get("data-post") == "read"
+        assert "Open the thread" in markup(page(web, _room_target(room), ANN, cookie)).joined()
+        assert (
+            "Reply in a thread" not in markup(page(web, _room_target(room), ANN, cookie)).joined()
+        )
         # the same pages keep the composer for a person who may write
         add_person(pg_conn, BEN, rooms=(room,))
         writer = sign_in(web, BEN)
@@ -242,3 +249,21 @@ def test_a_person_with_a_read_only_grant_is_shown_no_composer(pg_conn, pg_dsn) -
             shown = markup(page(web, target, BEN, writer))
             assert len([f for f in forms(shown) if f["action"] == "/post"]) == 1
             assert "You may read this room" not in shown.joined()
+            slot = [d for d in shown.all("div") if d.get("id") == "post"]
+            assert [d.get("data-post") for d in slot] == ["write"]
+            assert shown.all("body")[0].get("data-post") is None
+
+
+def test_a_closed_thread_has_a_line_in_the_composers_place(pg_conn, pg_dsn) -> None:
+    with web_on_node(pg_dsn) as (node, web, _):
+        alice, room = room_with(node)
+        add_person(pg_conn, ANN, rooms=(room,))
+        cookie = sign_in(web, ANN)
+        form(web, "/join", ANN, cookie, {"room": room})
+        root = alice.post(room, "a root whose thread is closed")
+        alice.close_thread(room, root)
+        shown = markup(page(web, f"/thread?room={room}&root={root}", ANN, cookie))
+        assert "This thread is closed: no reply can be posted." in shown.joined()
+        assert [f for f in forms(shown) if f["action"] == "/post"] == []
+        slot = [d for d in shown.all("div") if d.get("id") == "post"]
+        assert [d.get("data-post") for d in slot] == ["closed"]

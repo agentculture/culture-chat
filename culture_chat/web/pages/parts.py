@@ -70,12 +70,19 @@ def answer_form(event: Event) -> str:
     )
 
 
-def run_card(event: Event) -> str:
+def may_post(room: dict[str, Any]) -> bool:
+    """False only for a read-only grant (the node's ``writable``); a missing key is not one."""
+    return room.get("writable") is not False
+
+
+def run_card(event: Event, *, answerable: bool) -> str:
+    """A run's card; a question's answer form only where an answer can be posted (the person
+    may post in the room and the question's thread is open). Every caller says which."""
     data = event.get("data") or {}
     run = data.get("run") or {}
     kind = run.get("kind", "result")
     run_id = run.get("run_id", "")
-    control = answer_form(event) if kind == "question" else ""
+    control = answer_form(event) if kind == "question" and answerable else ""
     return (
         f'<section class="run kind-{esc(kind)}" aria-label="Run" data-run="{esc(run_id)}"'
         f' data-kind="{esc(kind)}"><div class="run-head"><span class="dot" aria-hidden="true">'
@@ -95,10 +102,11 @@ def notice(event: Event) -> str:
     )
 
 
-def _replies(event: Event, replies: int, room_view: bool) -> str:
+def _replies(event: Event, replies: int, room_view: bool, may_reply: bool) -> str:
     if not room_view:
         return ""
-    count = {0: "Reply in a thread", 1: "1 reply"}.get(replies, f"{replies} replies")
+    first = "Reply in a thread" if may_reply else "Open the thread"
+    count = {0: first, 1: "1 reply"}.get(replies, f"{replies} replies")
     href = thread_url(event["room"], event["id"])
     return (
         f'<p class="msg-foot"><a class="replies" href="{esc(href)}"'
@@ -106,22 +114,34 @@ def _replies(event: Event, replies: int, room_view: bool) -> str:
     )
 
 
-def message(event: Event, me: str, *, replies: int = 0, room_view: bool = False) -> str:
-    """One event of a room: a message (a card when it is run output) or a run notice."""
+def message(
+    event: Event,
+    me: str,
+    *,
+    answerable: bool,
+    closed: bool = False,
+    replies: int = 0,
+    room_view: bool = False,
+) -> str:
+    """One event of a room: a message (a card when it is run output) or a run notice.
+
+    ``answerable`` says whether the person may post in the room, ``closed`` that the event's
+    thread is closed: a run's question gets its answer form only when neither stands in the way.
+    """
     if event.get("type") == "run.notice":
         return notice(event)
     data = event.get("data") or {}
     sender = event.get("sender") or {}
     pill = '<span class="pill">agent</span>' if sender.get("kind") == "agent" else ""
     if "run" in data:
-        body = run_card(event)
+        body = run_card(event, answerable=answerable and not closed)
     else:
         body = f'<div class="msg-text">{message_text(data.get("text", ""))}</div>'
     return (
         f'<article class="{_classes(sender, me)}" id="m-{esc(event["id"])}"'
         f' data-id="{esc(event["id"])}">{_avatar(sender, me)}<div class="msg-main">'
         f'<p class="msg-head"><span class="who">{esc(who(sender, me))}</span>{pill}'
-        f"{when(event)}</p>{body}{_replies(event, replies, room_view)}</div></article>"
+        f"{when(event)}</p>{body}{_replies(event, replies, room_view, answerable)}</div></article>"
     )
 
 
