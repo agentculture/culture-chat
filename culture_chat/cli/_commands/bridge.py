@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import signal
 import sys
 from typing import Any
@@ -12,6 +11,7 @@ from typing import Any
 from culture_chat.cli._bridge_docs import COMMANDS, EXPLAIN  # noqa: F401  (re-exported)
 from culture_chat.cli._chat import client_args, noun, signed_in, verb
 from culture_chat.cli._errors import EXIT_ENV_ERROR, EXIT_USER_ERROR, CliError
+from culture_chat.cli._numbers import seconds
 from culture_chat.cli._output import emit_diagnostic, emit_result
 from culture_chat.client import NODE_WAIT, NODE_WAIT_MAX
 
@@ -226,15 +226,8 @@ def cmd_replies(args: argparse.Namespace) -> int:
     return 0
 
 
-def node_wait(text: str) -> float:
-    """``--node-wait``: a finite number of seconds from 0 to :data:`NODE_WAIT_MAX`."""
-    try:
-        value = float(text)
-    except ValueError:
-        value = math.nan
-    if not (math.isfinite(value) and 0 <= value <= NODE_WAIT_MAX):
-        raise argparse.ArgumentTypeError(f"takes seconds from 0 to {NODE_WAIT_MAX:g}, not {text!r}")
-    return value
+#: ``--node-wait``: a finite number of seconds from 0 to :data:`NODE_WAIT_MAX`.
+node_wait = seconds(low=0, high=NODE_WAIT_MAX)
 
 
 def _paths(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
@@ -245,7 +238,12 @@ def _paths(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
 
 def _core_args(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
     p.add_argument("--core-socket", help="culture-agents core socket (default: its XDG rule).")
-    p.add_argument("--core-timeout", type=float, default=10.0, help="Seconds per core request.")
+    p.add_argument(
+        "--core-timeout",
+        type=seconds(low=0, high=3600, low_open=True),
+        default=10.0,
+        help="Seconds per core request, above 0 and at most 3600 (default 10).",
+    )
     return _paths(p)
 
 
@@ -261,7 +259,12 @@ def register(sub: argparse._SubParsersAction) -> None:
             f"(default {NODE_WAIT:g})."
         ),
     )
-    run.add_argument("--poll", type=float, default=0.5, help="Seconds between reads of the core.")
+    run.add_argument(
+        "--poll",
+        type=seconds(low=0, high=60, low_open=True),
+        default=0.5,
+        help="Seconds between reads of the core, above 0 and at most 60 (default 0.5).",
+    )
     submit = _core_args(verb(verbs, "submit", "Submit a run for a chat identity.", cmd_submit))
     submit.add_argument("--for", dest="owner", required=True, help="Agent id that may answer.")
     submit.add_argument("--agent", dest="agent_id", required=True, help="Agent to run (mesh id).")

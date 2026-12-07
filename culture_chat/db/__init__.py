@@ -21,6 +21,11 @@ class DatabaseError(Exception):
     """The database cannot be used: no address, no answer, or a schema this code cannot use."""
 
 
+class Unavailable(DatabaseError):
+    """The database did not answer a running program just now. Nothing is wrong with the
+    request: the same request may be answered in a moment."""
+
+
 class NotReady(DatabaseError):
     """The database may be usable in a moment: it does not answer, or the node has not
     migrated it to this release yet (the node grants the programs' roles their rights in a

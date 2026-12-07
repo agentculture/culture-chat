@@ -23,8 +23,9 @@ part two state (``postgres_answers``, ``embed_running``, ``compact_running``,
 Reports the rubric-shaped contract
 ``{healthy, checks: [{id, passed, severity, message, remediation}]}`` so the
 agent-first rubric's bundle 7 passes. When run from a wheel install (no
-``culture.yaml`` alongside the package), it reports a single info check and
-exits 0 — there is nothing to diagnose.
+``culture.yaml`` alongside the package), the identity checks are skipped: one
+``source_checkout`` check with ``status: skipped`` (``[skip]`` in text) says so, and
+it changes neither ``healthy`` nor the exit code.
 """
 
 from __future__ import annotations
@@ -37,6 +38,11 @@ from culture_chat.cli._output import emit_result
 
 #: Shared by every AGENTS.md-reading backend (codex, acp, copilot).
 _AGENTS_MD = "AGENTS.md"
+
+#: The ``status`` of a check that was not run: it passed nothing and failed nothing, and is shown
+#: as ``[skip]``, never as ``[ok]``.
+SKIPPED = "skipped"
+_MARKS = {SKIPPED: "skip"}
 
 #: The checks of the part two state (``culture_chat.observe.report.checks``): environment errors.
 _STATE_CHECKS = frozenset(
@@ -107,6 +113,8 @@ def _diagnose(
     found["checks"] += report.checks(state)
     found["part_two"] = state
     found["healthy"] = all(c["passed"] for c in found["checks"])
+    for check in found["checks"]:
+        check.setdefault("status", "ok" if check["passed"] else "failed")
     return found
 
 
@@ -115,7 +123,8 @@ def _identity() -> dict[str, object]:
     if cfg is None:
         check = {
             "id": "source_checkout",
-            "passed": True,
+            "passed": True,  # nothing failed: a skipped check leaves the verdict and exit alone
+            "status": SKIPPED,
             "severity": "info",
             "message": "no culture.yaml found alongside the package; identity checks skipped",
             "remediation": "",
@@ -214,6 +223,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 def _text(report: dict) -> str:
     status = "healthy" if report["healthy"] else "unhealthy"
+    skipped = sum(1 for c in report["checks"] if c.get("status") == SKIPPED)
+    if skipped:
+        status += f" ({skipped} check{'s' if skipped > 1 else ''} skipped)"
     identity, environment = _failed_kinds(report)
     if identity and environment:  # the exit is 1 (identity), so the first line names both
         status += (
@@ -222,7 +234,7 @@ def _text(report: dict) -> str:
         )
     lines = [f"culture-chat doctor: {status}", ""]
     for check in report["checks"]:
-        mark = "ok" if check["passed"] else "FAIL"
+        mark = _MARKS.get(check.get("status", ""), "ok" if check["passed"] else "FAIL")
         lines.append(f"[{mark}] {check['id']}: {check['message']}")
         if not check["passed"] and check["remediation"]:
             lines.append(f"  hint: {check['remediation']}")

@@ -33,11 +33,12 @@ async def sign_in(ctx: Context) -> Response:
         raise Refused(refused)
     await ctx.node()  # refused unless the node accepts the person now
     old = cookie_value(ctx.request.header("cookie"))
+    # The new session first: if the database goes away here, the old one is still there.
+    session_id, ended = await app.sessions.create(ctx.login)
     if old:
         found = await app.sessions.lookup(old)
         if found is not None:
             await app.end_session(found)
-    session_id, ended = await app.sessions.create(ctx.login)
     for id_hash in ended:
         app.people.end_streams(ctx.login, id_hash)
     return json_response(200, me(ctx), [set_cookie(session_id, TOTAL_SECONDS)])

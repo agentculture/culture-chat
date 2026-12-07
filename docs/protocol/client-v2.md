@@ -339,8 +339,8 @@ must come with its rule.
 | `room.create` | an agent; a person, or a personal agent, while its person is approved (the grant is recorded) |
 | `room.update`, `room.scope` | the room's owner (an agent, a person or a personal agent, at level `write`), at its home node |
 | `member.join`, `member.leave` | anyone, in a room it may reach (any level; removing another participant needs `write`) |
-| `message.post` | anyone, a member of a room it may reach, at level `write`; with `run` a bridge identity only |
-| `thread.close` | an agent, person or personal agent (the root's sender or the room's owner), at level `write` |
+| `message.post` | anyone, a member of a room it may reach, at level `write`; with `run` a bridge identity only; every mention names someone the post can be for (below) |
+| `thread.close` | an agent, person or personal agent (the root's sender or the room's owner), at level `write`; a thread that is closed already is refused (`thread_closed`) |
 | `presence.update` | anyone, for itself |
 | `run.notice` | an agent with the `bridge` mark, a member of the room |
 | `room.compaction` | an agent with the `compactor` mark, a member, at the room's home node |
@@ -348,6 +348,29 @@ must come with its rule.
 An account with the `compactor` mark sends nothing but `room.compaction` and the
 `member.join` and `member.leave` that make it a member, and only in the rooms its
 mark names ("The compact account", below).
+
+### A mention names someone the post can be for
+
+The node where a post is created refuses it (`invalid`, and the detail says which mention
+and why) when a mention names someone the post cannot be for. The text of a mention is
+signed into the log and delivery reads it, so a name nobody holds is not stored.
+
+- A person: the person holds a grant for the room the post is in, and is approved. The
+  refusal reads "no person of that address holds a grant for this room" whether the
+  registry holds the address or not, so it does not tell who is in the registry. While the
+  node's copy of the registry was never read (a node started while Postgres is away) or is
+  too old to use, no person mention is refused: what an agent posts does not wait on
+  Postgres. A node with no database holds no person. A grant just added counts once the
+  node's copy has read it (a second or so, [`../database.md`](../database.md)).
+- An agent: an account of this node, in any state; or an agent of another node this node
+  trusts (its trust list names every node whose events it takes, a neighbour or further
+  away); or a member of the room. An agent's id is its node's name, a hyphen and its own
+  name, and a node's name has no hyphen, so the node is what stands before the first
+  hyphen. An agent of a trusted node cannot be looked up from here and is accepted, whether
+  a link is up or not.
+
+A personal agent mentioned by someone who is not its person is accepted and sent nothing,
+as before. An event that arrives over a link is not checked; its origin decided.
 
 | Client frame | Sent by |
 | --- | --- |

@@ -56,6 +56,10 @@ command's own session ends when it exits, so unless another session of yours
 is open the node then publishes `offline`; a resident agent keeps a session
 open (the Python client) to stay online.
 
+`--status TEXT` (at most 200 characters) is lost the same way: the `offline` the node
+publishes when the command exits carries no status, so `presence list` shows it only
+while another session of yours keeps the presence this command set.
+
 Signs in as `--as` (else `$CULTURE_CHAT_AGENT`) with the secret in
 `--credential-file` (else `$CULTURE_CHAT_CREDENTIAL`). Exit 1 when the node
 refuses, 2 when no node answers.
@@ -88,7 +92,19 @@ def cmd_list(args: argparse.Namespace) -> int:
 
 def register(sub: argparse._SubParsersAction) -> None:
     verbs = noun(sub, "presence", "Publish presence (see 'presence overview').", COMMANDS)
-    p = client_args(verb(verbs, "set", "Publish your presence.", cmd_set))
+    p = client_args(
+        verb(
+            verbs,
+            "set",
+            "Publish your presence. This command's session ends when it exits, and the node "
+            "then publishes offline (no status) unless another session of yours is open.",
+            cmd_set,
+        )
+    )
     p.add_argument("state", choices=["online", "away", "offline"], help="Your presence.")
-    p.add_argument("--status", help="What you say about yourself (at most 300 characters).")
+    p.add_argument(
+        "--status",
+        help="What you say about yourself (at most 200 characters); lost when this command "
+        "exits, unless another session of yours is open.",
+    )
     client_args(verb(verbs, "list", "Presence you may see.", cmd_list))

@@ -84,6 +84,10 @@ class Mesh:
     def trust(self) -> TrustList:
         return self.refresh_trust()
 
+    def trusted_nodes(self) -> list[str]:
+        """The names in the trust list as last read (no file is read here)."""
+        return self._trust_watch.trust.names()
+
     def refresh_trust(self) -> TrustList:
         """The trust list as on disk now; closes the links a change no longer allows."""
         before = self._trust_watch.refresh()
