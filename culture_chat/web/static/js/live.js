@@ -107,6 +107,21 @@ export function applyEvent(frame) {
   countReply(event);
 }
 
+// The composer's place: replaced only when its state changed (a grant made read-only or
+// writable, a thread closed), so a composer that stays keeps its draft.
+function swapPost(fresh) {
+  if (fresh.body.dataset.post) {
+    body.dataset.post = fresh.body.dataset.post;
+  } else {
+    delete body.dataset.post;
+  }
+  const now = document.querySelector("#post");
+  const next = fresh.querySelector("#post");
+  if (now && next && now.dataset.post !== next.dataset.post) {
+    now.replaceWith(document.adoptNode(next));
+  }
+}
+
 function swap(text) {
   const fresh = new DOMParser().parseFromString(text, "text/html");
   if (fresh.body.dataset.view !== body.dataset.view) {
@@ -120,6 +135,7 @@ function swap(text) {
       now.replaceWith(document.adoptNode(next));
     }
   });
+  swapPost(fresh);
   (during || []).forEach(add);
   showCounts();
   localTimes(document);
@@ -146,7 +162,8 @@ function ownAddress() {
   return null;
 }
 
-// Fetch this page again and put its fresh parts in place (the composer and its draft stay).
+// Fetch this page again and put its fresh parts in place (a composer whose state did not change
+// stays, with its draft).
 export function refresh() {
   if (refreshing) {
     return refreshing;

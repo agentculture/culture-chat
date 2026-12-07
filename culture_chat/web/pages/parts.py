@@ -70,12 +70,13 @@ def answer_form(event: Event) -> str:
     )
 
 
-def run_card(event: Event) -> str:
+def run_card(event: Event, *, answerable: bool = True) -> str:
+    """A run's card; a question's answer form only for a person who may post in the room."""
     data = event.get("data") or {}
     run = data.get("run") or {}
     kind = run.get("kind", "result")
     run_id = run.get("run_id", "")
-    control = answer_form(event) if kind == "question" else ""
+    control = answer_form(event) if kind == "question" and answerable else ""
     return (
         f'<section class="run kind-{esc(kind)}" aria-label="Run" data-run="{esc(run_id)}"'
         f' data-kind="{esc(kind)}"><div class="run-head"><span class="dot" aria-hidden="true">'
@@ -95,10 +96,11 @@ def notice(event: Event) -> str:
     )
 
 
-def _replies(event: Event, replies: int, room_view: bool) -> str:
+def _replies(event: Event, replies: int, room_view: bool, may_reply: bool = True) -> str:
     if not room_view:
         return ""
-    count = {0: "Reply in a thread", 1: "1 reply"}.get(replies, f"{replies} replies")
+    first = "Reply in a thread" if may_reply else "Open the thread"
+    count = {0: first, 1: "1 reply"}.get(replies, f"{replies} replies")
     href = thread_url(event["room"], event["id"])
     return (
         f'<p class="msg-foot"><a class="replies" href="{esc(href)}"'
@@ -106,7 +108,9 @@ def _replies(event: Event, replies: int, room_view: bool) -> str:
     )
 
 
-def message(event: Event, me: str, *, replies: int = 0, room_view: bool = False) -> str:
+def message(
+    event: Event, me: str, *, replies: int = 0, room_view: bool = False, answerable: bool = True
+) -> str:
     """One event of a room: a message (a card when it is run output) or a run notice."""
     if event.get("type") == "run.notice":
         return notice(event)
@@ -114,14 +118,14 @@ def message(event: Event, me: str, *, replies: int = 0, room_view: bool = False)
     sender = event.get("sender") or {}
     pill = '<span class="pill">agent</span>' if sender.get("kind") == "agent" else ""
     if "run" in data:
-        body = run_card(event)
+        body = run_card(event, answerable=answerable)
     else:
         body = f'<div class="msg-text">{message_text(data.get("text", ""))}</div>'
     return (
         f'<article class="{_classes(sender, me)}" id="m-{esc(event["id"])}"'
         f' data-id="{esc(event["id"])}">{_avatar(sender, me)}<div class="msg-main">'
         f'<p class="msg-head"><span class="who">{esc(who(sender, me))}</span>{pill}'
-        f"{when(event)}</p>{body}{_replies(event, replies, room_view)}</div></article>"
+        f"{when(event)}</p>{body}{_replies(event, replies, room_view, answerable)}</div></article>"
     )
 
 

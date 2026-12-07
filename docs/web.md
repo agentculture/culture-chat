@@ -266,7 +266,19 @@ entity passed through, no other scheme). Run output (a message with `run`, a
 - `/thread?room=&root=`: the root and its replies, and a composer that replies
   in the thread (none once the thread is closed).
 - A person whose grant for the room is read-only (`writable` false) gets no
-  composer on the room page or the thread page, and a line saying so.
+  composer on the room page or the thread page, and a line saying so; a run's
+  question is shown with no answer form (room, thread and runs pages, and a
+  question that arrives on the open page), and a message nobody answered offers
+  "Open the thread", not "Reply in a thread".
+- The composer's place is one element, `#post`, with its state in `data-post`:
+  `write`, `read` or `closed` (a closed thread). When the page fetches itself
+  again the script replaces it only when the state changed, so a composer that
+  stays keeps its draft. A change of grant sends the page no event. The page
+  fetches itself again when the person comes back to the tab
+  (`visibilitychange`) and when a post is refused with `not_permitted` or
+  `thread_closed`, besides every `ready` of the stream. A page that stays in
+  front and is never posted from learns of a grant made writable only at its
+  next fetch or a reload (stated limit).
 - `/threads?room=`, `/runs?room=`: the phone's other two tabs: the threads with
   a reply, and each run of the room by its latest post.
 - `/drawing?room=`: the room's messages drawn from their vectors

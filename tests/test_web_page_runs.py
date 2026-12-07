@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from culture_chat.client import Client
 from tests.db_roles_support import WEB_ROLE, login_as
 from tests.page_support import form, forms, markup, page
-from tests.person_support import ANN, WEB, add_person
+from tests.person_support import ANN, WEB, add_person, grant
 from tests.server_support import Node, running_node
 from tests.web_support import running_web, sign_in, web_env
 
@@ -124,3 +124,23 @@ def test_a_run_notice_and_a_result_are_shown_as_run_output_in_the_thread(pg_conn
         run_cards = [a for a in runs.all("section") if a.get("aria-label") == "Run"]
         assert [c["data-run"] for c in run_cards] == [RUN_ID]
         assert "succeeded: moved 38 rooms" in runs.joined()
+
+
+def test_a_reader_sees_a_run_question_with_no_answer_form(pg_conn, pg_dsn) -> None:
+    with run_rig(pg_dsn) as (_node, web, _alice, bridge, room):
+        add_person(pg_conn, ANN)
+        grant(pg_conn, ANN, room, "read")
+        cookie = sign_in(web, ANN)
+        form(web, "/join", ANN, cookie, {"room": room})
+        question = _question(bridge, room)
+        targets = (
+            f"/room?id={room}",
+            f"/thread?room={room}&root={question}",
+            f"/runs?room={room}",
+        )
+        for target in targets:
+            parsed = markup(page(web, target, ANN, cookie))
+            cards = [a for a in parsed.all("section") if a.get("aria-label") == "Run"]
+            assert len(cards) == 1, target
+            assert QUESTION in parsed.joined()
+            assert [f for f in forms(parsed) if f["action"] == "/post"] == [], target

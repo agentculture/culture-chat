@@ -99,6 +99,11 @@ export function who(participant, me) {
   return participant?.id || "";
 }
 
+// Whether the person may only read the room shown (the server says so on the body).
+function readOnly() {
+  return document.body.dataset.post === "read";
+}
+
 function hidden(name, value) {
   return el("input", { type: "hidden", name, value });
 }
@@ -133,7 +138,8 @@ export function runCard(event) {
     ]),
     textInto(el("div", { class: "run-text" }), data.text || "", false),
   ]);
-  if (kind === "question") {
+  // No answer form for a person who may only read the room.
+  if (kind === "question" && !readOnly()) {
     card.append(...answerForm(event));
   }
   return card;
@@ -184,7 +190,9 @@ export function message(event, me, threadLink) {
   const main = el("div", { class: "msg-main" }, [head, body]);
   if (threadLink) {
     main.append(el("p", { class: "msg-foot" }, [
-      el("a", { class: "replies", href: threadLink, "data-replies": "0" }, ["Reply in a thread"]),
+      el("a", { class: "replies", href: threadLink, "data-replies": "0" }, [
+        readOnly() ? "Open the thread" : "Reply in a thread",
+      ]),
     ]));
   }
   return el("article", { class: classes(sender, me), id: `m-${event.id}`, "data-id": event.id }, [

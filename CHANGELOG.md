@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.5] - 2026-12-07
+
+### Fixed
+
+- **An open page now follows a grant that changes.** The composer's place is one element (`#post`, state `write`, `read` or `closed`) that the page's script replaces when it fetches the page again and the state changed; a composer that stays keeps its draft. Before, an open page kept the composer after a grant became read-only, and kept the read-only line after it became writable, until a reload (review of 0.14.4). A thread closed while its page is open loses its composer the same way.
+- **The page fetches itself again when the person comes back to the tab, and when a post is refused** with `not_permitted` or `thread_closed`. A change of grant sends the page no event, so these are how an open page learns of one. Stated limit: a page that stays in front and is never posted from learns of a grant made writable only at its next fetch or a reload.
+- **A reader is shown no answer form on a run's question**, on the room, thread and runs pages and for a question that arrives on the open page. 0.14.4 still drew it; its post was refused.
+- A reader's room page says "Open the thread" under a message nobody answered, not "Reply in a thread".
+
 ## [0.14.4] - 2026-12-07
 
 ### Fixed

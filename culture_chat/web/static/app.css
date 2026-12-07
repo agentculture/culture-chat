@@ -703,6 +703,11 @@ time {
   color: var(--muted);
 }
 
+/* The composer's place is one element for the script; its child lays out as before. */
+#post {
+  display: contents;
+}
+
 /* -- lists: rooms, threads, runs ------------------------------------------------------------ */
 
 .room-cards,

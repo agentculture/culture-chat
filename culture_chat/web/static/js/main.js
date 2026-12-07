@@ -22,6 +22,15 @@ function start() {
     if (body.dataset.stream !== "open") {
       refresh();
     }
+  }, () => {
+    void refresh();
+  });
+  // A change of grant sends the page no event: a person who comes back to the tab gets the
+  // page as it is now (a composer where the grant became writable, none where it did not).
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      void refresh();
+    }
   });
   openStream({
     // On every ready (the first and each after a reconnect) the page is fetched again: the
