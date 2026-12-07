@@ -11,12 +11,13 @@ Postgres 17 with pgvector on another host). That operator had to work out the
 steps marked "(was not written down)" below; they are written down here since.
 A second operator, given this page alone and an empty machine again, got
 through it in 13 minutes; what that run found is in the page now. The page
-was then given twice more to an operator that was told nothing else ("install
-by following this page"), each time on an empty machine, with 0.14.7: the
-first run found one line that did not work as written (it is corrected), the
-last found none and took 7 minutes. After each
-install the machine was restarted and both units came back by themselves, with
-the room and its message still there.
+was then given twice more to an operator that was told only to install by
+following it, how to reach the machine, and its deadline: no steps and no
+hints. Each time the machine was empty and the build was 0.14.7. The first of
+those runs found one line that did not work as written (it is corrected); the
+last found none and took 7 minutes. After the first three installs the machine
+was restarted and both units came back by themselves, with the room and its
+message still there.
 
 What this page leaves out: the run bridge with a culture-agents core (its
 steps are in [`service.md`](service.md), "The bridge's account and
@@ -44,6 +45,10 @@ python3 -m venv "$HOME/cc"
 "$HOME/cc/bin/pip" install ./culture_chat-<version>-py3-none-any.whl
 alias culture-chat="$HOME/cc/bin/culture-chat"
 ```
+
+The commands on this page are written for one shell, started in the directory
+that holds the wheel. In another shell the alias is gone: write
+`"$HOME/cc/bin/culture-chat"` in full there.
 
 After step 5 the installed release has its own copy, at
 `$HOME/.local/share/culture-chat/current/bin/culture-chat`.

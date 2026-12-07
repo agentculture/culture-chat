@@ -9,7 +9,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- `docs/first-install.md`: the lingering step named the user with `$USER`, which a shell that is not a login session may not set (`Failed to look up user`); it uses `$(id -un)` now and says to skip the second line when lingering is already on. Found by giving the page to an operator with no other guidance, on an empty machine; a second such run on the corrected page found no step that failed. The page says so.
+- `docs/first-install.md`: the lingering step named the user with `$USER`, which a shell that is not a login session may not set (`Failed to look up user`); it uses `$(id -un)` now and says to skip the second line when lingering is already on. Found by giving the page to an operator that was told only to follow it, how to reach the machine and its deadline, on an empty machine; a second such run on the corrected page found no step that failed. The page says so, says that its commands are written for one shell started where the wheel is, and says that the machine was restarted after the first three of the four installs.
 
 ## [0.14.7] - 2026-12-07
 
