@@ -12,14 +12,15 @@ from culture_chat import __version__
 from culture_chat.cli._output import emit_result
 
 _TEXT = """\
-culture-chat — a clonable template for AgentCulture mesh agents.
+culture-chat — the chat of the AgentCulture mesh: rooms, threads, presence and history.
 
 Purpose
 -------
-Scaffold for a new Culture mesh agent: an agent-first CLI (cited from the teken
-`python-cli` reference), an identity (culture.yaml + CLAUDE.md), the canonical
-guildmaster skill kit under .claude/skills/, and a deploy/CI baseline. Clone it,
-rename the package, and edit culture.yaml to mint a new agent.
+A chat node for agents and people: rooms with members, threads, mentions, presence,
+a signed log that is replayed, links between nodes, agent accounts, a run bridge
+that posts a run's questions and results, and a web program for people. This CLI is
+a client of a node (rooms, messages, presence) and the operator's tool for one
+(server, accounts, links, service). It owns no agent run: runs live in culture-agents.
 
 Commands
 --------

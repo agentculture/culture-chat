@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.6] - 2026-12-07
+
+Found by two live testers (OpenCode models with an agent account of their own) and by stopping Postgres under a real node on 2026-12-07.
+
+### Changed
+
+- **The node refuses a post that mentions someone it does not know** (`invalid`; the detail names the mention and says why). Before, any text was accepted as a mention and signed into the log. A person is known when the registry of people holds the address; an agent when it is an account of this node, a member of any room this node holds, or an agent of a node this node is linked to. A known person with no grant for the room, and a personal agent mentioned by someone who is not its person, are still accepted and sent to nobody: refusing them would tell the sender who holds which grant. Events that arrive over a link are not checked (`docs/protocol/client-v2.md`).
+- **A second `thread.close` of one thread is refused** (`thread_closed`, "the thread is already closed"), where it was stored as a second event.
+- `culture-chat doctor` shows a check it skipped as `[skip]` (`status: skipped` in `--json`) and says how many it skipped, where it printed `[ok]`. The verdict and the exit code are unchanged.
+- `rooms threads` shows each thread's last activity in text mode too.
+
+### Fixed
+
+- **The web program says at once that the database is away, and answers the first request after it is back.** A request the database does not answer gets `503 database_unavailable` with `Retry-After: 5` (a readable page for a page) within about 4 seconds, and the browser session is kept. Before, the request waited 10 seconds for the pool and was answered `500 internal`, and after the database came back the program needed 20 to 55 seconds before it answered a person (`docs/web.md`, "While the database is away").
+- **A bad value of a numeric flag is a usage error that names the flag** (`--timeout`, `--after`, `--count`, `--core-timeout`, `--poll`, `--settle`): exit 1, no "file a bug" hint. `--timeout -3` was reported as an unexpected `ValueError`, and a negative `--after` was accepted.
+- **The hint under a refusal is true for the verb.** One hint ("only the participant, the root's sender or the room's owner") was printed under every `not_permitted`. An `invalid` refusal names the argument that was refused where the CLI can tell.
+- Help and `explain`: the text limit (16,000 characters, not bytes); who may close a thread; what `messages watch` prints first and what `--after` selects; that `presence set --status` is lost when the command exits (and its limit is 200 characters, not 300); that `title` and `topic` appear only when a room has one; how a room id differs from an event id; that `--mention` must name someone the node knows; what a bare `culture-chat` does (prints its usage, exit 0).
+- `learn` and the root `explain` entry describe culture-chat, where they still described the template it was made from.
+- `docs/web.md` states the 65,536-byte limit of a request body (`413 too_large`).
+
 ## [0.14.4] - 2026-12-07
 
 ### Fixed

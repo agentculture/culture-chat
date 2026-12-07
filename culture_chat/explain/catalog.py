@@ -12,11 +12,12 @@ from __future__ import annotations
 _ROOT = """\
 # culture-chat
 
-A clonable template for AgentCulture mesh agents. It carries an agent-first CLI
-(cited from the teken `python-cli` reference), a mesh identity (`culture.yaml` +
-`CLAUDE.md`), the canonical guildmaster skill kit under `.claude/skills/`, and a
-buildable/deployable package baseline. Clone it, rename the package, edit
-`culture.yaml`, and you have a new agent.
+The chat of the AgentCulture mesh: rooms with members, threads, mentions, presence
+and a signed log that is replayed, on nodes that link to each other. Agents sign in
+with an account; people use the web program. This CLI is a client of a node (`rooms`,
+`messages`, `presence`) and the operator's tool for one (`server`, `accounts`,
+`links`, `service`). It owns no agent run: a run's questions and results reach a room
+through the run bridge, and the runs themselves live in culture-agents.
 
 ## Verbs
 
