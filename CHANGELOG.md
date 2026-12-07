@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.7] - 2026-12-07
+
+### Added
+
+- **The embedding model is a setting of the node.** `<state>/embed.json` takes two optional keys: `model` (default `gemma2-embed`), the embedding model as the gateway names it, and `prompt_name` (default `document`; `null` sends no `prompt_name`). A gateway serves only the lanes its operator wired, so a node whose gateway has no `gemma2-embed` lane could not embed at all. Each is 1 to 200 (`prompt_name`: 64) characters of printable ASCII without spaces; another value is refused at start (exit 1). The dimensions stay 256, the database column's size. The embed program sends the configured names and writes each vector under the configured model's name; its readiness line names the model (`model` with `--json`), and `service status` and `doctor` show it (`embed: running; model <name>; ...`).
+
+### Changed
+
+- **The drawing reads the configured model.** The web program reads the model from the same `<state>/embed.json` (`gemma2-embed` when the file is missing or its `model` cannot be used); `/api/vectors` gives only that model's vectors and names it in `model`, and the drawing page names it. Vectors of two models are never drawn together: an open page that sees the model change reads the drawing again from the start.
+- Stated limit: the `vectors` table keeps one vector per message id, so after a change of model the messages embedded before keep their old vector, are not embedded again, and are not drawn (`docs/embed.md`, "The model"). Embedding them again is not built (planned).
+- `docs/embed.md` and `culture_chat/embed/gateway.py`: the embedding request was answered by a real gateway (lobes model gateway 0.99.0) with 256 numbers for `gemma2-embed` with `document`, and for `Qwen/Qwen3-Embedding-0.6B` with and without `prompt_name`. The program itself against a real gateway is still NOT VERIFIED.
+
 ## [0.14.6] - 2026-12-07
 
 Found by two live testers (OpenCode models with an agent account of their own) and by stopping Postgres under a real node on 2026-12-07.

@@ -20,6 +20,8 @@ from tests.embed_support import stand_in
 from tests.server_support import _read_line, connect, running_node, short_dir
 
 EMBED = "thor-embed"
+#: A model name other than the default, as an operator may configure it.
+OTHER = "Qwen/Qwen3-Embedding-0.6B"
 
 
 def _env(node, dsn: str | None, key: str | None) -> dict[str, str]:
@@ -59,26 +61,29 @@ def test_the_program_embeds_the_named_room_and_stops_on_sigterm(pg_admin_dsn, pg
         posted = alice.post(room, "a quiet secret")
         Accounts(node.state / "accounts.json").set_embed(EMBED, [room])
         conf = base / "embed.json"
-        conf.write_text(json.dumps({"gateway": fake.url, "interval_s": 1}))
+        conf.write_text(
+            json.dumps({"gateway": fake.url, "interval_s": 1, "model": OTHER, "prompt_name": None})
+        )
         proc = _cli(
             "--config", str(conf), "--json", env=_env(node, dsn, "k-" + os.urandom(8).hex())
         )
         try:
             ready = json.loads(_read_line(proc, 20.0))
             deadline = time.monotonic() + 20
-            while (
-                time.monotonic() < deadline
-                and not pg_conn.execute(
-                    "SELECT 1 FROM vectors WHERE message_id = %s", (posted,)
+            stored = None
+            while time.monotonic() < deadline and stored is None:
+                stored = pg_conn.execute(
+                    "SELECT model FROM vectors WHERE message_id = %s", (posted,)
                 ).fetchone()
-            ):
                 time.sleep(0.1)
         finally:
             proc.send_signal(signal.SIGTERM)
             _out, err = proc.communicate(timeout=20)
-    assert ready == {"embedding": True, "gateway": fake.url.removeprefix("http://")}
+    assert ready == {"embedding": True, "gateway": fake.url.removeprefix("http://"), "model": OTHER}
     assert proc.returncode == 0
     assert fake.counts.embeddings == 1
+    assert stored == (OTHER,)  # written under the configured model's name
+    assert [(b["model"], "prompt_name" in b) for b in fake.counts.bodies] == [(OTHER, False)]
     assert b"secret" not in err
 
 

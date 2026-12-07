@@ -5,7 +5,8 @@ script (``static/js/drawing.js``) asks ``/api/vectors`` for the room's vectors, 
 and numbers only, and hands them to the cited script (``static/vendor/embeddings-tumbler.js``)
 with an empty label for every point. The cited script's mode switch and provenance block are
 hidden by the page's own stylesheet; the page states the model, the number of messages drawn and
-where the text was embedded in its own words. The approved design does not place the drawing;
+where the text was embedded in its own words; the model is the one the embed program's
+``embed.json`` names (``vectors.configured_model``). The approved design does not place the drawing;
 it is a page of its own, linked from the room's header.
 """
 
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from culture_chat.embed.config import MODEL
 from culture_chat.web.html import esc
 from culture_chat.web.pages import layout
 from culture_chat.web.pages.layout import Frame, document, head, room_url
@@ -22,9 +24,10 @@ TUMBLER = "vendor/embeddings-tumbler.js"
 SCRIPT = "js/drawing.js"
 ABOUT = (
     "Each point is one message of this room, placed by its meaning: messages about the same "
-    "thing sit close together. The vectors come from gemma2-embed at 256 dimensions, through "
+    "thing sit close together. The vectors come from {model} at 256 dimensions, through "
     "the model gateway, which may run the model on another machine of your mesh and never "
-    "outside it. No message text is sent to this drawing."
+    "outside it. Only messages embedded with that model are drawn. No message text is sent to "
+    "this drawing."
 )
 
 
@@ -37,7 +40,11 @@ def drawing_link(room: str) -> str:
 
 
 def drawing_page(
-    me: str, rooms: list[dict[str, Any]], room: dict[str, Any], presence: list[dict]
+    me: str,
+    rooms: list[dict[str, Any]],
+    room: dict[str, Any],
+    presence: list[dict],
+    model: str = MODEL,
 ) -> bytes:
     name = room.get("name", "")
     frame = Frame(
@@ -53,7 +60,7 @@ def drawing_page(
     main = (
         f'<main id="main" class="page">{head("Drawing", name, back)}<div class="scroller">'
         '<div class="page-body drawing">'
-        f'<p class="drawing-about">{esc(ABOUT)}</p>'
+        f'<p class="drawing-about">{esc(ABOUT.format(model=model))}</p>'
         '<p class="drawing-count" id="drawing-count" role="status">Reading the vectors.</p>'
         f'<div class="drawing-stage" id="drawing" data-room="{esc(room["id"])}"></div>'
         "<noscript><p>The drawing needs script; the conversation does not.</p></noscript>"

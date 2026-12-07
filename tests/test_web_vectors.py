@@ -14,12 +14,14 @@ and asks as a browser would.
 from __future__ import annotations
 
 import base64
+import json
 import struct
 from collections.abc import Iterator
 from contextlib import contextmanager
 
 import pytest
 
+from culture_chat.embed.config import MODEL
 from culture_chat.web.vectors import CALLS
 from tests.db_roles_support import WEB_ROLE, login_as, vector_text
 from tests.page_support import markup, page
@@ -27,6 +29,7 @@ from tests.person_support import ANN, add_person, open_person, person_node, room
 from tests.web_support import Web, call, running_web, sign_in, web_env
 
 PRIVATE_TEXT = "the text of a private plan"
+OTHER = "Qwen/Qwen3-Embedding-0.6B"
 
 
 @contextmanager
@@ -42,7 +45,7 @@ def web_as_its_role(pg_admin_dsn: str, pg_dsn: str) -> Iterator[tuple]:
 def _store(pg_conn, message_id: str, room: str, seed: float) -> None:
     pg_conn.execute(
         "INSERT INTO vectors (message_id, room, embedding, model) VALUES (%s, %s, %s, %s)",
-        (message_id, room, vector_text(seed), "gemma2-embed"),
+        (message_id, room, vector_text(seed), MODEL),
     )
 
 
@@ -54,6 +57,19 @@ def _vectors(web: Web, room: str, cookie: str, since: str | None = None):
 @pytest.fixture
 def scene(pg_admin_dsn: str, pg_dsn: str, pg_conn):
     """Ann holds a grant for ``room`` (joined) and none for ``hidden``; vectors exist for both."""
+    with _scene(pg_admin_dsn, pg_dsn, pg_conn) as (_state, found):
+        yield found
+
+
+@pytest.fixture
+def placed(pg_admin_dsn: str, pg_dsn: str, pg_conn):
+    """The scene, and the node's state directory, where the embed program's file lives."""
+    with _scene(pg_admin_dsn, pg_dsn, pg_conn) as found:
+        yield found
+
+
+@contextmanager
+def _scene(pg_admin_dsn: str, pg_dsn: str, pg_conn) -> Iterator[tuple]:
     with web_as_its_role(pg_admin_dsn, pg_dsn) as (node, web):
         alice, room = room_with(node)
         hidden = alice.create_room("hidden")
@@ -68,7 +84,7 @@ def scene(pg_admin_dsn: str, pg_dsn: str, pg_conn):
         _store(pg_conn, unseen, hidden, 0.9)
         _store(pg_conn, unseen + "0", room, 0.8)  # filed under the room, never returned by it
         cookie = sign_in(web, ANN)
-        yield web, cookie, room, hidden, shown, unseen
+        yield node.state, (web, cookie, room, hidden, shown, unseen)
 
 
 def test_the_vectors_of_a_granted_room_carry_ids_and_numbers_only(scene) -> None:
@@ -77,7 +93,7 @@ def test_the_vectors_of_a_granted_room_carry_ids_and_numbers_only(scene) -> None
     assert resp.status == 200, resp.body
     found = resp.json()
     assert found["ids"] == shown
-    assert (found["model"], found["dimension"], found["count"]) == ("gemma2-embed", 256, 3)
+    assert (found["model"], found["dimension"], found["count"]) == (MODEL, 256, 3)
     assert found["messages"] == 3
     values = struct.unpack(f"<{3 * 256}f", base64.b64decode(found["vectors"]))
     assert values[1] == pytest.approx(0.001, abs=1e-6)
@@ -149,7 +165,7 @@ def test_the_drawing_page_names_the_script_and_no_text(scene) -> None:
     assert any(src.endswith("/vendor/embeddings-tumbler.js") for src in scripts)
     assert any(src.endswith("/js/drawing.js") for src in scripts)
     assert PRIVATE_TEXT.encode() not in resp.body
-    assert b"gemma2-embed" in resp.body
+    assert MODEL.encode() in resp.body
     assert page(web, f"/drawing?room={hidden}", ANN, cookie).status == 404
     room_page = page(web, f"/room?id={room}", ANN, cookie)
     assert f"/drawing?room={room}".encode() in room_page.body
@@ -163,3 +179,16 @@ def test_a_person_calling_too_often_is_told_when_to_come_back(scene) -> None:
     assert refused.status == 429
     assert refused.json()["error"] == "too_many_requests"
     assert int(refused.header("Retry-After")) >= 1
+
+
+def test_only_the_configured_models_vectors_are_given_and_named(placed, pg_conn) -> None:
+    state, (web, cookie, room, _hidden, shown, _unseen) = placed
+    (state / "embed.json").write_text(json.dumps({"gateway": "http://127.0.0.1:9", "model": OTHER}))
+    before = _vectors(web, room, cookie).json()
+    pg_conn.execute("UPDATE vectors SET model = %s WHERE message_id = %s", (OTHER, shown[1]))
+    after = _vectors(web, room, cookie).json()
+    drawing = page(web, f"/drawing?room={room}", ANN, cookie)
+    assert (before["model"], before["count"]) == (OTHER, 0)  # the old model's are not drawn
+    assert (after["model"], after["ids"]) == (OTHER, [shown[1]])
+    assert OTHER.encode() in drawing.body
+    assert MODEL.encode() not in drawing.body

@@ -25,6 +25,8 @@ READ_STALE = 5.0
 #: whose file is not there: with a clean stop of the program, it was stopped on purpose.
 QUIET_UNIT = frozenset({"not installed", "inactive"})
 NOT_INSTALLED = "not installed"
+#: The field in which the embed program names the model it asks for.
+MODEL = "model"
 #: The unit of each program that keeps a state file, by its key in :func:`collect`'s ``units``.
 UNIT_OF_FILE = {files.NODE_FILE: "server", files.EMBED_FILE: "embed", files.COMPACT_FILE: "compact"}
 
@@ -92,6 +94,9 @@ def _program(state: Path, name: str, now: float, unit: str = NOT_INSTALLED) -> d
         "hold_reason": fields.get("hold_reason") if fields.get("holding") else None,
         "failing": _db_reason(fields.get("failing"), always=False),
     }
+    model = fields.get(MODEL)
+    if isinstance(model, str) and model.isprintable():
+        out[MODEL] = model[:200]
     if "waiting" in fields:
         out["waiting"] = fields["waiting"]
         out["waiting_at_least"] = bool(fields.get("waiting_at_least"))
@@ -147,7 +152,7 @@ def _program_line(name: str, program: dict[str, Any]) -> str:
             f"{_ago(program['seen_s_ago'])} ago; its values are old, from "
             f"{_ago(program['values_s_ago'])} ago{last}"
         )
-    bits = ["running"]
+    bits = ["running", *_model(program)]
     if "waiting" in program:
         more = "at least " if program["waiting_at_least"] else ""
         bits.append(f"{more}{program['waiting']} waiting to be embedded")
@@ -158,6 +163,11 @@ def _program_line(name: str, program: dict[str, Any]) -> str:
     if program["failing"]:
         bits.append(f"failing: {program['failing']}")
     return f"{name}: " + "; ".join(bits)
+
+
+def _model(program: dict[str, Any]) -> list[str]:
+    """The model the program said it asks for (the embed program's ``model``), if it said one."""
+    return [f"{MODEL} {program[MODEL]}"] if MODEL in program else []
 
 
 def _unit(unit: str) -> str:

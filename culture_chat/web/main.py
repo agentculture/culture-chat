@@ -51,7 +51,8 @@ class Settings:
     account: str = ""
     credential: str = ""
     dsn: str | None = None
-    #: The node's state directory: the compact program's budgets and asks (``compaction.py``).
+    #: The node's state directory: the compact program's budgets and asks (``compaction.py``),
+    #: and the embed program's model (``embed.json``), whose vectors the drawing reads.
     state: Path | None = None
     #: The one group whose members may reach the socket too (``listen.py``); None: nobody else.
     proxy_gid: int | None = None
@@ -102,7 +103,8 @@ async def serve(settings: Settings, on_ready: Callable[[dict[str, Any]], None]) 
     tasks: list[asyncio.Task] = []
     try:
         compaction = Compaction(settings.state) if settings.state is not None else None
-        server = Server(App(settings.config, people, sessions, compaction))
+        embed_config = settings.state / "embed.json" if settings.state is not None else None
+        server = Server(App(settings.config, people, sessions, compaction, embed_config))
         try:
             listener = await open_listener(settings.listen, server.handle, settings.proxy_gid)
         except Exception as err:

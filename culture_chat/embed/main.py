@@ -4,7 +4,8 @@ A pass (:meth:`Embedder.step`):
 
 1. put back in the queue the set-aside messages whose long wait has passed, and read up to the
    queue's free room of new messages from the node (``follow``), dropping those that already
-   have a vector (``vectors.known``);
+   have a vector (``vectors.known``: a vector of any model, as the table keeps one vector per
+   message id, so a change of the configured model does not embed old messages again);
 2. for each message in the queue whose wait (``retry``) is over, in order: read the gateway's
    admission signal; on anything but a fresh admit, stop the pass (nothing is sent); else send
    the one embedding request and write its vector. There is never more than one request in
@@ -31,11 +32,11 @@ from typing import Any
 
 from culture_chat.client import ChatError
 from culture_chat.db import DatabaseError
+from culture_chat.embed.config import MODEL, PROMPT_NAME
 from culture_chat.embed.follow import Follower, Message
 from culture_chat.embed.gateway import (
     EMBED_SECONDS,
     MESSAGE,
-    MODEL,
     SUSPECT,
     WIDE,
     Gateway,
@@ -63,6 +64,10 @@ class Settings:
     #: The state directory, where the program tells ``status`` and ``doctor`` how it stands
     #: and keeps each room's position (``positions.POSITIONS_FILE``).
     state: Path | None = None
+    #: The model asked for and written with each vector, and the request's ``prompt_name``
+    #: (``None``: none sent); ``config.EmbedConfig``'s.
+    model: str = MODEL
+    prompt_name: str | None = PROMPT_NAME
 
 
 class Embedder:
@@ -75,7 +80,9 @@ class Embedder:
     ):
         self.settings, self.log, self.limit = settings, log, limit
         self.stop = stop
-        self.gateway = Gateway(settings.gateway, settings.key, stop)
+        self.gateway = Gateway(
+            settings.gateway, settings.key, stop, settings.model, settings.prompt_name
+        )
         self.positions = Positions(settings.state, log)
         self.follower = Follower(
             settings.node_socket,
@@ -128,6 +135,7 @@ class Embedder:
     def document(self) -> dict[str, Any]:
         """What ``status`` and ``doctor`` are told: counts, yes/no and reasons, never a text."""
         return {
+            "model": self.settings.model,
             "waiting": len(self.queue),
             "waiting_at_least": len(self.queue) >= self.limit,
             "set_aside": len(self.ledger.aside),
@@ -201,7 +209,7 @@ class Embedder:
             self.reporter.progress(EMBED_SECONDS + self.settings.interval_s)
         try:
             vector = self.gateway.embed(message.text)
-            self.vectors.write(message.id, message.room, vector, MODEL)
+            self.vectors.write(message.id, message.room, vector, self.settings.model)
         except GatewayError as err:
             return self._gateway_failed(message, err)
         except VectorRefused as err:

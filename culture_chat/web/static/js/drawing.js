@@ -4,12 +4,21 @@
 // message text reaches the drawing (every point's label is empty). The full set is read first,
 // then what the embed program writes is appended, every POLL_MS while the page is shown. The
 // cursor is the last row an answer gave; an answer that does not move it ends the reading, so a
-// page never asks again and again for the same part.
+// page never asks again and again for the same part. Vectors of two models are two different
+// spaces: when an answer names another model than the drawing holds (the operator changed the
+// embed program's model), the drawing is read afresh from the start, never appended to.
 
 const POLL_MS = 15000;
 const stage = document.getElementById("drawing");
 const count = document.getElementById("drawing-count");
-const state = { cursor: "0", held: new Set(), messages: 0, viewer: null, busy: false };
+const state = {
+  cursor: "0",
+  held: new Set(),
+  messages: 0,
+  model: null,
+  viewer: null,
+  busy: false,
+};
 
 function say(text) {
   if (count) {
@@ -97,9 +106,22 @@ function show(answer) {
   return true;
 }
 
+// Whether the answer's vectors are of the model the drawing holds. When not, the drawing is
+// forgotten so the next read starts from the beginning and replaces it.
+function sameModel(answer) {
+  if (state.model === null || answer.model === state.model) {
+    state.model = answer.model;
+    return true;
+  }
+  state.model = null;
+  state.cursor = "0";
+  state.held.clear();
+  return false;
+}
+
 // Read from the cursor on until the program says there is no more, or an answer does not move
-// the cursor on.
-async function read() {
+// the cursor on. A change of model starts the reading over once (``again``).
+async function read(again = true) {
   const before = state.cursor;
   const response = await fetch(address(before), {
     credentials: "same-origin",
@@ -111,8 +133,14 @@ async function read() {
     return;
   }
   const answer = await response.json();
+  if (!sameModel(answer)) {
+    if (again) {
+      await read(false); // from the start, with the new model's vectors only
+    }
+    return;
+  }
   if (show(answer) && answer.more === true && answer.cursor !== before) {
-    await read(); // the next part starts after the last row of this one
+    await read(again); // the next part starts after the last row of this one
   }
 }
 

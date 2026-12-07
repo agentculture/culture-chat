@@ -1,9 +1,11 @@
-"""The embed program's configuration: where the gateway is, and the pause between two passes.
+"""The embed program's configuration: where the gateway is, the pause between two passes, and
+the model the gateway is asked for.
 
 The operator writes it as a JSON file (``<state>/embed.json`` unless ``--config`` names
 another), holding no secret::
 
-    {"gateway": "http://127.0.0.1:4000", "interval_s": 5}
+    {"gateway": "http://127.0.0.1:4000", "interval_s": 5,
+     "model": "gemma2-embed", "prompt_name": "document"}
 
 - ``gateway``: the model gateway's address, ``http://<loopback ip>:<port>`` and nothing more
   (design record Decision 10: a loopback address only). The host must be an address of
@@ -11,6 +13,14 @@ another), holding no secret::
   refused here, before any request is made.
 - ``interval_s`` (optional, 1 to 3600, default 5): the pause between two passes, and how soon a
   hold or a failure is looked at again.
+- ``model`` (optional, default :data:`MODEL`): the embedding model, as the gateway names it (a
+  gateway serves only the lanes its operator wired). Printable ASCII without spaces or control
+  characters, 1 to :data:`MAX_MODEL` characters. Vectors are written under this name, and the
+  web program draws only the vectors of the name it reads here (:func:`model_of`).
+- ``prompt_name`` (optional, default :data:`PROMPT_NAME`): the ``prompt_name`` field of each
+  request, the same rule at most :data:`MAX_PROMPT_NAME` characters; ``null`` sends no such field.
+
+The dimensions are not here: they are 256, the database column's size.
 
 The rooms are not here: they are the account's ``embed`` mark on the node (``accounts embed``),
 the one place that decides what the account may read. The account, its secret and the database
@@ -31,7 +41,15 @@ INTERVAL_RANGE = (1, 3600)
 # never leaves the machine; the scheme is spelled apart so no scanner reads it as a remote URL.
 _SCHEME = "http"
 _ADDRESS = re.compile(_SCHEME + r"://(\[[0-9a-fA-F:.]+\]|[0-9.]+):(\d{1,5})/?", re.ASCII)
-_KEYS = {"gateway", "interval_s"}
+_MODEL_KEY, _PROMPT_KEY = "model", "prompt_name"
+_KEYS = {"gateway", "interval_s", _MODEL_KEY, _PROMPT_KEY}
+#: The model and the prompt name when the file does not name them (design record Decision 10).
+MODEL = "gemma2-embed"
+PROMPT_NAME = "document"
+MAX_MODEL = 200
+MAX_PROMPT_NAME = 64
+#: Printable ASCII without a space or a control character (``!`` to ``~``).
+_NAME = re.compile(r"[!-~]+", re.ASCII)
 
 
 class ConfigError(ValueError):
@@ -42,6 +60,8 @@ class ConfigError(ValueError):
 class EmbedConfig:
     gateway: tuple[str, int]  # host and port, on loopback
     interval_s: float = INTERVAL
+    model: str = MODEL
+    prompt_name: str | None = PROMPT_NAME
 
 
 def loopback(url: object) -> tuple[str, int]:
@@ -62,6 +82,24 @@ def loopback(url: object) -> tuple[str, int]:
     return host, port
 
 
+def _name(value: object, key: str, longest: int) -> str:
+    if not isinstance(value, str) or not 1 <= len(value) <= longest or not _NAME.fullmatch(value):
+        raise ConfigError(
+            f"{key} is 1 to {longest} characters of printable ASCII, without spaces or "
+            "control characters"
+        )
+    return value
+
+
+def model_part(data: dict) -> tuple[str, str | None]:
+    """``(model, prompt_name)`` of a parsed file; :class:`ConfigError` when one is not usable."""
+    model = _name(data.get(_MODEL_KEY, MODEL), _MODEL_KEY, MAX_MODEL)
+    prompt = data.get(_PROMPT_KEY, PROMPT_NAME)
+    if prompt is not None:
+        prompt = _name(prompt, _PROMPT_KEY, MAX_PROMPT_NAME)
+    return model, prompt
+
+
 def parse(data: object) -> EmbedConfig:
     if not isinstance(data, dict):
         raise ConfigError("the configuration is a JSON object")
@@ -77,11 +115,11 @@ def parse(data: object) -> EmbedConfig:
         raise ConfigError("interval_s is a number of seconds")
     if not low <= interval <= high:
         raise ConfigError(f"interval_s is {low} to {high} seconds")
-    return EmbedConfig(loopback(data.get("gateway")), float(interval))
+    model, prompt = model_part(data)
+    return EmbedConfig(loopback(data.get("gateway")), float(interval), model, prompt)
 
 
-def load(path: Path) -> EmbedConfig:
-    """The configuration in ``path``; a missing file is an error (the gateway has no default)."""
+def _read(path: Path) -> object:
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -89,8 +127,22 @@ def load(path: Path) -> EmbedConfig:
     except OSError as err:
         raise ConfigError(f"{path} cannot be read: {err.strerror or err}") from None
     try:
-        return parse(json.loads(text))
-    except ValueError as err:
-        if isinstance(err, ConfigError):
-            raise
+        return json.loads(text)
+    except ValueError:
         raise ConfigError(f"{path} is not JSON") from None
+
+
+def load(path: Path) -> EmbedConfig:
+    """The configuration in ``path``; a missing file is an error (the gateway has no default)."""
+    return parse(_read(path))
+
+
+def model_of(path: Path) -> str:
+    """The model named in ``path``, for the web program: :data:`MODEL` when the file is missing
+    or its model part cannot be used (the embed program itself refuses such a file at its start,
+    exit 1). Only ``model`` and ``prompt_name`` are looked at, as the page needs no gateway."""
+    try:
+        data = _read(path)
+        return model_part(data)[0] if isinstance(data, dict) else MODEL
+    except ConfigError:
+        return MODEL

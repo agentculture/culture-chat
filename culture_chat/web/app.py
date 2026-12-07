@@ -23,6 +23,7 @@ import pkgutil
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from culture_chat.aio_client import AsyncSession, NodeError
@@ -143,10 +144,14 @@ class App:
         people: People | None,
         sessions: Any | None,
         compaction: Compaction | None = None,
+        embed_config: Path | None = None,
     ):
         self.config, self.people, self.sessions = config, people, sessions
         #: Budgets and the operator's ask (``compaction.py``); ``None``: the page offers no ask.
         self.compaction = compaction
+        #: The embed program's ``embed.json``, whose model the drawing reads (``vectors.py``);
+        #: ``None``: the default model.
+        self.embed_config = embed_config
         self.sign_ins = SignInLimit()
         self.routes: dict[str, list[Route]] = {}
         for route in find_routes():

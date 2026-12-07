@@ -2,8 +2,9 @@
 
 Status: built (D3 part two, task t14), tested against a real node, the test
 Postgres as the embed role, and a stand-in for the model gateway on loopback.
-Not run against a real gateway or the real `gemma2-embed` lane (NOT VERIFIED,
-see [below](#not-verified)). It follows design record Decision 10 (culture-agents
+The program itself was not run against a real gateway (NOT VERIFIED, see
+[below](#not-verified)); the embedding request it sends was answered by a real
+gateway ([below](#the-gateway), "The request"). It follows design record Decision 10 (culture-agents
 `docs/d3/part-two-design.md`) and the owner's answer to q1 of the part two spec.
 
 ## What it does
@@ -74,12 +75,19 @@ Messages are delivered whether it runs or not: the node never waits for it.
   each is "do not send". A hold is logged once when it starts (with the gateway's
   reason) and once when it ends.
 - **The request.** `POST /v1/embeddings` with
-  `{"model": "gemma2-embed", "input": <the message's text>, "dimensions": 256, "prompt_name": "document"}`.
-  The model and the dimensions are Decision 10's; `prompt_name` is its "document
+  `{"model": <model>, "input": <the message's text>, "dimensions": 256, "prompt_name": <prompt name>}`.
+  The model and the prompt name are the node's setting ([below](#the-model));
+  by default `gemma2-embed` and `document`, Decision 10's model and its "document
   prompt", named as EmbeddingGemma's prompt table names it (lobes-cli
-  `docs/embeddinggemma-2.md` documents `prompt_name`; the name `document` was not
-  checked against a live gateway). The answer must hold one vector of 256 finite
+  `docs/embeddinggemma-2.md`). A `prompt_name` of `null` in the configuration
+  leaves the field out of the request. The dimensions are always 256, the size
+  of the database's column. The answer must hold one vector of 256 finite
   numbers (`data[0].embedding`).
+  Checked by hand against a real gateway (lobes model gateway 0.99.0): the
+  request with `gemma2-embed` and `document` was answered with one vector of 256
+  numbers (served as google/embeddinggemma-2), and so was the request with
+  `Qwen/Qwen3-Embedding-0.6B` at 256 dimensions, with and without `prompt_name`.
+  These were single requests, not the program running.
 - **Failures.** A failure of the gateway as a whole is told apart from a failure
   of one message:
   - the gateway as a whole (unreachable, a hold, a status that cannot be read, a
@@ -114,10 +122,54 @@ message's text goes there (Decision 10, approved): never outside the mesh. The
 text goes to the gateway and nowhere else: no log line, error or vector row holds
 it.
 
+## The model
+
+A gateway serves only the lanes its operator wired, so the model is a setting of
+the node, in `<state>/embed.json`:
+
+- `model` (optional, default `gemma2-embed`): the embedding model as the gateway
+  names it, 1 to 200 characters of printable ASCII without spaces or control
+  characters.
+- `prompt_name` (optional, default `document`): the request's `prompt_name`, 1 to
+  64 such characters, or `null` to send no `prompt_name` at all (a model without
+  prompts).
+
+Another value is refused when the configuration is read (exit 1, the message
+names the key). The dimensions are not a setting: they are 256, the size of the
+database's column.
+
+Each vector is written with the name of the model that made it (`model` in the
+`vectors` table). The web program reads the same `<state>/embed.json` and draws
+only the vectors of the model it names (`gemma2-embed` when the file is missing
+or its `model` cannot be used): vectors of two models are two different spaces
+and are never drawn together ([`web.md`](web.md), "The drawing"). When the embed
+program runs with `--config` naming another file, the web program does not see
+that file: keep the model in `<state>/embed.json`.
+
+**When the model changes.** The `vectors` table keeps one vector per message id,
+whatever its model. So after a change of `model`:
+
+- the messages embedded before keep their vector of the old model; they are not
+  embedded again. The program skips every message that has a vector of any
+  model, and each room's saved position is past them anyway;
+- the drawing shows only the new model's vectors, so it holds only the messages
+  embedded after the change; the older messages are not drawn (the page counts
+  them among the room's messages, not among those drawn). An open page that
+  sees the model change reads the drawing again from the start;
+- the old vectors stay in the table (nothing deletes a vector, below).
+
+Embedding the old messages again with the new model is not built (planned). By
+hand, the operator would remove the old model's rows as the database's owner
+role (the embed role may not delete) and remove `<state>/embed-positions.json`
+while the program is stopped, so its next start reads the rooms from the start
+and embeds every message that has no vector; this procedure follows from the
+code and was not run (NOT VERIFIED).
+
 ## The vectors
 
 Written to the `vectors` table (`message_id`, `room`, `embedding vector(256)`,
-`model`), one row per message id; a second write of an id changes nothing. The
+`model`), one row per message id, under the configured model's name; a second
+write of an id changes nothing, even under another model. The
 program connects as a login role of `<database>_embed`, named after the chat's database
 ([`database.md`](database.md), "The programs' roles"), which may only insert
 vectors and read their message ids; it never migrates and refuses a schema it does
@@ -142,14 +194,15 @@ culture-chat embed [--config PATH] [--socket PATH] [--json]
 ```
 
 - `<state>/embed.json` (or `--config`), no secret:
-  `{"gateway": "http://127.0.0.1:<port>", "interval_s": 5}`. The rooms are not
-  here: the account's mark is the one place that names them.
+  `{"gateway": "http://127.0.0.1:<port>", "interval_s": 5, "model": "gemma2-embed", "prompt_name": "document"}`
+  (`interval_s`, `model` and `prompt_name` optional, [above](#the-model)). The
+  rooms are not here: the account's mark is the one place that names them.
 - `<state>/embed.env` (mode 0600): `CULTURE_CHAT_AGENT`, `CULTURE_CHAT_CREDENTIAL`
   and `CULTURE_CHAT_PG_DSN` (the embed role's address and password).
 - `<state>/gateway.env` (mode 0600): `CULTURE_CHAT_GATEWAY_KEY`.
 
 At start it checks the database as its role; then one readiness line goes to
-stdout (with `--json`: `{"embedding": true, "gateway": "<host>:<port>"}`). It runs
+stdout (with `--json`: `{"embedding": true, "gateway": "<host>:<port>", "model": "<model>"}`). It runs
 until SIGTERM or SIGINT and exits 0. Exit 1 for an invalid configuration, 2 when
 the account, the key or the database is missing or does not answer. Log lines go
 to stderr, prefixed `culture-chat embed:`. The unit (`service install
@@ -167,7 +220,9 @@ to stderr, prefixed `culture-chat embed:`. The unit (`service install
 | a replay as a stream with a deadline per batch, read on from the last event, one room's failure, positions in a 0600 file | `tests/test_embed_follow.py` |
 | the key never sent or quoted, the deadline of a whole request, a stop during a request, float32's range, an answer over 1 MiB | `tests/test_embed_gateway_failures.py` |
 | the admission rules, the loopback rule, the request's shape | `tests/test_embed_gateway.py` |
-| the process: readiness, SIGTERM (during a request too), exit codes, a key refused at start | `tests/test_embed_cli.py` |
+| `model` and `prompt_name`: defaults, each refusal, the request with the configured names and without `prompt_name` when `null`, the web's reading of the file, the model in `status` | `tests/test_embed_model.py` |
+| vectors written under the configured model; a change of model embeds only the new messages | `tests/test_embed_program.py` |
+| the process: readiness (with the model), the configured model sent and written, SIGTERM (during a request too), exit codes, a key refused at start | `tests/test_embed_cli.py` |
 | the account sends nothing and reads only the named rooms | `tests/test_embed_account_node.py` |
 
 The counts are the stand-in's own (`tests/embed_support.py`), never the program's
@@ -176,18 +231,22 @@ is known only by asking.
 
 ## NOT VERIFIED
 
-- Against a real gateway: the four status fields as a running gateway serves them
-  (design record, "Before part two": the gateway on the x86_64 acceptance machine
-  did not serve them), the `prompt_name` value, the key's header, and the shape of
-  a real answer.
+- The program running against a real gateway: the four status fields as a
+  running gateway serves them (design record, "Before part two": the gateway on
+  the x86_64 acceptance machine did not serve them), and the key's header. Single
+  embedding requests with `gemma2-embed` and `document`, and with
+  `Qwen/Qwen3-Embedding-0.6B` with and without `prompt_name`, were answered by
+  a real gateway with 256 numbers ([above](#the-gateway)); other model names were
+  not tried.
 - The time a large room takes: a replay is read as a stream in passes of at most
   1000 messages, read on from the last event taken, and positions survive a
   restart; but the node scans its whole log after the position asked for, and a
   scan that sends no event of the room for 30 seconds still times out. No large
   room was measured.
 - The `status` and `doctor` reports of the embed program are built
-  ([`service.md`](service.md)): messages waiting (at most the 1000 it keeps queued, shown "at
-  least" then), whether the gateway said hold, and whether the program runs. Those are the values
+  ([`service.md`](service.md)): the model it asks for, messages waiting (at most the 1000 it
+  keeps queued, shown "at least" then), whether the gateway said hold, and whether the program
+  runs. Those are the values
   it last saw; the gateway is never asked.
 
 ## Beside the compact program

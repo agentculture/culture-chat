@@ -12,6 +12,7 @@ import os
 
 import pytest
 
+from culture_chat.embed.config import MODEL
 from culture_chat.embed.main import Embedder, Settings
 from culture_chat.server.accounts import Accounts
 from tests.db_roles_support import EMBED_ROLE, login_as
@@ -20,6 +21,7 @@ from tests.server_support import connect, running_node
 
 EMBED = "thor-embed"
 TEXTS = ("the first plan, kept quiet", "a second thought", "and a third one")
+OTHER = "Qwen/Qwen3-Embedding-0.6B"
 
 
 class Run:
@@ -28,7 +30,7 @@ class Run:
         self.named, self.other, self.pg_conn = named, other, pg_conn
         self.lines: list[str] = []
 
-    def embedder(self, limit: int = 1000, state=None) -> Embedder:
+    def embedder(self, limit: int = 1000, state=None, model: str = MODEL) -> Embedder:
         host, port = self.fake.server.server_address[:2]
         settings = Settings(
             node_socket=self.node.socket,
@@ -38,6 +40,7 @@ class Run:
             key="k-" + os.urandom(8).hex(),
             gateway=(host, port),
             state=state,
+            model=model,
         )
         return Embedder(settings, log=self.lines.append, limit=limit)
 
@@ -101,7 +104,7 @@ def test_on_admit_each_named_message_is_embedded_once_one_at_a_time(run: Run) ->
         embedder.step()
     assert run.fake.counts.embeddings == len(TEXTS)
     assert run.fake.counts.most_in_flight == 1
-    assert run.stored() == sorted((i, run.named, "gemma2-embed", 256) for i in ids)
+    assert run.stored() == sorted((i, run.named, MODEL, 256) for i in ids)
     assert [b["input"] for b in run.fake.counts.bodies] == list(TEXTS)
     assert any("hold ended" in line for line in run.lines)
     with run.embedder() as again:  # a restart: nothing is embedded twice
@@ -143,3 +146,25 @@ def test_a_small_queue_reads_the_rest_on_the_next_pass(run: Run) -> None:
         embedder.step()
     assert [row[0] for row in run.stored()] == sorted(ids)
     assert run.fake.counts.embeddings == len(TEXTS)
+
+
+def test_the_vectors_are_written_under_the_configured_model(run: Run) -> None:
+    ids = _post_all(run)
+    with run.embedder(model=OTHER) as embedder:
+        embedder.step()
+    assert run.stored() == sorted((i, run.named, OTHER, 256) for i in ids)
+    assert {b["model"] for b in run.fake.counts.bodies} == {OTHER}
+
+
+def test_a_change_of_model_embeds_only_the_new_messages(run: Run) -> None:
+    """One vector per message id: a message embedded under the old name keeps that vector."""
+    old = _post_all(run)
+    with run.embedder() as embedder:
+        embedder.step()
+    new = run.alice.post(run.named, "written after the change")
+    with run.embedder(model=OTHER) as embedder:  # a restart with another model
+        embedder.step()
+    assert run.fake.counts.embeddings == len(TEXTS) + 1
+    assert run.stored() == sorted(
+        [(i, run.named, MODEL, 256) for i in old] + [(new, run.named, OTHER, 256)]
+    )

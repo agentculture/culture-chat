@@ -22,6 +22,12 @@ row, ordered by (time written, message id); never a message's text. ``since`` is
 previous answer gave (``<microseconds>~<message id>``, or microseconds alone): the vectors written
 after that row, so every answer that has rows moves the cursor on. At most :data:`MAX_ROWS` rows
 go in one answer (``more`` says when there are others).
+
+Only the vectors of one model are read: the model named in the embed program's
+``<state>/embed.json`` (``embed.config.model_of``; ``gemma2-embed`` when the file is missing or its
+model cannot be used), read again for each answer. Vectors of two models are two different spaces
+and are never drawn together: after a change of model, the vectors written under the old name are
+not drawn (and not embedded again; ``docs/embed.md``).
 """
 
 from __future__ import annotations
@@ -35,11 +41,12 @@ import time
 import weakref
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
+from culture_chat.embed.config import MODEL, model_of
 from culture_chat.web.limits import SignInLimit
 
-MODEL = "gemma2-embed"
 DIMENSION = 256
 MAX_ROWS = 4000
 #: The most message ids of one room kept for one person's drawing (the latest kept).
@@ -155,15 +162,22 @@ async def visible_messages(people: Any, email: str, room: str, seen: Seen) -> No
     seen.position = max(after, head if isinstance(head, int) else after)
 
 
-class VectorReader:
-    """The ``vectors`` table through the web program's pool, from a worker thread."""
+async def configured_model(embed_config: Path | None) -> str:
+    """The model whose vectors are drawn: the one ``embed_config`` names, read off the loop;
+    :data:`MODEL` without a file."""
+    return MODEL if embed_config is None else await asyncio.to_thread(model_of, embed_config)
 
-    def __init__(self, pool: Any):
-        self._pool = pool
+
+class VectorReader:
+    """The ``vectors`` table through the web program's pool, from a worker thread; only the
+    vectors written under ``model``."""
+
+    def __init__(self, pool: Any, model: str = MODEL):
+        self._pool, self.model = pool, model
 
     def _read(self, room: str, ids: list[str], since: tuple[int, str]) -> list[tuple]:
         with self._pool.connection() as conn:
-            params = (room, MODEL, ids, since[0], since[1], MAX_ROWS + 1)
+            params = (room, self.model, ids, since[0], since[1], MAX_ROWS + 1)
             return conn.execute(_READ, params).fetchall()
 
     async def answer(self, room: str, seen: Seen, since: tuple[int, str]) -> dict[str, Any]:
@@ -176,7 +190,7 @@ class VectorReader:
         packed = b"".join(struct.pack(f"<{DIMENSION}f", *row[1]) for row in rows)
         return {
             "room": room,
-            "model": MODEL,
+            "model": self.model,
             "dimension": DIMENSION,
             "count": len(rows),
             "messages": len(ids),
