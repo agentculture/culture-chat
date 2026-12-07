@@ -156,7 +156,8 @@ def test_refusals_against_a_node_carry_the_right_hint() -> None:
         remove = _hint(_cli(bob, "rooms", "leave", room, "--participant", "thor-alice"))
         assert "root's sender" not in remove
         empty = _hint(_cli(alice, "messages", "post", room, ""))
-        assert "<text>" in empty and "16,000" in empty
+        assert "<text>" in empty
+        assert "16,000" in empty
         wrong = _cli(alice, "messages", "post", room, "hi", "--thread", room, "--json")
         assert "--thread" in json.loads(wrong.stderr)["remediation"]
 
