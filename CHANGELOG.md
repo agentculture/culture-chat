@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.8] - 2026-12-08
+
+### Fixed
+
+- `docs/first-install.md`: the lingering step named the user with `$USER`, which a shell that is not a login session may not set (`Failed to look up user`); it uses `$(id -un)` now and says to skip the second line when lingering is already on. Found by giving the page to an operator with no other guidance, on an empty machine; a second such run on the corrected page found no step that failed. The page says so.
+
 ## [0.14.7] - 2026-12-07
 
 ### Added

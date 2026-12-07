@@ -10,7 +10,11 @@ of it (x86_64, Ubuntu 24.04 in a container with systemd, Python 3.12, an empty
 Postgres 17 with pgvector on another host). That operator had to work out the
 steps marked "(was not written down)" below; they are written down here since.
 A second operator, given this page alone and an empty machine again, got
-through it in 13 minutes; what that run found is in the page now. After each
+through it in 13 minutes; what that run found is in the page now. The page
+was then given twice more to an operator that was told nothing else ("install
+by following this page"), each time on an empty machine, with 0.14.7: the
+first run found one line that did not work as written (it is corrected), the
+last found none and took 7 minutes. After each
 install the machine was restarted and both units came back by themselves, with
 the room and its message still there.
 
@@ -122,8 +126,8 @@ culture-chat service install --node thor --without-bridge --database --with-web 
   --wheel ./culture_chat-<version>-py3-none-any.whl          # a dry run: read the steps
 culture-chat service install --node thor --without-bridge --database --with-web \
   --wheel ./culture_chat-<version>-py3-none-any.whl --apply
-loginctl show-user "$USER" -p Linger                 # Linger=yes: nothing to do
-loginctl enable-linger "$USER"                       # refused: sudo loginctl enable-linger "$USER"
+loginctl show-user "$(id -un)" -p Linger     # Linger=yes: skip the next line
+loginctl enable-linger "$(id -un)"           # only when it said Linger=no; refused: put sudo in front
 culture-chat service start --node thor --apply
 ```
 
