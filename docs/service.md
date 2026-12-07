@@ -131,6 +131,9 @@ unless `--allow-dev-root` is given.
 
 ## One documented sequence
 
+A first install with the database and the web program, from an empty machine,
+is walked through in [`first-install.md`](first-install.md).
+
 Build two wheels (`uv build --wheel`), then on the node:
 
 ```bash
