@@ -46,6 +46,12 @@ jobs:
       - run: uv sync
 
       - run: uv run pytest -n auto --cov=culture_chat --cov-report=xml:coverage.xml --cov-report=term -v
+        env:
+          # the browser tests record which lines of the page's scripts they ran
+          CULTURE_CHAT_JS_COVERAGE: ${{ github.workspace }}/js-coverage
+
+      - name: script coverage of the browser tests, as lcov
+        run: python3 scripts/js_coverage_lcov.py js-coverage js-lcov.info
 
       - name: SonarCloud Scan
         if: env.SONAR_TOKEN != ''

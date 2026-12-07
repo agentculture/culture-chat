@@ -15,7 +15,7 @@ from culture_chat.web.pages import layout
 from culture_chat.web.pages.compaction import LoadView, compaction_main, load_part, marker
 from culture_chat.web.pages.drawing import drawing_link
 from culture_chat.web.pages.layout import Frame, document, head, room_url, thread_url
-from culture_chat.web.pages.parts import composer, hidden, message, run_card
+from culture_chat.web.pages.parts import composer, hidden, may_post, message, run_card
 
 Room = dict[str, Any]
 ROOMS_TITLE = "Rooms"
@@ -33,6 +33,8 @@ def _room_frame(me: str, room: Room, rooms: list[Room], presence: list[dict], vi
         room=room["id"],
         nav=layout.side_nav(rooms, room["id"], presence, me),
         tabs=layout.tabs(room["id"], view if view in ("threads", "runs") else "rooms"),
+        # on the body for the page's script: a question that arrives live gets no answer form
+        data={} if may_post(room) else {"post": POST_READ},
     )
 
 
@@ -127,11 +129,23 @@ def _run_aside(history: History) -> str:
     )
 
 
-def _log_item(event: dict, me: str, history: History) -> str:
+def _closed(event: dict, history: History) -> bool:
+    """Whether the thread an event belongs to (its own, when it is a root) is closed."""
+    return ((event.get("data") or {}).get("thread") or event["id"]) in history.closed
+
+
+def _log_item(event: dict, me: str, history: History, answerable: bool) -> str:
     if event.get("type") == "room.compaction":
         found = history.marker(event["id"])
         return marker(event, found.count, found.resolved)
-    return message(event, me, replies=history.replies[event["id"]], room_view=True)
+    return message(
+        event,
+        me,
+        answerable=answerable,
+        closed=_closed(event, history),
+        replies=history.replies[event["id"]],
+        room_view=True,
+    )
 
 
 def room_page(
@@ -148,24 +162,34 @@ def room_page(
     if history is None:
         return document(frame, f'<main id="main" class="room">{top}{_join_form(room)}</main>')
     top = head(room.get("name", ""), _subtitle(room, members), _back(), drawing_link(room["id"]))
-    items = [_log_item(e, me, history) for e in history.shown()]
+    items = [_log_item(e, me, history, may_post(room)) for e in history.shown()]
     frame.aside = _run_aside(history)
     shown_load = load_part(room["id"], load) if load is not None else ""
     main = (
         f'<main id="main" class="room">{top}{shown_load}{_log(items, "No messages yet.")}'
-        f"{_composer(room)}</main>"
+        f"{_post_slot(room)}</main>"
     )
     return document(frame, main)
 
 
 READ_ONLY = '<p class="closed">You may read this room, not post in it.</p>'
+THREAD_CLOSED = '<p class="closed">This thread is closed: no reply can be posted.</p>'
+POST_WRITE, POST_READ, POST_CLOSED = "write", "read", "closed"
 
 
-def _composer(room: Room, thread: str = "") -> str:
-    """The composer, or a line in its place for a person whose grant is read-only."""
-    if room.get("writable") is False:
-        return READ_ONLY
-    return composer(room["id"], room.get("name", ""), thread=thread)
+def _post_slot(room: Room, thread: str = "", closed: bool = False) -> str:
+    """The composer, or a line in its place: a closed thread, or a read-only grant.
+
+    One element with its state, so the page's script replaces it when the state changed and
+    leaves a composer with a draft alone when it did not.
+    """
+    if closed:
+        state, inner = POST_CLOSED, THREAD_CLOSED
+    elif not may_post(room):
+        state, inner = POST_READ, READ_ONLY
+    else:
+        state, inner = POST_WRITE, composer(room["id"], room.get("name", ""), thread=thread)
+    return f'<div id="post" data-post="{state}">{inner}</div>'
 
 
 def compaction_page(
@@ -187,12 +211,8 @@ def thread_page(
     closed = root in history.closed
     sub = "This thread is closed" if closed else room.get("name", "")
     top = head("Thread", sub, _back(room))
-    items = [message(e, me) for e in history.shown()]
-    end = (
-        '<p class="closed">This thread is closed: no reply can be posted.</p>'
-        if closed
-        else _composer(room, root)
-    )
+    items = [message(e, me, answerable=may_post(room), closed=closed) for e in history.shown()]
+    end = _post_slot(room, root, closed)
     main = f'<main id="main" class="room">{top}{_log(items, "No such thread.")}{end}</main>'
     return document(frame, main)
 
@@ -241,10 +261,15 @@ def runs_page(
     for event in history.shown():
         latest[event["data"]["run"].get("run_id", "")] = event
     cards = []
+
+    def answerable(event: dict) -> bool:
+        return may_post(room) and not _closed(event, history)
+
     for event in reversed(list(latest.values())):
         root = event["data"].get("thread") or event["id"]
         cards.append(
-            f'<li class="run-item">{run_card(event)}<a class="thread-link"'
+            f'<li class="run-item">{run_card(event, answerable=answerable(event))}'
+            '<a class="thread-link"'
             f' href="{esc(thread_url(room["id"], root))}">Open the run\'s thread</a></li>'
         )
     body = (

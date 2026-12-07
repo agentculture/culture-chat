@@ -19,7 +19,7 @@ from typing import Any
 from culture_chat.compact.load import Budget, Load
 from culture_chat.web.html import esc, plain_text
 from culture_chat.web.pages.layout import room_url
-from culture_chat.web.pages.parts import hidden, message, when
+from culture_chat.web.pages.parts import hidden, may_post, message, when
 from culture_chat.web.urlcodec import encode
 
 Event = dict[str, Any]
@@ -145,10 +145,11 @@ def compaction_main(room: dict, me: str, stretch: Any) -> str:
     """The main column of a compaction's page: both texts, one page of the originals in display
     order (``stretch`` is a ``history.Stretch``)."""
     event = stretch.compaction
+    answerable = may_post(room)
     if not stretch.resolved:
         items = f'<p class="empty">{esc(UNRESOLVED)}</p>'
     else:
-        items = "".join(message(e, me) for e in stretch.originals) or (
+        items = "".join(message(e, me, answerable=answerable) for e in stretch.originals) or (
             '<p class="empty">No original message of this stretch is left on this page.</p>'
         )
     count = "1 message" if stretch.count == 1 else f"{stretch.count} messages"

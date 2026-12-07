@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.5] - 2026-12-07
+
+### Fixed
+
+- **An open page now follows a grant that changes.** The composer's place is one element (`#post`, state `write`, `read` or `closed`) that the page's script replaces when it fetches the page again and the state changed; a composer that stays keeps its draft. Before, an open page kept the composer after a grant became read-only, and kept the read-only line after it became writable, until a reload (review of 0.14.4). A thread closed while its page is open loses its composer the same way.
+- **The page fetches itself again when the person comes back to the tab, and when a post is refused** with `not_permitted` or `thread_closed`. A change of grant sends the page no event, so these are how an open page learns of one. Stated limit: a page that stays in front and is never posted from learns of a grant made writable only at its next fetch or a reload.
+- **A reader is shown no answer form on a run's question**, on the room, thread and runs pages and for a question that arrives on the open page. 0.14.4 still drew it; its post was refused.
+- A reader's room page says "Open the thread" under a message nobody answered, not "Reply in a thread".
+- **Text typed and not sent survives a fetch of the page** (`static/js/drafts.js`). A run question's answer form sits inside the message list, which every fetch replaces, so with the fetch on coming back to the tab a half-written answer would have been lost at every tab switch. Each text now goes back into the field of the same id. A text whose field is gone (the grant became read-only, the thread closed, a refused post) is shown read-only in `#unsent` under the page's main column, to be copied.
+- **The Runs page follows a grant that changes and a run that posts.** A fetch now replaces the body of a list page (the rooms, a room's threads, a room's runs), and the open Runs page fetches itself when a run posts in its room. Before, it kept an answer form a reader may not use, and showed a new question only after a reload.
+- **A reader is shown no answer form among a compaction's original messages.** That caller was missed; `message()` and `run_card()` now require `answerable`, so no caller can leave it out.
+- **A question whose thread is closed has no answer form**, on the room, thread and runs pages, and a thread that closes while its page is open loses its composer and its answer form without a reload (the page fetches itself on `thread.close`).
+- A fetch asked for while one is under way is followed by one more, where the second was dropped: a reconnect's fetch could be absorbed by one begun just before it and miss what was posted in between.
+- A fetch answered `401`, `403` or `404` (the grant was removed) loads the address again, where the stale page stayed.
+
+### Changed
+
+- **CI measures which lines of the page's scripts the browser tests run.** With `CULTURE_CHAT_JS_COVERAGE` set to a directory, the test browser records V8's coverage of `culture_chat/web/static/js` (`tests/js_coverage.py`); `scripts/js_coverage_lcov.py` writes one lcov file from it, and the SonarCloud analysis reads it. Before, every changed script line counted as not covered, whatever the browser tests ran. What a page ran before it navigated by itself (a plain form, a reload) is not captured. A line inside a block comment is not a code line, places are counted in UTF-16 units as V8 counts them, and a capture the browser could not give raises a warning.
+
 ## [0.14.4] - 2026-12-07
 
 ### Fixed
