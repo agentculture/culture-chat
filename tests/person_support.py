@@ -171,6 +171,13 @@ class PgProxy:
                 except OSError:
                     pass
 
+    def back(self) -> None:
+        """Postgres answers again, at the same address (after :meth:`stop`)."""
+        with self._lock:
+            self._stopped = False
+            self._listener = socket.create_server(("127.0.0.1", self.port))
+        threading.Thread(target=self._accept, daemon=True).start()
+
     def stop(self) -> None:
         """Postgres as the node sees it is gone: nothing listens, every connection is cut."""
         with self._lock:

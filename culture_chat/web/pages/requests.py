@@ -29,6 +29,7 @@ _NEXT = re.compile(
 _TEXTS = {
     "not_approved": "This person may not use the chat now.",
     "node_unavailable": "The chat node did not answer. Try again in a moment.",
+    "database_unavailable": "The chat's database did not answer. Try again in a moment.",
     "not_permitted": "This is not allowed here.",
     "not_member": "Join the room first.",
     "thread_closed": "This thread is closed.",

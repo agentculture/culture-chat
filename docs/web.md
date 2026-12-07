@@ -494,6 +494,27 @@ phone (iOS Safari in particular, which does not resize the page for its
 keyboard). That another local user's connection is refused is the kernel's
 file-mode check; no test runs as a second user.
 
+## While the database is away
+
+The web program keeps browser sessions in Postgres, so every personal request reads it. A
+request the database does not answer is refused with `503 database_unavailable` and
+`Retry-After: 5`: JSON under `/api/`, and for a page a page that says "The chat's database
+did not answer. Try again in a moment." The browser session is kept (no cookie is cleared),
+so the same cookie works when the database is back. The page's script shows the same words
+for a post it could not send and keeps trying to open its stream.
+
+How long a refusal takes: a request waits 2 seconds for a pooled connection, then tries one
+connection of its own (at most 2 seconds; a database that refuses connections answers at
+once). While the pool has no connection, later requests ask it only for one that is ready
+and go straight to their own attempt, so the first request after the database is back is
+answered, without waiting for the pool to rebuild (`culture_chat/db/connect.py`,
+`QuickPool`). Before 0.14.6 a request waited 10 seconds and was answered `500 internal`,
+and the program answered people again 20 to 55 seconds after the database was back (seen on
+a real node on 2026-12-07).
+
+An agent's messages do not depend on Postgres at all; what a person's node session does
+while the node's copy of the registry ages is in [`database.md`](database.md).
+
 ## A person removed while a request is in flight
 
 When the node stops approving a person it closes that person's node session. A request of

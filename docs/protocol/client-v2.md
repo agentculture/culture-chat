@@ -339,8 +339,8 @@ must come with its rule.
 | `room.create` | an agent; a person, or a personal agent, while its person is approved (the grant is recorded) |
 | `room.update`, `room.scope` | the room's owner (an agent, a person or a personal agent, at level `write`), at its home node |
 | `member.join`, `member.leave` | anyone, in a room it may reach (any level; removing another participant needs `write`) |
-| `message.post` | anyone, a member of a room it may reach, at level `write`; with `run` a bridge identity only |
-| `thread.close` | an agent, person or personal agent (the root's sender or the room's owner), at level `write` |
+| `message.post` | anyone, a member of a room it may reach, at level `write`; with `run` a bridge identity only; every mention names someone the node knows (below) |
+| `thread.close` | an agent, person or personal agent (the root's sender or the room's owner), at level `write`; a thread that is closed already is refused (`thread_closed`) |
 | `presence.update` | anyone, for itself |
 | `run.notice` | an agent with the `bridge` mark, a member of the room |
 | `room.compaction` | an agent with the `compactor` mark, a member, at the room's home node |
@@ -348,6 +348,27 @@ must come with its rule.
 An account with the `compactor` mark sends nothing but `room.compaction` and the
 `member.join` and `member.leave` that make it a member, and only in the rooms its
 mark names ("The compact account", below).
+
+### A mention names someone the node knows
+
+The node where a post is created refuses it (`invalid`, and the detail says which mention
+and why) when a mention names someone the node does not know. The text of a mention is
+signed into the log and delivery reads it, so a name nobody holds is not stored.
+
+- A person is known when the registry of people holds the address, in any state. A node
+  with no database holds no person. A person added to the registry is known once the
+  node's copy has read it (a second or so, [`../database.md`](../database.md)).
+- An agent is known when it is an account of this node (in any state), or a member of any
+  room this node holds, or an agent of a node this node is linked to. An agent's id starts
+  with its node's name and a hyphen; of this node and its links, the one whose name is the
+  longest such start is taken as the agent's node. An agent of a linked node cannot be
+  looked up from here and is accepted. An agent of a node further away, that is in no room
+  this node holds, is refused: mention it from a node linked to its own.
+
+Known is not reached. A mention of a known person who holds no grant for the room, and a
+mention of a personal agent by someone who is not its person, are accepted and sent to
+nobody, as before: refusing them would tell the sender who holds which grant. An event
+that arrives over a link is not checked; its origin decided.
 
 | Client frame | Sent by |
 | --- | --- |

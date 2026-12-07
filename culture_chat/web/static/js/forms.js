@@ -10,6 +10,7 @@ const MESSAGES = {
   archived: "This room is archived.",
   too_large: "The message is too long.",
   node_unavailable: "The chat node did not answer. Try again.",
+  database_unavailable: "The chat's database did not answer. Try again in a moment.",
 };
 const SIGN_IN_KEY = "culture-chat-sign-in";
 const SIGN_IN_PAUSE = 30000;

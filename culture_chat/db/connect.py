@@ -9,13 +9,14 @@ bounded wait for a free one. Pool sizes are not chosen yet (the spec leaves them
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import ExitStack, contextmanager
 from typing import Any
 
 import psycopg
-from psycopg_pool import ConnectionPool
+from psycopg_pool import ConnectionPool, PoolTimeout
 
-from culture_chat.db import DSN_ENV, DatabaseError, NotReady
+from culture_chat.db import DSN_ENV, DatabaseError, NotReady, Unavailable
 from culture_chat.service.redact import redact
 
 CONNECT_TIMEOUT = 10  # seconds, for one connection attempt
@@ -171,3 +172,50 @@ def open_pool(dsn: str, *, min_size: int = 1, max_size: int = 4) -> ConnectionPo
         kwargs={"connect_timeout": CONNECT_TIMEOUT},
         open=True,
     )
+
+
+#: Seconds a request waits for a pooled connection before the database is taken as away.
+QUICK_WAIT = 2.0
+#: The same wait while the database is taken as away: only a connection that is ready now.
+AWAY_WAIT = 0.05
+#: Seconds for the one connection tried past the pool (libpq takes no less than 2).
+DIRECT_TIMEOUT = 2
+
+
+class QuickPool:
+    """A pool for a program that answers people: a database that is away costs a request about
+    two seconds, not the pool's whole wait, and the first request after it is back is answered.
+
+    A pool whose connections all broke makes new ones with a growing pause between attempts,
+    so for a while after the database is back it still has none (seen on a real node: 20 to
+    55 seconds). So when the pool gives no connection within :data:`QUICK_WAIT`, one connection
+    is opened past it for this request, and until the pool gives one again each request asks
+    the pool only for a connection that is ready now. A request the database does not answer
+    raises :class:`~culture_chat.db.Unavailable`, whose text holds no address.
+    """
+
+    def __init__(self, dsn: str, pool: ConnectionPool, wait: float = QUICK_WAIT):
+        self._dsn, self._pool, self._wait = dsn, pool, wait
+        self.away = False
+
+    def close(self) -> None:
+        self._pool.close()
+
+    def _acquire(self, stack: ExitStack) -> psycopg.Connection:
+        try:
+            wait = AWAY_WAIT if self.away else self._wait
+            conn = stack.enter_context(self._pool.connection(timeout=wait))
+            self.away = False
+            return conn
+        except PoolTimeout:
+            self.away = True
+        return stack.enter_context(psycopg.connect(self._dsn, connect_timeout=DIRECT_TIMEOUT))
+
+    @contextmanager
+    def connection(self) -> Iterator[psycopg.Connection]:
+        """A connection for one piece of work, committed and given back at the end."""
+        try:
+            with ExitStack() as stack:
+                yield self._acquire(stack)
+        except psycopg.OperationalError:
+            raise Unavailable("the chat database did not answer") from None

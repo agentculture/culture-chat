@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from culture_chat.aio_client import AsyncSession, NodeError
+from culture_chat.db import Unavailable
 from culture_chat.web import guard, weblog
 from culture_chat.web.compaction import Compaction
 from culture_chat.web.config import WebConfig
@@ -40,6 +41,8 @@ from culture_chat.web.sessions import Session
 #: hello, ``not_permitted`` means the web account lost its mark: no person can be signed in.
 NOT_APPROVED = ("unauthenticated", "suspended")
 #: How the node's refusal of a request maps onto an HTTP status.
+#: Seconds a browser is told to wait after ``database_unavailable``.
+DATABASE_RETRY = 5
 NODE_STATUS = {
     "not_permitted": 403,
     "unknown_room": 404,
@@ -109,6 +112,19 @@ class Context:
         return refusal(NODE_STATUS.get(err.code, 403), err.code)
 
 
+def database_refusal(path: str) -> Response:
+    """``503 database_unavailable``: JSON for the API, a page a person can read otherwise."""
+    refused = refusal(
+        503, "database_unavailable", "the chat's database did not answer; try again in a moment"
+    )
+    refused.headers.append(("Retry-After", str(DATABASE_RETRY)))
+    if path.startswith("/api/"):
+        return refused
+    from culture_chat.web.pages.requests import as_page
+
+    return as_page(refused)
+
+
 def find_routes() -> list[Route]:
     """Every ``ROUTES`` of every module of ``culture_chat.web.routes``."""
     from culture_chat.web import routes
@@ -168,6 +184,8 @@ class App:
                 result = await result
         except Refused as refused:
             result = refused.response
+        except Unavailable:  # the database is away: said at once, and the browser session stays
+            result = database_refusal(request.path)
         if isinstance(result, Response):
             result.headers.extend(ctx.headers)
         else:
