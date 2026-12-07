@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import argparse
 
+from culture_chat.cli._numbers import seconds
 from culture_chat.cli._service_ctx import SETTLE
+
+#: The most seconds ``--settle`` waits.
+MAX_SETTLE = 600.0
 
 
 def common(p: argparse.ArgumentParser, *, applies: bool = True) -> argparse.ArgumentParser:
@@ -25,9 +29,12 @@ def common(p: argparse.ArgumentParser, *, applies: bool = True) -> argparse.Argu
 def settle(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
     p.add_argument(
         "--settle",
-        type=float,
+        type=seconds(low=0, high=MAX_SETTLE),
         default=SETTLE,
-        help=f"Seconds to wait after start before 'is-active' (default {SETTLE:g}).",
+        help=(
+            f"Seconds to wait after start before 'is-active', 0 to {MAX_SETTLE:g} "
+            f"(default {SETTLE:g})."
+        ),
     )
     return p
 

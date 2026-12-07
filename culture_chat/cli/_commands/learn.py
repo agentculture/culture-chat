@@ -34,6 +34,11 @@ Chat (the node and its local clients)
 -------------------------------------
 {chat}
 
+With no arguments
+-----------------
+  culture-chat with no arguments prints its usage to stdout and exits 0, as a
+  bare noun (culture-chat rooms) prints its verbs and exits 0.
+
 Machine-readable output
 -----------------------
 Every command supports --json. Errors in JSON mode emit
@@ -50,6 +55,12 @@ More detail
 -----------
   culture-chat explain culture-chat
 """
+
+
+_NO_ARGUMENTS = (
+    "culture-chat with no arguments prints its usage to stdout and exits 0, as a bare noun "
+    "(culture-chat rooms) prints its verbs and exits 0."
+)
 
 
 def _chat_lines() -> str:
@@ -79,6 +90,7 @@ def _as_json_payload() -> dict[str, object]:
             "1": "user-input error",
             "2": "environment/setup error",
         },
+        "no_arguments": _NO_ARGUMENTS,
         "json_support": True,
         "explain_pointer": "culture-chat explain <path>",
     }
