@@ -153,9 +153,19 @@ def room_page(
     shown_load = load_part(room["id"], load) if load is not None else ""
     main = (
         f'<main id="main" class="room">{top}{shown_load}{_log(items, "No messages yet.")}'
-        f'{composer(room["id"], room.get("name", ""))}</main>'
+        f"{_composer(room)}</main>"
     )
     return document(frame, main)
+
+
+READ_ONLY = '<p class="closed">You may read this room, not post in it.</p>'
+
+
+def _composer(room: Room, thread: str = "") -> str:
+    """The composer, or a line in its place for a person whose grant is read-only."""
+    if room.get("writable") is False:
+        return READ_ONLY
+    return composer(room["id"], room.get("name", ""), thread=thread)
 
 
 def compaction_page(
@@ -181,7 +191,7 @@ def thread_page(
     end = (
         '<p class="closed">This thread is closed: no reply can be posted.</p>'
         if closed
-        else composer(room["id"], room.get("name", ""), thread=root)
+        else _composer(room, root)
     )
     main = f'<main id="main" class="room">{top}{_log(items, "No such thread.")}{end}</main>'
     return document(frame, main)
