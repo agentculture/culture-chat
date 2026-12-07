@@ -188,6 +188,8 @@ DIRECT_TIMEOUT = 2
 #: did not answer: a server that keeps the socket open and says nothing holds no request.
 CHECK_DEADLINE = 2.0
 WORK_DEADLINE = 5.0
+#: What a request is told when the database did not answer it: no address, no reason.
+NO_ANSWER = "the chat database did not answer"
 #: Connections open past the pool at one time. A request that would need one more is refused.
 DIRECT_MOST = 2
 
@@ -268,13 +270,13 @@ class QuickPool:
     def _own(self, stack: ExitStack) -> psycopg.Connection:
         """A connection past the pool, for this request only."""
         if not self._direct.acquire(blocking=False):
-            raise Unavailable("the chat database did not answer")
+            raise Unavailable(NO_ANSWER)
         stack.callback(self._direct.release)
         try:
             conn = psycopg.connect(self._dsn, connect_timeout=DIRECT_TIMEOUT)
         except psycopg.OperationalError:
             self.away = True
-            raise Unavailable("the chat database did not answer") from None
+            raise Unavailable(NO_ANSWER) from None
         self.away = False
         return stack.enter_context(conn)
 
@@ -299,5 +301,5 @@ class QuickPool:
                     raise
         except psycopg.OperationalError:
             if lost:
-                raise Unavailable("the chat database did not answer") from None
+                raise Unavailable(NO_ANSWER) from None
             raise
