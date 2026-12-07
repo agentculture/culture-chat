@@ -379,7 +379,8 @@ stylesheet raises the script's own 32-pixel controls).
   applies the grants and membership. Only the ids of the `message.post` events it
   returned are looked up in `vectors` (`message_id = ANY(...)`, and only the
   rows of the model `<state>/embed.json` names, read again for each answer;
-  `gemma2-embed` when the file is missing or its `model` cannot be used;
+  `gemma2-embed` when the file is missing, the model read last while the file
+  is there and cannot be used;
   [`embed.md`](embed.md), "The model"), so a room without a grant gives none (the node's refusal,
   `403 not_permitted`, is passed on) and neither does a vector filed under a room
   for a message the node did not return. The answer is

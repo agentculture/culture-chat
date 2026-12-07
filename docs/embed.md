@@ -146,7 +146,15 @@ and are never drawn together ([`web.md`](web.md), "The drawing"). When the embed
 program runs with `--config` naming another file, the web program does not see
 that file: keep the model in `<state>/embed.json`.
 
-**When the model changes.** The `vectors` table keeps one vector per message id,
+**When the model changes.** Restart the embed program (its unit) right after
+changing `model`: it reads `embed.json` once, at its start, while the web program
+reads it for each answer. Until the restart the page draws the new model's
+vectors and the program still writes the old model's, and the messages embedded
+in between are never drawn and never embedded again. While the file is there
+and cannot be used (half written, not JSON, a bad name), the web program keeps
+the model it read last.
+
+The `vectors` table keeps one vector per message id,
 whatever its model. So after a change of `model`:
 
 - the messages embedded before keep their vector of the old model; they are not

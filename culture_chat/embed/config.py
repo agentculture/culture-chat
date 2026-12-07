@@ -119,16 +119,18 @@ def parse(data: object) -> EmbedConfig:
     return EmbedConfig(loopback(data.get("gateway")), float(interval), model, prompt)
 
 
+class MissingConfig(ConfigError):
+    """The file is not there (the other errors say the file is there and cannot be used)."""
+
+
 def _read(path: Path) -> object:
     try:
-        text = path.read_text(encoding="utf-8")
+        return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        raise ConfigError(f"{path} is missing: it names the gateway's loopback address") from None
+        raise MissingConfig(f"{path} is missing: it names the gateway's loopback address") from None
     except OSError as err:
         raise ConfigError(f"{path} cannot be read: {err.strerror or err}") from None
-    try:
-        return json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):  # not UTF-8, not JSON, or nested too deep to parse
         raise ConfigError(f"{path} is not JSON") from None
 
 
@@ -137,12 +139,20 @@ def load(path: Path) -> EmbedConfig:
     return parse(_read(path))
 
 
-def model_of(path: Path) -> str:
-    """The model named in ``path``, for the web program: :data:`MODEL` when the file is missing
-    or its model part cannot be used (the embed program itself refuses such a file at its start,
-    exit 1). Only ``model`` and ``prompt_name`` are looked at, as the page needs no gateway."""
+def model_of(path: Path, held: str = MODEL) -> str:
+    """The model named in ``path``, for the web program. :data:`MODEL` when the file is missing.
+    ``held`` when the file is there and its model part cannot be used (not JSON, half written,
+    a bad name; the embed program itself refuses such a file at its start, exit 1): the caller
+    passes the model it read last, so a file caught while it is being written does not move the
+    drawing to another model and back. Only ``model`` and ``prompt_name`` are looked at, as the
+    page needs no gateway. Never raises."""
     try:
         data = _read(path)
-        return model_part(data)[0] if isinstance(data, dict) else MODEL
-    except ConfigError:
+    except MissingConfig:
         return MODEL
+    except ConfigError:
+        return held
+    try:
+        return model_part(data)[0] if isinstance(data, dict) else held
+    except ConfigError:
+        return held

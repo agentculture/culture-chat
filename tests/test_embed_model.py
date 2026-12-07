@@ -21,6 +21,7 @@ from culture_chat.embed.config import (
     MODEL,
     PROMPT_NAME,
     ConfigError,
+    load,
     model_of,
     parse,
 )
@@ -132,3 +133,33 @@ def test_status_without_a_model_says_none(tmp_path: Path) -> None:
     doc = {"waiting": 0, "holding": False, "failing": None}
     files.write(tmp_path, files.EMBED_FILE, dict(doc, progress_at=time.time(), progress_within=60))
     assert KEY not in report.lines(report.collect(tmp_path))[1]
+
+
+UNUSABLE = [
+    b"not json",
+    b"[1, 2]",
+    b"\xff\xfe{}",
+    b"[" * 100_000 + b"]" * 100_000,
+    json.dumps({KEY: "two words"}).encode(),
+]
+
+
+@pytest.mark.parametrize("raw", UNUSABLE)
+def test_the_web_keeps_the_model_it_read_last_while_the_file_cannot_be_used(
+    tmp_path: Path, raw: bytes
+) -> None:
+    path = tmp_path / EMBED_JSON
+    path.write_bytes(raw)
+    assert model_of(path, OTHER) == OTHER
+
+
+def test_the_web_takes_the_default_when_the_file_is_gone(tmp_path: Path) -> None:
+    assert model_of(tmp_path / EMBED_JSON, OTHER) == MODEL
+
+
+@pytest.mark.parametrize("raw", UNUSABLE[:4])
+def test_the_embed_program_refuses_a_file_that_is_not_json(tmp_path: Path, raw: bytes) -> None:
+    path = tmp_path / EMBED_JSON
+    path.write_bytes(raw)
+    with pytest.raises(ConfigError):
+        load(path)

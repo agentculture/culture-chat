@@ -13,7 +13,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- **The drawing reads the configured model.** The web program reads the model from the same `<state>/embed.json` (`gemma2-embed` when the file is missing or its `model` cannot be used); `/api/vectors` gives only that model's vectors and names it in `model`, and the drawing page names it. Vectors of two models are never drawn together: an open page that sees the model change reads the drawing again from the start.
+- **The drawing reads the configured model.** The web program reads the model from the same `<state>/embed.json` (`gemma2-embed` when the file is missing; the model it read last while the file is there and cannot be used); `/api/vectors` gives only that model's vectors and names it in `model`, and the drawing page names it. Vectors of two models are never drawn together: an open page that sees the model change reads the drawing again from the start.
 - Stated limit: the `vectors` table keeps one vector per message id, so after a change of model the messages embedded before keep their old vector, are not embedded again, and are not drawn (`docs/embed.md`, "The model"). Embedding them again is not built (planned).
 - `docs/embed.md` and `culture_chat/embed/gateway.py`: the embedding request was answered by a real gateway (lobes model gateway 0.99.0) with 256 numbers for `gemma2-embed` with `document`, and for `Qwen/Qwen3-Embedding-0.6B` with and without `prompt_name`. The program itself against a real gateway is still NOT VERIFIED.
 

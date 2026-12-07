@@ -24,8 +24,9 @@ after that row, so every answer that has rows moves the cursor on. At most :data
 go in one answer (``more`` says when there are others).
 
 Only the vectors of one model are read: the model named in the embed program's
-``<state>/embed.json`` (``embed.config.model_of``; ``gemma2-embed`` when the file is missing or its
-model cannot be used), read again for each answer. Vectors of two models are two different spaces
+``<state>/embed.json`` (``embed.config.model_of``; ``gemma2-embed`` when the file is missing, the
+model read last while it cannot be used), read again for each answer. Vectors of two models are
+two different spaces
 and are never drawn together: after a change of model, the vectors written under the old name are
 not drawn (and not embedded again; ``docs/embed.md``).
 """
@@ -162,10 +163,19 @@ async def visible_messages(people: Any, email: str, room: str, seen: Seen) -> No
     seen.position = max(after, head if isinstance(head, int) else after)
 
 
+#: The model each ``embed.json`` named when it was last usable (``model_of``'s ``held``).
+_HELD: dict[Path, str] = {}
+
+
 async def configured_model(embed_config: Path | None) -> str:
     """The model whose vectors are drawn: the one ``embed_config`` names, read off the loop;
-    :data:`MODEL` without a file."""
-    return MODEL if embed_config is None else await asyncio.to_thread(model_of, embed_config)
+    :data:`MODEL` without a file, and the model read last while the file cannot be used."""
+    if embed_config is None:
+        return MODEL
+    held = _HELD.get(embed_config, MODEL)
+    model = await asyncio.to_thread(model_of, embed_config, held)
+    _HELD[embed_config] = model
+    return model
 
 
 class VectorReader:
