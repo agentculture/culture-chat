@@ -33,6 +33,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from culture_chat.server import mentions
 from culture_chat.server.accounts import UNUSABLE_OWNER, AccountsFileError
 from culture_chat.server.rules import AGENT, GUEST, PERSON, PERSONAL, Asker
 
@@ -189,6 +190,7 @@ def asker(session: Session) -> Asker:
         (lambda: creator(session) is not None) if not agent else _no,
         limit.send_ok if limit is not None else None,
         (lambda: _embed_now(session)) if agent else _no,
+        mentions.problem_for(session),
     )
 
 

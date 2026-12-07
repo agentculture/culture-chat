@@ -103,6 +103,9 @@ class Asker:
     #: The embed mark, read now: such an account sends no event (``EMBED_FRAMES``), also when the
     #: mark was set after its session opened.
     is_embed: Callable[[], bool] = _no
+    #: Why a mention is refused, or ``None`` when it names someone the node knows
+    #: (``mentions.problem_for``); ``None`` here checks nothing (a rule test without a server).
+    mention_problem: Callable[[dict[str, Any]], str | None] | None = None
 
 
 def check(
@@ -198,6 +201,13 @@ def _check_close(ask: _Ask) -> None:
     root = _message_in(ask.store, ask.data["thread"], ask.room["id"], "thread")
     if root["sender"] != ask.sender and ask.room["owner"] != ask.sender:
         raise Refusal("not_permitted", "only the root's sender or the room's owner closes it")
+    _thread_open(ask.store, ask.data["thread"], "the thread is already closed")
+
+
+def _thread_open(store: Store, thread_id: str, why: str = "the thread is closed") -> None:
+    thread = store.thread(thread_id)
+    if thread and thread.get("closed_event"):
+        raise Refusal("thread_closed", why)
 
 
 def _check_create(ask: _Ask) -> None:
@@ -227,9 +237,7 @@ def _check_notice(ask: _Ask) -> None:
     _member_of_open_room(ask)
     _message_in(ask.store, ask.data["thread"], ask.room["id"], "thread")
     _message_in(ask.store, ask.data["reply_to"], ask.room["id"], "reply_to")
-    thread = ask.store.thread(ask.data["thread"])
-    if thread and thread.get("closed_event"):
-        raise Refusal("thread_closed", "the thread is closed")
+    _thread_open(ask.store, ask.data["thread"])
 
 
 def _check_compaction(ask: _Ask) -> None:
@@ -260,9 +268,11 @@ def _check_post(ask: _Ask) -> None:
         _message_in(store, data["reply_to"], room["id"], "reply_to")
     if "thread" in data:
         _message_in(store, data["thread"], room["id"], "thread")
-        thread = store.thread(data["thread"])
-        if thread and thread.get("closed_event"):
-            raise Refusal("thread_closed", "the thread is closed")
+        _thread_open(store, data["thread"])
+    for mention in data.get("mentions", []) if ask.asker.mention_problem else []:
+        wrong = ask.asker.mention_problem(mention)
+        if wrong:
+            raise Refusal("invalid", wrong)
 
 
 class Rule(NamedTuple):
