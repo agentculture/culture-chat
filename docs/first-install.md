@@ -37,7 +37,7 @@ CLI before any release exists. A throwaway virtual environment is enough:
 
 ```bash
 python3 -m venv "$HOME/cc"
-"$HOME/cc/bin/pip" install ./culture_chat-0.14.6-py3-none-any.whl
+"$HOME/cc/bin/pip" install ./culture_chat-<version>-py3-none-any.whl
 alias culture-chat="$HOME/cc/bin/culture-chat"
 ```
 
@@ -110,18 +110,18 @@ CULTURE_CHAT_PG_DSN=host=<database host> port=5432 dbname=chat user=chat_web_log
 Remove the secret's first file once `web.env` holds it. `web.json` in the state
 directory names the host name people will open, and nothing else for now:
 `{"public_name": "<host name>"}`. Without a `proof` in it, sign-in is off: the
-program answers `/health` and refuses every other route: `403 sign_in_off`
-for a request that carries the configured host name, `403 wrong_host` for any
-other.
+program answers `/health` and its static files, and refuses every page and
+every API route: `403 sign_in_off` for a request that carries the configured
+host name, `403 wrong_host` for any other.
 Turning sign-in on is in [`web.md`](web.md), "Sign-in".
 
 ## 5. Install, start at boot, start
 
 ```bash
 culture-chat service install --node thor --without-bridge --database --with-web \
-  --wheel ./culture_chat-0.14.6-py3-none-any.whl          # a dry run: read the steps
+  --wheel ./culture_chat-<version>-py3-none-any.whl          # a dry run: read the steps
 culture-chat service install --node thor --without-bridge --database --with-web \
-  --wheel ./culture_chat-0.14.6-py3-none-any.whl --apply
+  --wheel ./culture_chat-<version>-py3-none-any.whl --apply
 loginctl show-user "$USER" -p Linger                 # Linger=yes: nothing to do
 loginctl enable-linger "$USER"                       # refused: sudo loginctl enable-linger "$USER"
 culture-chat service start --node thor --apply
@@ -174,6 +174,7 @@ systemctl --user kill --kill-whom=main -s KILL culture-chat-server-thor.service
 sleep 15; culture-chat service status --node thor
 ```
 
-(On systemd older than 252 the option is `--kill-who=main`. Without it, the
-command may exit 1 on a machine where the unit has no other process to signal,
-although the node was killed and started again.)
+On systemd older than 252 the option is spelled `--kill-who=main` (NOT
+VERIFIED: only a newer systemd was tried). Leave the option in: without it,
+the command exited 1 on the machine this page was tried on, although the node
+was killed and started again.

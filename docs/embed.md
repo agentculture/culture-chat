@@ -140,8 +140,10 @@ database's column.
 
 Each vector is written with the name of the model that made it (`model` in the
 `vectors` table). The web program reads the same `<state>/embed.json` and draws
-only the vectors of the model it names (`gemma2-embed` when the file is missing
-or its `model` cannot be used): vectors of two models are two different spaces
+only the vectors of the model it names (`gemma2-embed` when the file is
+missing; the model it read last while the file is there and cannot be used,
+which is `gemma2-embed` too when the web program has read no usable file since
+it started): vectors of two models are two different spaces
 and are never drawn together ([`web.md`](web.md), "The drawing"). When the embed
 program runs with `--config` naming another file, the web program does not see
 that file: keep the model in `<state>/embed.json`.
@@ -152,7 +154,9 @@ reads it for each answer. Until the restart the page draws the new model's
 vectors and the program still writes the old model's, and the messages embedded
 in between are never drawn and never embedded again. While the file is there
 and cannot be used (half written, not JSON, a bad name), the web program keeps
-the model it read last.
+the model it read last. It remembers that model only while it runs: a web
+program started while the file cannot be used draws `gemma2-embed` until the
+file can be read.
 
 The `vectors` table keeps one vector per message id,
 whatever its model. So after a change of `model`:

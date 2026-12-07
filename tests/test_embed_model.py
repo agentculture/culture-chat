@@ -1,12 +1,13 @@
 """The embedding model is a setting of the node: ``model`` and ``prompt_name`` in ``embed.json``.
 
 The embed program sends the configured model and prompt name (no ``prompt_name`` field when it is
-``null``), the web program reads the same file's model (the default when the file is missing or
-its model cannot be used), and ``status`` names the model the program said it asks for.
+``null``), the web program reads the same file's model (the default when the file is missing, the
+model it read last while the file cannot be used), and ``status`` names the model the program said it asks for.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import time
@@ -26,6 +27,7 @@ from culture_chat.embed.config import (
     parse,
 )
 from culture_chat.observe import files, report
+from culture_chat.web.vectors import configured_model
 from tests.embed_support import stand_in
 
 GATEWAY = "http://127.0.0.1:4000"
@@ -137,14 +139,15 @@ def test_status_without_a_model_says_none(tmp_path: Path) -> None:
 
 UNUSABLE = [
     b"not json",
-    b"[1, 2]",
     b"\xff\xfe{}",
     b"[" * 100_000 + b"]" * 100_000,
+    b"[1, 2]",
     json.dumps({KEY: "two words"}).encode(),
 ]
+UNUSABLE_IDS = ["not-json", "not-utf8", "nested-too-deep", "a-list", "a-bad-name"]
 
 
-@pytest.mark.parametrize("raw", UNUSABLE)
+@pytest.mark.parametrize("raw", UNUSABLE, ids=UNUSABLE_IDS)
 def test_the_web_keeps_the_model_it_read_last_while_the_file_cannot_be_used(
     tmp_path: Path, raw: bytes
 ) -> None:
@@ -157,9 +160,26 @@ def test_the_web_takes_the_default_when_the_file_is_gone(tmp_path: Path) -> None
     assert model_of(tmp_path / EMBED_JSON, OTHER) == MODEL
 
 
-@pytest.mark.parametrize("raw", UNUSABLE[:4])
+@pytest.mark.parametrize("raw", UNUSABLE[:3], ids=UNUSABLE_IDS[:3])
 def test_the_embed_program_refuses_a_file_that_is_not_json(tmp_path: Path, raw: bytes) -> None:
     path = tmp_path / EMBED_JSON
     path.write_bytes(raw)
-    with pytest.raises(ConfigError):
+    with pytest.raises(ConfigError, match="is not JSON"):
         load(path)
+
+
+def test_the_web_program_keeps_the_last_model_through_an_unusable_file(tmp_path: Path) -> None:
+    path = tmp_path / EMBED_JSON
+    path.write_text(json.dumps({KEY: OTHER}))
+    first = asyncio.run(configured_model(path))
+    path.write_text("{")  # caught half written
+    held = asyncio.run(configured_model(path))
+    path.unlink()
+    gone = asyncio.run(configured_model(path))
+    assert [first, held, gone] == [OTHER, OTHER, MODEL]
+
+
+def test_the_web_program_started_on_an_unusable_file_draws_the_default(tmp_path: Path) -> None:
+    path = tmp_path / EMBED_JSON
+    path.write_text("{")
+    assert asyncio.run(configured_model(path)) == MODEL
