@@ -1,8 +1,9 @@
 """The embedding model is a setting of the node: ``model`` and ``prompt_name`` in ``embed.json``.
 
 The embed program sends the configured model and prompt name (no ``prompt_name`` field when it is
-``null``), the web program reads the same file's model (the default when the file is missing, the
-model it read last while the file cannot be used), and ``status`` names the model the program said it asks for.
+``null``). The web program reads the same file's model: the default when the file is missing, the
+model it read last while the file cannot be used. ``status`` names the model the program said it
+asks for.
 """
 
 from __future__ import annotations
