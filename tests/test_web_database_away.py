@@ -18,6 +18,11 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+import pytest
+
+from culture_chat.db import Unavailable
+from culture_chat.db.connect import QuickPool, open_pool
+from culture_chat.web.app import database_refusal
 from tests.db_roles_support import WEB_ROLE, login_as
 from tests.page_support import page
 from tests.person_support import ANN, PgProxy, add_person, person_node, upstream_of
@@ -81,3 +86,51 @@ def test_the_first_request_after_the_database_is_back_is_answered(pg_conn, pg_ds
         assert resp.status == 200, resp.body  # the same cookie: the session was kept
         assert took < SOON
         assert call(web, "GET", "/api/me", ANN, cookie).status == 200
+
+
+def test_the_quick_pool_goes_past_a_pool_that_has_no_connection(pg_dsn) -> None:
+    proxy = PgProxy(*upstream_of(pg_dsn))
+    pool = QuickPool(proxy.dsn(pg_dsn), open_pool(proxy.dsn(pg_dsn), min_size=1, max_size=2), 0.5)
+    try:
+        with pool.connection() as conn:
+            assert conn.execute("SELECT 1").fetchone() == (1,)
+        assert pool.away is False
+        proxy.stop()
+        entering = pool.connection()
+        with pytest.raises(Unavailable) as refused:
+            entering.__enter__()
+        assert str(refused.value) == "the chat database did not answer"  # no address in it
+        assert pool.away is True
+        proxy.back()
+        with pool.connection() as conn:  # the pool may still be without one: answered anyway
+            assert conn.execute("SELECT 2").fetchone() == (2,)
+    finally:
+        pool.close()
+        proxy.stop()
+
+
+def _ask_after_the_stop(pool: QuickPool, proxy: PgProxy) -> None:
+    with pool.connection() as conn:
+        proxy.stop()
+        conn.execute("SELECT 1")
+
+
+def test_a_statement_the_database_drops_is_unavailable_not_a_fault(pg_dsn) -> None:
+    proxy = PgProxy(*upstream_of(pg_dsn))
+    pool = QuickPool(proxy.dsn(pg_dsn), open_pool(proxy.dsn(pg_dsn), min_size=1, max_size=2), 0.5)
+    try:
+        with pytest.raises(Unavailable):
+            _ask_after_the_stop(pool, proxy)
+    finally:
+        pool.close()
+
+
+def test_the_refusal_is_json_for_the_api_and_a_page_otherwise() -> None:
+    api = database_refusal("/api/rooms")
+    assert api.status == 503
+    assert json.loads(api.body)["error"] == "database_unavailable"
+    assert ("Retry-After", "5") in api.headers
+    shown = database_refusal("/room")
+    assert shown.status == 503
+    assert ("Retry-After", "5") in shown.headers
+    assert b"database did not answer" in shown.body
