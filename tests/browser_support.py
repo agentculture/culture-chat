@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from tests import js_coverage
 from tests.page_proxy import EVENTS_PATH, PageProxy
 from tests.web_support import PAGE
 
@@ -103,6 +104,7 @@ class Browser:
         self.session = attached["sessionId"]
         for domain in ("Page.enable", "Runtime.enable", "Log.enable"):
             self.call(domain)
+        js_coverage.start(self)
 
     def _send(self, message: dict[str, Any]) -> None:
         os.write(self._to_child, json.dumps(message).encode() + b"\0")
@@ -163,6 +165,7 @@ class Browser:
         most :data:`REOPEN` times. Nothing else is retried."""
         for _ in range(REOPEN + 1):
             self.events = [e for e in self.events if e.get("method") != "Page.loadEventFired"]
+            js_coverage.take(self)  # what the page shown ran, before it is replaced
             self.call("Page.navigate", {"url": url})
             self.wait_event("Page.loadEventFired")
             if not self.eval(_LOST_A_RESOURCE):
@@ -224,6 +227,7 @@ class Browser:
         return [text for text in found if NETWORK_CHANGED not in text]  # the host's, see open()
 
     def close(self) -> None:
+        js_coverage.take(self)
         try:
             self._send({"id": 0, "method": "Browser.close"})
         except OSError:

@@ -14,6 +14,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **A reader is shown no answer form on a run's question**, on the room, thread and runs pages and for a question that arrives on the open page. 0.14.4 still drew it; its post was refused.
 - A reader's room page says "Open the thread" under a message nobody answered, not "Reply in a thread".
 
+### Changed
+
+- **CI measures which lines of the page's scripts the browser tests run.** With `CULTURE_CHAT_JS_COVERAGE` set to a directory, the test browser records V8's coverage of `culture_chat/web/static/js` (`tests/js_coverage.py`); `scripts/js_coverage_lcov.py` writes one lcov file from it, and the SonarCloud analysis reads it. Before, every changed script line counted as not covered, whatever the browser tests ran. What a page ran before it navigated by itself (a plain form, a reload) is not captured.
+
 ## [0.14.4] - 2026-12-07
 
 ### Fixed

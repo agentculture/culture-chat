@@ -252,3 +252,18 @@ def test_a_person_with_a_read_only_grant_is_shown_no_composer(pg_conn, pg_dsn) -
             slot = [d for d in shown.all("div") if d.get("id") == "post"]
             assert [d.get("data-post") for d in slot] == ["write"]
             assert shown.all("body")[0].get("data-post") is None
+
+
+def test_a_closed_thread_has_a_line_in_the_composers_place(pg_conn, pg_dsn) -> None:
+    with web_on_node(pg_dsn) as (node, web, _):
+        alice, room = room_with(node)
+        add_person(pg_conn, ANN, rooms=(room,))
+        cookie = sign_in(web, ANN)
+        form(web, "/join", ANN, cookie, {"room": room})
+        root = alice.post(room, "a root whose thread is closed")
+        alice.close_thread(room, root)
+        shown = markup(page(web, f"/thread?room={room}&root={root}", ANN, cookie))
+        assert "This thread is closed: no reply can be posted." in shown.joined()
+        assert [f for f in forms(shown) if f["action"] == "/post"] == []
+        slot = [d for d in shown.all("div") if d.get("id") == "post"]
+        assert [d.get("data-post") for d in slot] == ["closed"]
