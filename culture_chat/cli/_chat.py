@@ -16,19 +16,11 @@ from typing import Any
 
 from culture_chat.cli._commands.overview import emit_overview
 from culture_chat.cli._errors import EXIT_ENV_ERROR, EXIT_USER_ERROR, CliError
+from culture_chat.cli._numbers import MAX_TIMEOUT, timeout
+from culture_chat.cli._refusals import remedy, verb_path
 from culture_chat.cli._text import visible
 
 _JSON_HELP = "Emit structured JSON."
-
-_REMEDIES = {
-    "unauthenticated": "check --as / CULTURE_CHAT_AGENT and the secret 'accounts add' printed",
-    "suspended": "ask the node's operator to reactivate the account",
-    "unknown_room": "use the room id that 'rooms create' printed",
-    "not_member": "join first: culture-chat rooms join <room>",
-    "not_permitted": "only the participant, the root's sender or the room's owner may do this",
-    "thread_closed": "post outside the thread, or open a new one",
-    "too_large": "send a shorter text",
-}
 
 
 def noun(
@@ -58,20 +50,27 @@ def noun(
 def verb(
     verbs: argparse._SubParsersAction, name: str, help_text: str, func: Callable[..., Any]
 ) -> argparse.ArgumentParser:
-    p = verbs.add_parser(name, help=help_text)
+    p = verbs.add_parser(name, help=help_text, description=help_text)
     p.add_argument("--json", action="store_true", help=_JSON_HELP)
     p.set_defaults(func=func)
     return p
 
 
-def client_args(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
+def client_args(p: argparse.ArgumentParser, wait: float = 30.0) -> argparse.ArgumentParser:
+    """The sign-in flags of a client verb; ``wait`` is ``--timeout``'s default."""
     p.add_argument("--as", dest="agent", help="Agent mesh id (default: $CULTURE_CHAT_AGENT).")
     p.add_argument(
         "--credential-file",
         help="File holding the account secret (default: $CULTURE_CHAT_CREDENTIAL).",
     )
     p.add_argument("--socket", help="Node socket (default: $CULTURE_CHAT_SOCKET or XDG path).")
-    p.add_argument("--timeout", type=float, default=30.0, help="Seconds to wait for the node.")
+    p.add_argument(
+        "--timeout",
+        type=timeout,
+        default=wait,
+        help=f"Seconds to wait for the node, above 0 and at most {MAX_TIMEOUT:g} "
+        f"(default {wait:g}).",
+    )
     return p
 
 
@@ -134,7 +133,7 @@ def signed_in(
         raise CliError(
             EXIT_USER_ERROR,
             f"the node refused ({err.code}){detail}",
-            _REMEDIES.get(err.code, "see: culture-chat explain <noun> <verb>"),
+            remedy(err.code, err.detail or "", verb_path(args)),
         ) from None
     except NodeUnavailable as err:
         raise CliError(

@@ -27,6 +27,9 @@ buildable/deployable package baseline. Clone it, rename the package, edit
 - `culture-chat doctor` — check the agent-identity invariants.
 - `culture-chat cli overview` — describe the CLI surface.
 
+With no arguments `culture-chat` prints its usage and exits 0; a bare noun
+(`culture-chat rooms`) prints its verbs and exits 0.
+
 ## Exit-code policy
 
 - `0` success
@@ -56,7 +59,10 @@ _LEARN = """\
 # culture-chat learn
 
 Prints a structured self-teaching prompt covering purpose, command map,
-exit-code policy, `--json` support, and the `explain` pointer.
+exit-code policy, `--json` support, and the `explain` pointer. It also says what
+`culture-chat` does with no arguments: it prints its usage to stdout and exits 0,
+as a bare noun (`culture-chat rooms`) prints its verbs and exits 0. With `--json`
+that sentence is `no_arguments`.
 
 ## Usage
 
@@ -110,6 +116,12 @@ and does not (failed, activating, or active while its program does not answer) i
 
 When an identity check and a part two check both fail, the exit is 1 and the text's first line
 says both kinds failed.
+
+Every check carries `status` in `--json`: `ok`, `failed` or `skipped`. When no `culture.yaml` is
+found alongside the package (a wheel install), the identity checks are not run: one check,
+`source_checkout`, says so with `status: skipped`, shown as `[skip]` in text and counted on the
+first line (`healthy (1 check skipped)`). A skipped check fails nothing (its `passed` stays
+true), so it changes neither `healthy` nor the exit code.
 
 `--state-dir` reads another state directory (default: `$CULTURE_CHAT_STATE_DIR`, else
 `${XDG_STATE_HOME:-~/.local/state}/culture-chat`); `--node` and `--unit-dir` name the units

@@ -31,7 +31,8 @@ not block, written beside the blocking `client.py`.
 3. `server.py`: one request per connection (`Connection: close`), at most 512
    connections at once.
 4. `httpio.py`: the request is read with bounds and a 10-second deadline;
-   smuggling shapes are refused.
+   smuggling shapes are refused. A request body (a form or the JSON of a
+   `POST`) larger than 65,536 bytes is refused with `413 too_large`.
 5. `app.py`: the route is found; for a personal route the guard (`guard.py`)
    checks Host, and for a change or a stream Origin too, before anything else.
 6. Sign-in must be on; the proxy's login is read (`identity.py`).
