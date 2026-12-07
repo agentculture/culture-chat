@@ -32,13 +32,17 @@ def _code(fn, *args, **kw) -> str:
 
 
 def test_a_person_mentioned_in_a_room_without_a_grant_receives_nothing(pg_conn, pg_dsn) -> None:
+    """The mention itself is refused where it is made (``tests/test_mention_known.py``), and
+    nothing else of the room reaches the person."""
     add_person(pg_conn, ANN)
     with person_node(pg_dsn) as node:
         alice, secret = room_with(node, "secret")
         with alice, open_person(node, ANN) as ann:
             ann.subscribe()
-            mention = alice.post(secret, "ann, look", mentions=[{"kind": "person", "email": ANN}])
-            assert not received_before_barrier(ann, mention)
+            mention = [{"kind": "person", "email": ANN}]
+            assert _code(alice.post, secret, "ann, look", mentions=mention) == "invalid"
+            plain = alice.post(secret, "not for ann")
+            assert not received_before_barrier(ann, plain)
 
 
 def test_a_subscribe_after_a_grant_is_removed_sends_no_history_of_that_room(
@@ -150,5 +154,7 @@ def test_a_removed_grant_stops_a_mention_on_an_open_session(pg_conn, pg_dsn) -> 
             revoke(pg_conn, ANN, room)
             with open_person(node, ANN):  # returns once the copy holds the revoke
                 pass
-            mention = alice.post(room, "ann?", mentions=[{"kind": "person", "email": ANN}])
-            assert not received_before_barrier(ann, mention)
+            mention = [{"kind": "person", "email": ANN}]
+            assert _code(alice.post, room, "ann?", mentions=mention) == "invalid"
+            plain = alice.post(room, "after the grant was removed")
+            assert not received_before_barrier(ann, plain)

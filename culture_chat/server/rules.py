@@ -103,9 +103,9 @@ class Asker:
     #: The embed mark, read now: such an account sends no event (``EMBED_FRAMES``), also when the
     #: mark was set after its session opened.
     is_embed: Callable[[], bool] = _no
-    #: Why a mention is refused, or ``None`` when it names someone the node knows
+    #: Why a mention in a room is refused, or ``None`` when the post can be for them
     #: (``mentions.problem_for``); ``None`` here checks nothing (a rule test without a server).
-    mention_problem: Callable[[dict[str, Any]], str | None] | None = None
+    mention_problem: Callable[[dict[str, Any], str], str | None] | None = None
 
 
 def check(
@@ -270,7 +270,7 @@ def _check_post(ask: _Ask) -> None:
         _message_in(store, data["thread"], room["id"], "thread")
         _thread_open(store, data["thread"])
     for mention in data.get("mentions", []) if ask.asker.mention_problem else []:
-        wrong = ask.asker.mention_problem(mention)
+        wrong = ask.asker.mention_problem(mention, room["id"])
         if wrong:
             raise Refusal("invalid", wrong)
 

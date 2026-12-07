@@ -79,6 +79,9 @@ class Server:
         #: The node's links as a list (``peers.snapshot``), set once the links are up; ``None``
         #: while there are none. Read only, on the loop, for the ``peers`` query.
         self.links: Callable[[], list[dict[str, Any]]] | None = None
+        #: The names of the nodes this node trusts (its trust list as last read), set with
+        #: ``links``; ``None`` while there are no links. Read for a mention's check.
+        self.trusted: Callable[[], list[str]] | None = None
         if registry is not None:
             registry.listeners.append(self.enforce_people)
         self.sessions: set[Session] = set()
@@ -316,6 +319,7 @@ async def _listen(config: Config, node: Node, on_ready: Callable[[dict[str, Any]
     links = await _start_links(config, node, listener)
     if links is not None:
         server.links = lambda: peers.snapshot(links)
+        server.trusted = links.trusted_nodes
     stop = asyncio.Event()
     watcher = asyncio.create_task(server.watch_accounts())
     refresher = asyncio.create_task(registry.run()) if registry is not None else None

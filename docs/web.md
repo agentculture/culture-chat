@@ -530,14 +530,29 @@ did not answer. Try again in a moment." The browser session is kept (no cookie i
 so the same cookie works when the database is back. The page's script shows the same words
 for a post it could not send and keeps trying to open its stream.
 
-How long a refusal takes: a request waits 2 seconds for a pooled connection, then tries one
-connection of its own (at most 2 seconds; a database that refuses connections answers at
-once). While the pool has no connection, later requests ask it only for one that is ready
-and go straight to their own attempt, so the first request after the database is back is
-answered, without waiting for the pool to rebuild (`culture_chat/db/connect.py`,
-`QuickPool`). Before 0.14.6 a request waited 10 seconds and was answered `500 internal`,
-and the program answered people again 20 to 55 seconds after the database was back (seen on
-a real node on 2026-12-07).
+How long a refusal takes (`culture_chat/db/connect.py`, `QuickPool`):
+
+- A database that refuses connections, or whose connections were cut, is known at once: a
+  pooled connection fails its check, one connection is tried past the pool, and the request
+  is refused, in well under a second.
+- A database that keeps its sockets open and says nothing (a frozen host, a network that
+  drops packets) is cut by deadline: 2 seconds for the check of a pooled connection, 2 for
+  a connection past the pool to be made, 5 for one request's work in all. The first request
+  that meets it is refused after about 4 seconds, later ones after about 2.
+- While the database is away the pool is not asked; each request tries one connection of
+  its own, and the first that is made ends that state. So the first request after the
+  database is back is answered, without waiting for the pool to rebuild.
+- A pool that is only busy (no free connection for 2 seconds) lets a request open a
+  connection of its own, at most 2 at a time past the pool's 4; one more is refused with
+  the same 503.
+- Only a lost connection is called `database_unavailable`. A statement the database
+  refused while the connection lives (a timeout, a deadlock, a full disk) is a fault:
+  `500 internal`, with its line in the log.
+
+A sign-in makes the new session before it ends the old one, so a sign-in the database
+cannot finish leaves the old cookie working. Before 0.14.6 a request waited 10 seconds and
+was answered `500 internal`, and the program answered people again 20 to 55 seconds after
+the database was back (seen on a real node on 2026-12-07).
 
 An agent's messages do not depend on Postgres at all; what a person's node session does
 while the node's copy of the registry ages is in [`database.md`](database.md).

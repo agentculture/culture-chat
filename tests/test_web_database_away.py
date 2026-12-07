@@ -20,7 +20,7 @@ from contextlib import contextmanager
 
 import pytest
 
-from culture_chat.db import Unavailable
+from culture_chat.db import Unavailable, connect
 from culture_chat.db.connect import QuickPool, open_pool
 from culture_chat.web.app import database_refusal
 from tests.db_roles_support import WEB_ROLE, login_as
@@ -32,6 +32,8 @@ from tests.web_support import WEB, call, running_web, sign_in, web_env
 #: itself about 4 (a 2-second wait for the pool, then one connection attempt of at most 2);
 #: before, it took 10 and more.
 SOON = 6.0
+#: Seconds the proxy holds each chunk when the database is frozen: longer than any test.
+FROZEN = 120.0
 
 
 @contextmanager
@@ -88,9 +90,13 @@ def test_the_first_request_after_the_database_is_back_is_answered(pg_conn, pg_ds
         assert call(web, "GET", "/api/me", ANN, cookie).status == 200
 
 
+def _pool(proxy: PgProxy, pg_dsn: str, most: int = 2):
+    return open_pool(proxy.dsn(pg_dsn), min_size=1, max_size=most, check=False)
+
+
 def test_the_quick_pool_goes_past_a_pool_that_has_no_connection(pg_dsn) -> None:
     proxy = PgProxy(*upstream_of(pg_dsn))
-    pool = QuickPool(proxy.dsn(pg_dsn), open_pool(proxy.dsn(pg_dsn), min_size=1, max_size=2), 0.5)
+    pool = QuickPool(proxy.dsn(pg_dsn), _pool(proxy, pg_dsn), 0.5)
     try:
         with pool.connection() as conn:
             assert conn.execute("SELECT 1").fetchone() == (1,)
@@ -117,7 +123,7 @@ def _ask_after_the_stop(pool: QuickPool, proxy: PgProxy) -> None:
 
 def test_a_statement_the_database_drops_is_unavailable_not_a_fault(pg_dsn) -> None:
     proxy = PgProxy(*upstream_of(pg_dsn))
-    pool = QuickPool(proxy.dsn(pg_dsn), open_pool(proxy.dsn(pg_dsn), min_size=1, max_size=2), 0.5)
+    pool = QuickPool(proxy.dsn(pg_dsn), _pool(proxy, pg_dsn), 0.5)
     try:
         with pytest.raises(Unavailable):
             _ask_after_the_stop(pool, proxy)
@@ -134,3 +140,137 @@ def test_the_refusal_is_json_for_the_api_and_a_page_otherwise() -> None:
     assert shown.status == 503
     assert ("Retry-After", "5") in shown.headers
     assert b"database did not answer" in shown.body
+
+
+@pytest.fixture
+def short_deadlines(monkeypatch) -> None:
+    monkeypatch.setattr(connect, "CHECK_DEADLINE", 0.5)
+    monkeypatch.setattr(connect, "WORK_DEADLINE", 1.0)
+
+
+def _enter(pool: QuickPool) -> None:
+    with pool.connection() as conn:
+        conn.execute("SELECT 1")
+
+
+def test_a_database_that_keeps_its_sockets_open_and_says_nothing_holds_no_request(
+    pg_dsn, short_deadlines
+) -> None:
+    """Frozen, not gone: the proxy holds every chunk for longer than the test runs. Before, the
+    pool's own check and a statement in flight waited with no deadline."""
+    proxy = PgProxy(*upstream_of(pg_dsn))
+    pool = QuickPool(proxy.dsn(pg_dsn), _pool(proxy, pg_dsn), 0.5)
+    try:
+        _enter(pool)
+        proxy.hold = FROZEN
+        start = time.monotonic()
+        with pytest.raises(Unavailable):
+            _enter(pool)  # the pooled connection fails its check, the one past the pool too
+        first = time.monotonic() - start
+        assert pool.away is True
+        start = time.monotonic()
+        with pytest.raises(Unavailable):
+            _enter(pool)  # away: the pool is not asked
+        assert first < 0.5 + connect.DIRECT_TIMEOUT + 3
+        assert time.monotonic() - start < connect.DIRECT_TIMEOUT + 3
+    finally:
+        proxy.stop()
+        pool.close()
+
+
+def _freeze_then_ask(pool: QuickPool, proxy: PgProxy) -> None:
+    with pool.connection() as conn:
+        conn.execute("SELECT 1")
+        proxy.hold = FROZEN
+        conn.execute("SELECT 2")
+
+
+def test_a_statement_a_frozen_database_never_answers_is_cut_at_the_deadline(
+    pg_dsn, short_deadlines
+) -> None:
+    proxy = PgProxy(*upstream_of(pg_dsn))
+    pool = QuickPool(proxy.dsn(pg_dsn), _pool(proxy, pg_dsn), 0.5)
+    try:
+        start = time.monotonic()
+        with pytest.raises(Unavailable):
+            _freeze_then_ask(pool, proxy)
+        assert time.monotonic() - start < 1.0 + 3
+    finally:
+        proxy.stop()
+        pool.close()
+
+
+def _hold_all(pool: QuickPool, depth: int) -> int:
+    """Hold ``depth`` connections at once; how many were held when one more was refused."""
+    if depth == 0:
+        return 0
+    try:
+        with pool.connection() as conn:
+            conn.execute("SELECT 1")
+            return 1 + _hold_all(pool, depth - 1)
+    except Unavailable:
+        return 0
+
+
+def test_a_pool_that_is_only_busy_opens_a_bounded_number_of_connections_past_it(pg_dsn) -> None:
+    proxy = PgProxy(*upstream_of(pg_dsn))
+    pool = QuickPool(proxy.dsn(pg_dsn), _pool(proxy, pg_dsn, most=1), 0.2)
+    try:
+        # the pool's one connection, then DIRECT_MOST past it, then a refusal
+        assert _hold_all(pool, 6) == 1 + connect.DIRECT_MOST
+        assert pool.away is False  # busy is not away: the next request asks the pool again
+        _enter(pool)
+    finally:
+        pool.close()
+        proxy.stop()
+
+
+def _time_out_a_statement(pool: QuickPool) -> None:
+    with pool.connection() as conn:
+        conn.execute("SET LOCAL statement_timeout = 100")
+        conn.execute("SELECT pg_sleep(2)")
+
+
+def test_a_statement_the_database_refused_is_not_called_an_outage(pg_dsn) -> None:
+    proxy = PgProxy(*upstream_of(pg_dsn))
+    pool = QuickPool(proxy.dsn(pg_dsn), _pool(proxy, pg_dsn), 0.5)
+    try:
+        with pytest.raises(connect.DriverError) as raised:
+            _time_out_a_statement(pool)
+        assert "statement timeout" in str(raised.value)
+        assert pool.away is False
+        _enter(pool)  # the connection lived: it serves the next request
+    finally:
+        pool.close()
+        proxy.stop()
+
+
+def test_stop_and_back_with_nothing_in_between(pg_dsn) -> None:
+    """The proxy itself: ``back`` binds the same port also when nobody connected meanwhile."""
+    proxy = PgProxy(*upstream_of(pg_dsn))
+    try:
+        proxy.stop()
+        proxy.back()
+        with connect.connect(proxy.dsn(pg_dsn)) as conn:
+            assert conn.execute("SELECT 1").fetchone() == (1,)
+    finally:
+        proxy.stop()
+
+
+def test_a_frozen_database_is_answered_503_by_the_web_program(pg_conn, pg_dsn) -> None:
+    with away_rig(pg_conn, pg_dsn) as (web, proxy):
+        cookie = sign_in(web, ANN)
+        proxy.hold = FROZEN
+        took, resp = _timed(call, web, "GET", "/api/rooms", ANN, cookie)
+        assert resp.status == 503
+        assert json.loads(resp.body)["error"] == "database_unavailable"
+        assert took < connect.CHECK_DEADLINE + connect.DIRECT_TIMEOUT + 4
+
+
+def test_a_sign_in_the_database_cannot_finish_leaves_the_old_session(pg_conn, pg_dsn) -> None:
+    with away_rig(pg_conn, pg_dsn) as (web, proxy):
+        cookie = sign_in(web, ANN)
+        proxy.stop()
+        assert call(web, "POST", "/api/session", ANN, cookie).status == 503
+        proxy.back()
+        assert call(web, "GET", "/api/me", ANN, cookie).status == 200

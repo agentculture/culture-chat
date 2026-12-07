@@ -85,7 +85,7 @@ class Sessions:
         with connect(dsn) as conn:
             require_current(conn)
             check_program_role(conn, "web")
-        return cls(QuickPool(dsn, open_pool(dsn, min_size=1, max_size=4)))
+        return cls(QuickPool(dsn, open_pool(dsn, min_size=1, max_size=4, check=False)))
 
     @property
     def pool(self) -> Any:

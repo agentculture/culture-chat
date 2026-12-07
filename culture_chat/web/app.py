@@ -40,9 +40,9 @@ from culture_chat.web.sessions import Session
 #: The node's refusals of a person's session: the person is not (or no longer) approved. At the
 #: hello, ``not_permitted`` means the web account lost its mark: no person can be signed in.
 NOT_APPROVED = ("unauthenticated", "suspended")
-#: How the node's refusal of a request maps onto an HTTP status.
 #: Seconds a browser is told to wait after ``database_unavailable``.
 DATABASE_RETRY = 5
+#: How the node's refusal of a request maps onto an HTTP status.
 NODE_STATUS = {
     "not_permitted": 403,
     "unknown_room": 404,

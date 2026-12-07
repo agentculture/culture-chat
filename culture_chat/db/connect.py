@@ -9,6 +9,8 @@ bounded wait for a free one. Pool sizes are not chosen yet (the spec leaves them
 from __future__ import annotations
 
 import os
+import socket
+import threading
 from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from typing import Any
@@ -161,61 +163,141 @@ def _reason(exc: BaseException) -> str:
     return lines[-1] if lines else type(exc).__name__
 
 
-def open_pool(dsn: str, *, min_size: int = 1, max_size: int = 4) -> ConnectionPool:
-    """A pool whose connections are checked before use; close it (or use ``with``) when done."""
+def open_pool(
+    dsn: str, *, min_size: int = 1, max_size: int = 4, check: bool = True
+) -> ConnectionPool:
+    """A pool whose connections are checked before use (unless ``check`` is false: then the
+    caller checks, as :class:`QuickPool` does); close it (or use ``with``) when done."""
     return ConnectionPool(
         dsn,
         min_size=min_size,
         max_size=max_size,
         timeout=POOL_TIMEOUT,
-        check=ConnectionPool.check_connection,
+        check=ConnectionPool.check_connection if check else None,
         kwargs={"connect_timeout": CONNECT_TIMEOUT},
         open=True,
     )
 
 
-#: Seconds a request waits for a pooled connection before the database is taken as away.
+#: Seconds a request waits for a pooled connection before it goes past the pool.
 QUICK_WAIT = 2.0
-#: The same wait while the database is taken as away: only a connection that is ready now.
-AWAY_WAIT = 0.05
-#: Seconds for the one connection tried past the pool (libpq takes no less than 2).
+#: Seconds for a connection opened past the pool to be made (libpq takes no less than 2).
 DIRECT_TIMEOUT = 2
+#: Seconds the check of a pooled connection may take, and seconds one piece of work may take
+#: in all. Past either, the connection's socket is cut and the request is told the database
+#: did not answer: a server that keeps the socket open and says nothing holds no request.
+CHECK_DEADLINE = 2.0
+WORK_DEADLINE = 5.0
+#: Connections open past the pool at one time. A request that would need one more is refused.
+DIRECT_MOST = 2
+
+
+def _cut(conn: psycopg.Connection) -> None:
+    """End a connection's socket from another thread: the thread waiting on it gets an error.
+    The socket is shut down through a copy of its descriptor; the connection object, which is
+    not safe to use from two threads, is not touched."""
+    try:
+        copy = socket.socket(fileno=os.dup(conn.fileno()))
+    except (OSError, psycopg.Error):
+        return  # closed already
+    with copy:
+        try:
+            copy.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+
+@contextmanager
+def _deadline(conn: psycopg.Connection, seconds: float) -> Iterator[None]:
+    timer = threading.Timer(seconds, _cut, (conn,))
+    timer.daemon = True
+    timer.start()
+    try:
+        yield
+    finally:
+        timer.cancel()
 
 
 class QuickPool:
-    """A pool for a program that answers people: a database that is away costs a request about
-    two seconds, not the pool's whole wait, and the first request after it is back is answered.
+    """A pool for a program that answers people: a database that does not answer costs a
+    request seconds, never the pool's whole wait or a wait with no end, and the first request
+    after it is back is answered.
 
-    A pool whose connections all broke makes new ones with a growing pause between attempts,
-    so for a while after the database is back it still has none (seen on a real node: 20 to
-    55 seconds). So when the pool gives no connection within :data:`QUICK_WAIT`, one connection
-    is opened past it for this request, and until the pool gives one again each request asks
-    the pool only for a connection that is ready now. A request the database does not answer
-    raises :class:`~culture_chat.db.Unavailable`, whose text holds no address.
+    - A pooled connection is checked here, under :data:`CHECK_DEADLINE` (the pool is opened
+      with no check of its own, which has no deadline), and the work done on it is held to
+      :data:`WORK_DEADLINE`: a database that keeps its sockets open and says nothing is cut.
+    - A pool whose connections all broke makes new ones with a growing pause between
+      attempts, so for a while after the database is back it has none (seen on a real node:
+      20 to 55 seconds). So a request the pool cannot serve (no free connection within
+      :data:`QUICK_WAIT`, or one that fails its check) opens a connection of its own, at most
+      :data:`DIRECT_MOST` at a time: a pool that is only busy does not turn into more
+      connections than that.
+    - While the database is away (``away``: the last connection past the pool failed) the pool
+      is not asked at all, and each request tries one connection of its own; the first that
+      is made ends that state.
+
+    A request the database does not answer raises :class:`~culture_chat.db.Unavailable`, whose
+    text holds no address. A statement the database refused while the connection lives (a
+    timeout it set, a deadlock, a full disk) is not that: it is raised as it is.
     """
 
     def __init__(self, dsn: str, pool: ConnectionPool, wait: float = QUICK_WAIT):
         self._dsn, self._pool, self._wait = dsn, pool, wait
         self.away = False
+        self._direct = threading.BoundedSemaphore(DIRECT_MOST)
 
     def close(self) -> None:
         self._pool.close()
 
-    def _acquire(self, stack: ExitStack) -> psycopg.Connection:
+    def _pooled(self, stack: ExitStack) -> psycopg.Connection | None:
+        """A checked connection of the pool, or ``None`` when it has none that answers."""
+        held = ExitStack()
         try:
-            wait = AWAY_WAIT if self.away else self._wait
-            conn = stack.enter_context(self._pool.connection(timeout=wait))
-            self.away = False
-            return conn
+            conn = held.enter_context(self._pool.connection(timeout=self._wait))
         except PoolTimeout:
+            return None
+        try:
+            with _deadline(conn, CHECK_DEADLINE):
+                conn.execute("SELECT 1")
+        except psycopg.OperationalError as err:
+            held.__exit__(type(err), err, err.__traceback__)  # given back broken: discarded
+            return None
+        stack.push(held)
+        return conn
+
+    def _own(self, stack: ExitStack) -> psycopg.Connection:
+        """A connection past the pool, for this request only."""
+        if not self._direct.acquire(blocking=False):
+            raise Unavailable("the chat database did not answer")
+        stack.callback(self._direct.release)
+        try:
+            conn = psycopg.connect(self._dsn, connect_timeout=DIRECT_TIMEOUT)
+        except psycopg.OperationalError:
             self.away = True
-        return stack.enter_context(psycopg.connect(self._dsn, connect_timeout=DIRECT_TIMEOUT))
+            raise Unavailable("the chat database did not answer") from None
+        self.away = False
+        return stack.enter_context(conn)
+
+    def _acquire(self, stack: ExitStack) -> psycopg.Connection:
+        conn = None if self.away else self._pooled(stack)
+        if conn is None:
+            conn = self._own(stack)
+        stack.enter_context(_deadline(conn, WORK_DEADLINE))
+        return conn
 
     @contextmanager
     def connection(self) -> Iterator[psycopg.Connection]:
         """A connection for one piece of work, committed and given back at the end."""
+        lost = True  # an error with no connection held, or at the commit, is the database's
         try:
             with ExitStack() as stack:
-                yield self._acquire(stack)
+                conn = self._acquire(stack)
+                try:
+                    yield conn
+                except psycopg.OperationalError:
+                    lost = bool(conn.closed or conn.broken)
+                    raise
         except psycopg.OperationalError:
-            raise Unavailable("the chat database did not answer") from None
+            if lost:
+                raise Unavailable("the chat database did not answer") from None
+            raise

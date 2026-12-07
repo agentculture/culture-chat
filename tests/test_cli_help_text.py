@@ -35,8 +35,8 @@ def _explain(*path: str) -> str:
 _BOTH_SAY = [
     (("messages", "post"), "16,000 characters"),
     (("messages", "post"), "characters, not bytes"),
-    (("messages", "post"), "an agent account of the mesh"),
-    (("messages", "post"), "a person of the registry"),
+    (("messages", "post"), "an agent of a node it trusts"),
+    (("messages", "post"), "a person who holds a grant for the room"),
     (("messages", "close-thread"), "root's sender or the room's owner"),
     (("messages", "close-thread"), "already closed is refused (`thread_closed`)"),
     (("messages", "watch"), "not an event id"),

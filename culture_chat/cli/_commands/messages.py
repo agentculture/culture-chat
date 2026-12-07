@@ -27,8 +27,8 @@ refuses (the error names its code), 2 when no node answers.
 
 _ROOM_HELP = "Room id (the id 'rooms create' printed; not a message id)."
 _MENTION = (
-    "the mesh id of an agent account of the mesh (thor-bob) or the email of a person of the "
-    "registry"
+    "the mesh id of an agent (thor-bob: an account of this node, an agent of a node it trusts, "
+    "or a member of the room) or the email of a person who holds a grant for the room"
 )
 _WHO_CLOSES = "Only the thread root's sender or the room's owner may close it"
 _CLOSED_AGAIN = "Closing a thread that is already closed is refused (`thread_closed`)."

@@ -38,7 +38,9 @@ _ARGUMENTS = {
     "reply_to": ("--reply-to", _MESSAGE_ID),
     "mentions": (
         "--mention",
-        "the mesh id of an agent account (thor-bob) or the email of a person of the registry",
+        "the mesh id of an agent (thor-bob: an account of this node, an agent of a node it "
+        "trusts, or a member of the room) or the email of a person who holds a grant for the "
+        "room",
     ),
     "participant": ("--participant", "a member's mesh id (thor-bob) or email"),
     "name": (
@@ -79,6 +81,14 @@ _REMEDIES = {
 }
 
 _FIELD = re.compile(r"\bat \['([a-z_]+)'|^([a-z_]+) \S+ is not a message of this room")
+#: The node's refusal of a mention it cannot place (``server/mentions.py``).
+_MENTION = "the mention of "
+#: Under a verb, a code's hint when the general one would be false.
+_BY_VERB = {
+    ("messages", "close-thread", "thread_closed"): (
+        "nothing to do: the thread is closed already (a thread is not opened again)"
+    ),
+}
 
 
 def verb_path(args: argparse.Namespace) -> tuple[str, ...]:
@@ -93,6 +103,8 @@ def verb_path(args: argparse.Namespace) -> tuple[str, ...]:
 def _argument(path: tuple[str, ...], detail: str) -> str:
     found = _FIELD.search(detail)
     field = (found.group(1) or found.group(2)) if found else ""
+    if detail.startswith(_MENTION):
+        field = "mentions"
     if field not in _ARGUMENTS:
         return ""
     flag, takes = _ARGUMENTS[field]
@@ -106,7 +118,7 @@ def remedy(code: str, detail: str, path: tuple[str, ...]) -> str:
     if code == "invalid":
         return _argument(path, detail) or explain
     if code == "not_permitted":
-        rule = _WHO_MAY.get(path)
         said = "the node's detail says what refused it"
+        rule = None if "archived" in detail else _WHO_MAY.get(path)
         return f"{rule}; {said}" if rule else f"{said}; {explain}"
-    return _REMEDIES.get(code, explain)
+    return _BY_VERB.get((*path, code)) or _REMEDIES.get(code, explain)

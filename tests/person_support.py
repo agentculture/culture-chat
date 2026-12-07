@@ -182,6 +182,10 @@ class PgProxy:
         """Postgres as the node sees it is gone: nothing listens, every connection is cut."""
         with self._lock:
             self._stopped = True
+            try:  # wakes the thread waiting in accept(), so the port is free for back()
+                self._listener.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
             self._listener.close()
             for s in self._open:
                 try:

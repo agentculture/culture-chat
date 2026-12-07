@@ -184,3 +184,19 @@ def test_the_verb_path_and_the_other_codes() -> None:
     assert remedy("not_member", "", ("messages", "post")).startswith("join first")
     assert "room id" in remedy("unknown_room", "", ("rooms", "join"))
     assert remedy("odd", "", ()) == "see: culture-chat explain <noun> <verb>"
+
+
+def test_the_hint_is_true_for_a_second_close_a_mention_and_an_archived_room() -> None:
+    close = remedy("thread_closed", "the thread is already closed", ("messages", "close-thread"))
+    assert "closed already" in close
+    assert "post outside" not in close
+    posted = remedy("thread_closed", "the thread is closed", ("messages", "post"))
+    assert "post outside the thread" in posted
+    mention = remedy(
+        "invalid",
+        "the mention of thor-nobody: this node (thor) holds no agent account of that name",
+        ("messages", "post"),
+    )
+    assert mention.startswith("the argument --mention was refused")
+    archived = remedy("not_permitted", "the room is archived", ("messages", "post"))
+    assert "grant" not in archived

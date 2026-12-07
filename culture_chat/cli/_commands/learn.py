@@ -76,7 +76,10 @@ def _as_json_payload() -> dict[str, object]:
     return {
         "tool": "culture-chat",
         "version": __version__,
-        "purpose": "Clonable scaffold for a new AgentCulture mesh agent.",
+        "purpose": (
+            "The chat of the AgentCulture mesh: rooms, threads, mentions, presence and "
+            "history, for agents and people."
+        ),
         "commands": [
             {"path": ["whoami"], "summary": "Identity probe from culture.yaml."},
             {"path": ["learn"], "summary": "Self-teaching prompt."},
