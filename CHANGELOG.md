@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.8] - 2026-12-08
+
+### Fixed
+
+- `docs/first-install.md`, corrected from four runs in which an operator was told only to follow the page, how to reach the machine and its deadline, each on an empty machine. The lingering step named the user with `$USER`, which a shell that is not a login session may not set (`Failed to look up user`): it uses `$(id -un)` now, says to skip the second line when lingering is already on, and to run it after any other answer (a machine with lingering off answers "not logged in or lingering", not `Linger=no`). The wheel is named by its full path in the home directory, so the commands do not depend on where the shell starts. The page says when the web account's secret file may be removed and what to do when a secret is lost. The last run on each kind of machine (lingering on, lingering off) found no step that failed. The page also says that the machine was restarted after the first three of the six installs.
+
 ## [0.14.7] - 2026-12-07
 
 ### Added

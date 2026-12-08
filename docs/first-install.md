@@ -10,9 +10,17 @@ of it (x86_64, Ubuntu 24.04 in a container with systemd, Python 3.12, an empty
 Postgres 17 with pgvector on another host). That operator had to work out the
 steps marked "(was not written down)" below; they are written down here since.
 A second operator, given this page alone and an empty machine again, got
-through it in 13 minutes; what that run found is in the page now. After each
-install the machine was restarted and both units came back by themselves, with
-the room and its message still there.
+through it in 13 minutes; what that run found is in the page now. The page
+was then given twice more to an operator that was told only to install by
+following it, how to reach the machine, and its deadline: no steps and no
+hints. Each time the machine was empty and the build was 0.14.7. The first of
+those runs found one line that did not work as written (it is corrected); the
+next found none and took 7 minutes. Two more such runs followed on a machine
+where lingering was off: the first turned it on as the page says and showed
+that the page should not depend on the directory the shell starts in (it does
+not now); the second, on the page as it stands, found no step that failed.
+After the first three installs the machine was restarted and both units came back by themselves, with the room and its
+message still there.
 
 What this page leaves out: the run bridge with a culture-agents core (its
 steps are in [`service.md`](service.md), "The bridge's account and
@@ -28,7 +36,8 @@ nodes ([`links.md`](links.md)), sign-in for people ([`web.md`](web.md),
 - A Postgres server, 14 or newer, with the pgvector extension available, and
   someone who can act as its superuser once ([`database.md`](database.md)).
 - A culture-chat wheel. Build it from a checkout with `uv build --wheel`
-  (it lands in `dist/`) and copy it to the machine.
+  (it lands in `dist/`) and copy it to the home directory of the user that
+  will run the node.
 
 ## 1. The CLI
 
@@ -37,9 +46,13 @@ CLI before any release exists. A throwaway virtual environment is enough:
 
 ```bash
 python3 -m venv "$HOME/cc"
-"$HOME/cc/bin/pip" install ./culture_chat-<version>-py3-none-any.whl
+"$HOME/cc/bin/pip" install "$HOME/culture_chat-<version>-py3-none-any.whl"
 alias culture-chat="$HOME/cc/bin/culture-chat"
 ```
+
+The commands on this page expect the wheel in the user's home directory and
+are written for one shell. In another shell the alias is gone: write
+`"$HOME/cc/bin/culture-chat"` in full there.
 
 After step 5 the installed release has its own copy, at
 `$HOME/.local/share/culture-chat/current/bin/culture-chat`.
@@ -107,7 +120,10 @@ CULTURE_CHAT_CREDENTIAL=<the secret in thor-web.secret>
 CULTURE_CHAT_PG_DSN=host=<database host> port=5432 dbname=chat user=chat_web_login password=<web password>
 ```
 
-Remove the secret's first file once `web.env` holds it. `web.json` in the state
+Remove the secret's first file once `web.env` holds it, not before: the node
+keeps only a hash, so a lost secret cannot be read again. If it is lost, end
+the account (`culture-chat accounts revoke thor-web`) and make one under
+another name, for example `thor-web2`; a revoked name cannot be added again. `web.json` in the state
 directory names the host name people will open, and nothing else for now:
 `{"public_name": "<host name>"}`. Without a `proof` in it, sign-in is off: the
 program answers `/health` and its static files, and refuses every page and
@@ -119,11 +135,11 @@ Turning sign-in on is in [`web.md`](web.md), "Sign-in".
 
 ```bash
 culture-chat service install --node thor --without-bridge --database --with-web \
-  --wheel ./culture_chat-<version>-py3-none-any.whl          # a dry run: read the steps
+  --wheel "$HOME/culture_chat-<version>-py3-none-any.whl"          # a dry run: read the steps
 culture-chat service install --node thor --without-bridge --database --with-web \
-  --wheel ./culture_chat-<version>-py3-none-any.whl --apply
-loginctl show-user "$USER" -p Linger                 # Linger=yes: nothing to do
-loginctl enable-linger "$USER"                       # refused: sudo loginctl enable-linger "$USER"
+  --wheel "$HOME/culture_chat-<version>-py3-none-any.whl" --apply
+loginctl show-user "$(id -un)" -p Linger     # Linger=yes: skip the next line
+loginctl enable-linger "$(id -un)"           # after any other answer; "Access denied": put sudo in front
 culture-chat service start --node thor --apply
 ```
 
