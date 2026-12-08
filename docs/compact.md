@@ -122,7 +122,7 @@ embed program and the bridge. Each pass (`interval_s`, default 5 seconds):
    chat request is sent, and its answer is sent to the node as a
    `room.compaction`;
 4. the answer is cleaned before it is sent (below, "The stretch"); a gateway
-   refusal (a 4xx other than 429) or a node refusal of the compaction is logged,
+   refusal (a 4xx other than 401, 403, 404 and 429) or a node refusal of the compaction is logged,
    the ask is dropped, and the program does not ask again by itself for that
    same **stretch** (its first and last message ids), however many messages come
    after it; the operator's ask tries it again, and a different stretch is tried;
@@ -136,7 +136,20 @@ embed program and the bridge. Each pass (`interval_s`, default 5 seconds):
    operator asks again or the stretch changes (an ask that waits meanwhile stays,
    and is dropped once the room is set aside). `status` shows how many rooms are
    set aside (`set_aside`). The node not answering ends the pass, and the next
-   pass reads again.
+   pass reads again;
+6. a 401, 403 or 404 answer to the chat request is about the key or the model,
+   not the stretch (a mesh's gateway answers 404 while the machine that serves
+   the model is away, and for a name it does not know), and so is a 503 whose
+   `error.code` is `role_unverified` (that machine has just come back and is
+   not verified yet): the pass ends, nothing is counted or set aside, and an
+   ask stays. The program then does nothing for 30 seconds and tries again; the
+   pause doubles each time the pass after it ends the same way, up to 5
+   minutes, and the log says its length. The pause is not cut short: an ask
+   made meanwhile, or the route coming back, waits for its end (a restart ends
+   it; like the counts, it is in memory). `status` shows the reason as
+   `failing` until a pass ends another way (a compaction, nothing to do, or
+   the gateway saying hold). The same statuses from the gateway's `/status`
+   are a hold like any other answer than 200 there, shown as `holding`.
 
 The counts, the backoff and the refusals are in memory
 (`culture_chat/compact/attempts.py`): a restart starts them again, so a restart

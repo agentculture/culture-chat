@@ -409,7 +409,9 @@ stylesheet raises the script's own 32-pixel controls).
 - **What the drawing is given.** A data set with `text_included: false`, the ids,
   the vectors, and an empty label for every point; no search panel (there is no
   text to search). The page reads the full set, then every 15 seconds while it is
-  shown appends what the embed program wrote since ([`embed.md`](embed.md)).
+  shown appends what the embed program wrote since ([`embed.md`](embed.md)). A
+  page opened while it is not shown (a tab opened in the background) reads
+  nothing until it is shown, and reads at once then.
   Vectors of two models are never drawn together: when an answer names another
   model than the drawing holds (the operator changed it), the page reads the
   drawing again from the start, with the new model's vectors only. After a

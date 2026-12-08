@@ -38,6 +38,13 @@ from culture_chat.observe.files import COMPACT_FILE, Reporter
 from culture_chat.query_client import QueryClient
 
 NODE_SECONDS = 30.0
+#: After a pass the gateway ended over the key or the model's route (``GatewayError.not_request``),
+#: the wait before the program does anything again, in seconds: doubled when the pass after it
+#: ends the same way, at most :data:`PAUSE_MAX_S`; a pass that ends any other way starts it over.
+#: A request holds a whole stretch, so it is not sent again every pass while the answer would be
+#: the same. In memory: a restart ends the pause.
+PAUSE_S = 30.0
+PAUSE_MAX_S = 300.0
 
 
 @dataclass
@@ -75,6 +82,8 @@ class Compactor:
         self.reason = ""  # why the gateway said hold, while it does
         self.reporter: Reporter | None = None
         self.failing: str | None = None
+        #: The pause the last pass set (0: it set none), and when it ends.
+        self.pause_s, self.paused_until = 0.0, 0.0
         #: Per room: failures that may pass and permanent refusals, by stretch (``attempts``).
         self.attempts = Attempts()
         #: Per room, the load when "nothing to compact" was last logged (said once).
@@ -86,6 +95,9 @@ class Compactor:
 
     def step(self) -> str:
         """One pass; returns ``done``, ``hold`` or ``failed``."""
+        if self.attempts.clock() < self.paused_until:
+            return "failed"  # waiting out the pause: ``failing`` still says why
+        before, self.pause_s = self.pause_s, 0.0  # only a pass that ends the same way doubles it
         try:
             with QueryClient.connect(
                 self.settings.account,
@@ -97,7 +109,11 @@ class Compactor:
         except (ChatError, OSError) as err:  # OSError: no node, a lost one, a timeout
             return self._failed(f"the node could not be read: {type(err).__name__}")
         except GatewayError as err:
-            return self._failed(f"no compaction this pass, tried again on the next: {err}")
+            again = "after a pause" if err.not_request else "on the next"
+            outcome = self._failed(f"no compaction this pass, tried again {again}: {err}")
+            if err.not_request:
+                self._pause(before)
+            return outcome
         except Exception as err:  # any other: logged by its type, the loop goes on
             return self._failed(f"an unexpected {type(err).__name__}; tried again next pass")
         if outcome == "failed":
@@ -109,6 +125,13 @@ class Compactor:
             self.failing = None
         self._report()
         return outcome
+
+    def _pause(self, before: float) -> None:
+        """Send nothing for twice the pause ``before`` this pass (at least :data:`PAUSE_S`, at
+        most :data:`PAUSE_MAX_S`), and say for how long."""
+        self.pause_s = min(PAUSE_MAX_S, max(PAUSE_S, before * 2))
+        self.paused_until = self.attempts.clock() + self.pause_s
+        self.log(f"nothing is sent for {self.pause_s:.0f} s")
 
     def state(self) -> dict:
         """What ``status`` and ``doctor`` are told: numbers, yes/no and short reasons."""
@@ -214,7 +237,11 @@ class Compactor:
             self._send(client, room, ask, stretch)
         except (Hold, ChatError, OSError):
             raise  # the gateway said hold, or the node's session is lost: the pass ends
-        except (GatewayError, Unread) as err:
+        except GatewayError as err:
+            if err.not_request:
+                raise  # the key or the model's route, not this stretch: the pass ends
+            self._passing(room, ask, key, str(err))
+        except Unread as err:
             self._passing(room, ask, key, str(err))
         except Exception as err:  # unexpected: counted as one that may pass
             self._passing(room, ask, key, f"an unexpected {type(err).__name__}")

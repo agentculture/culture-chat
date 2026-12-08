@@ -22,7 +22,7 @@ from __future__ import annotations
 import http.client
 import json
 
-from culture_chat.embed.gateway import Gateway, GatewayError
+from culture_chat.embed.gateway import Gateway, GatewayError, status_error
 
 CHAT_PATH = "/v1/chat/completions"
 CHAT_SECONDS = 120.0
@@ -50,8 +50,7 @@ class ChatGateway(Gateway):
         except (OSError, http.client.HTTPException) as err:
             raise GatewayError(f"the gateway could not be reached: {type(err).__name__}") from None
         if answer.status != 200:
-            permanent = 400 <= answer.status < 500 and answer.status != 429
-            raise GatewayError(f"the gateway answered {answer.status}", permanent)
+            raise status_error(answer.status, answer.body)
         return _content(answer.body)
 
 

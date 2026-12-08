@@ -11,9 +11,15 @@ first and last message ids, and kept across passes in memory:
 - after :data:`MOST` failures (6) the room is **set aside**: nothing is sent for that stretch
   until the operator asks again (a new ask) or the stretch changes (a compaction from elsewhere,
   or new messages when the stretch was shorter than a request);
-- a **permanent refusal** (a gateway 4xx other than 429, or the node refusing the compaction)
+- a **permanent refusal** (a gateway 4xx other than 401, 403, 404 and 429, or the node refusing
+  the compaction)
   is keyed to the stretch too: the program does not ask again by itself for that same stretch,
   however many messages come after it; the operator's ask tries it again.
+
+A 401, 403 or 404 from the gateway (or a 503 ``role_unverified``) is about the key or the
+model's route, not the stretch: it
+is not counted here at all, the pass ends and the program asks again after a pause
+(``main.PAUSE_S``).
 
 The other rooms are not held back by one room's failure. All of it is in memory: a restart
 starts every count again (said in ``docs/compact.md``).

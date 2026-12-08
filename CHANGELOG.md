@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.9] - 2026-12-09
+
+### Fixed
+
+- **Work is kept when the gateway has no route for the model.** The embed and compact programs took every 4xx from the model gateway other than 429 as a refusal of that message or that stretch: a message was set aside at once, and a stretch was not asked for again. A mesh's gateway answers 404 for a model while the machine that serves it is away (and for a name it does not know), and 401 or 403 when its key changed, and every message would get the same answer: a night with the embedding machine off would have set aside every message posted meanwhile. A 401, 403 or 404 now reads as the gateway's failure: the pass ends, nothing is counted, set aside or refused, an operator's ask for a compaction stays, the next pass tries again (the compact program, whose request holds a whole stretch, first does nothing for 30 seconds, doubled each time the pass after it ends the same way, up to 5 minutes; an ask made meanwhile waits for the pause), and `status` shows the reason as `failing` ("no route for the model now, or the gateway does not know its name"; "the key was not accepted"). This is for answers to a model request: the same statuses from the gateway's `/status` are a hold, as before. A 503 whose `error.code` is `role_unverified` (the lobes gateway's answer while the machine that serves the model is not verified yet) reads the same way, and a refusal whose body is over 1 MiB is read by its status. Any other 4xx is still that message's or that stretch's refusal. Found on a real node once its gateway (lobes model gateway 0.100.0) admitted for models that other machines serve; it did not happen there.
+- **The drawing opened in a background tab.** A drawing page opened while it was not shown read no vectors and said "Reading the vectors." until its next poll after it was shown, up to 15 seconds. It reads as soon as it is shown. Seen in a desktop browser on a real node.
+
 ## [0.14.8] - 2026-12-08
 
 ### Fixed

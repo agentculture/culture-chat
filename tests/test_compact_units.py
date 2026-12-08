@@ -247,7 +247,9 @@ def test_the_request_is_the_chat_shape_and_the_answer_its_text() -> None:
         assert body["stream"] is False
 
 
-@pytest.mark.parametrize("status, permanent", [(400, True), (429, False), (503, False)])
+@pytest.mark.parametrize(
+    "status, permanent", [(400, True), (429, False), (503, False), (404, False), (401, False)]
+)
 def test_a_failed_request_says_whether_to_try_again(status, permanent) -> None:
     with stand_in() as fake:
         fake.chat_status = status
