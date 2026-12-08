@@ -50,7 +50,7 @@ class ChatGateway(Gateway):
         except (OSError, http.client.HTTPException) as err:
             raise GatewayError(f"the gateway could not be reached: {type(err).__name__}") from None
         if answer.status != 200:
-            raise status_error(answer.status)
+            raise status_error(answer.status, answer.body)
         return _content(answer.body)
 
 

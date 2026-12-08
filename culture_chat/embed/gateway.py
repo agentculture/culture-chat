@@ -75,21 +75,34 @@ NOT_THE_REQUEST = {
     403: "the key was not accepted",
     404: "no route for the model now, or the gateway does not know its name",
 }
+#: A 503 whose body names one of these as its ``error.code`` is about the model's route too: the
+#: lobes gateway answers ``role_unverified`` while the machine that serves the model is known to
+#: the mesh and not verified yet (it has just started). Only the code is read, against this
+#: list; nothing of the body is kept or logged.
+ROUTE_CODES = {"role_unverified": "the machine that serves the model is not verified yet"}
 STOPPING = "the program is stopping"
 
 
 class GatewayError(Exception):
     """A request failed. ``permanent``: the gateway refused this message (a 4xx other than 429
     and those of :data:`NOT_THE_REQUEST`), so it is not tried again. ``kind``: :data:`WIDE`,
-    :data:`SUSPECT` or :data:`MESSAGE`. ``status``: the answer's status, when there was one."""
+    :data:`SUSPECT` or :data:`MESSAGE`. ``status``: the answer's status, when there was one.
+    ``not_request``: the answer was about the key or the model's route (:func:`status_error`),
+    so no message or stretch is to blame and the same request is sent again later."""
 
     def __init__(
-        self, why: str, permanent: bool = False, kind: str = WIDE, status: int | None = None
+        self,
+        why: str,
+        permanent: bool = False,
+        kind: str = WIDE,
+        status: int | None = None,
+        not_request: bool = False,
     ):
         super().__init__(why)
         self.permanent = permanent
         self.kind = MESSAGE if permanent else kind
         self.status = status
+        self.not_request = not_request
 
 
 def key_ok(key: object) -> bool:
@@ -185,6 +198,8 @@ class Gateway:
         finally:
             conn.close()
         if len(answer.body) > MAX_BODY:
+            if answer.status != 200:  # a refusal is read by its status: its body is not needed
+                return Answer(answer.status, b"")
             raise GatewayError("the gateway's answer is larger than 1 MiB", kind=MESSAGE)
         return answer
 
@@ -222,20 +237,31 @@ class Gateway:
             request["prompt_name"] = self.prompt_name
         answer = self.call("POST", "/v1/embeddings", json.dumps(request).encode(), EMBED_SECONDS)
         if answer.status != 200:
-            raise status_error(answer.status)
+            raise status_error(answer.status, answer.body)
         return _vector(answer.body)
 
 
-def status_error(status: int) -> GatewayError:
-    """The failure an answer's status other than 200 stands for."""
+def status_error(status: int, body: bytes = b"") -> GatewayError:
+    """The failure an answer to a model request stands for, by its status other than 200 (and,
+    for a 503, the ``error.code`` of ``body``: :data:`ROUTE_CODES`)."""
     why = f"the gateway answered {status}"
-    if status in NOT_THE_REQUEST:
-        return GatewayError(f"{why} ({NOT_THE_REQUEST[status]})", status=status)
+    route = NOT_THE_REQUEST.get(status) or (ROUTE_CODES.get(_code(body)) if status == 503 else None)
+    if route is not None:
+        return GatewayError(f"{why} ({route})", status=status, not_request=True)
     if status == 429:
         return GatewayError(why, status=status)
     if 400 <= status < 500:
         return GatewayError(why, permanent=True, status=status)
     return GatewayError(why, kind=SUSPECT if status >= 500 else WIDE, status=status)
+
+
+def _code(body: bytes) -> str:
+    """The ``error.code`` of a refusal's body, or "" when it has none."""
+    try:
+        code = json.loads(body)["error"]["code"]
+    except (ValueError, LookupError, TypeError):
+        return ""
+    return code if isinstance(code, str) else ""
 
 
 def _vector(body: bytes) -> list[float]:

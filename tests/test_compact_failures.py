@@ -14,7 +14,7 @@ import pytest
 from culture_chat.compact import attempts
 from culture_chat.compact.load import Budget
 from culture_chat.compact.main import Settings, run
-from culture_chat.embed.gateway import GatewayError
+from culture_chat.embed.gateway import GatewayError, status_error
 from culture_chat.observe.files import COMPACT_FILE, read
 from tests.compact_support import compact_run, post_many
 from tests.server_support import compact_rooms
@@ -153,7 +153,7 @@ def test_no_route_for_the_model_counts_nothing_and_keeps_the_ask(status: int) ->
         assert asks.pending(run_.asks_dir) == []
 
 
-def test_the_pause_grows_and_ends_with_a_pass_that_is_not_failed() -> None:
+def test_the_pause_grows_is_shown_and_ends_with_a_pass_that_is_not_failed() -> None:
     from culture_chat.compact import main as program
 
     with compact_run() as run_:
@@ -165,11 +165,71 @@ def test_the_pause_grows_and_ends_with_a_pass_that_is_not_failed() -> None:
         for _ in range(6):
             compactor.step()
             waits.append(compactor.paused_until - clock.now)
+            assert compactor.step() == "failed"  # paused
+            assert "no route for the model" in compactor.state()["failing"]
             clock.now = compactor.paused_until
         assert waits == [30.0, 60.0, 120.0, 240.0, program.PAUSE_MAX_S, program.PAUSE_MAX_S]
+        assert [line for line in run_.lines if "nothing is sent for" in line][:2] == [
+            "nothing is sent for 30 s",
+            "nothing is sent for 60 s",
+        ]
         run_.fake.chat_status = 200
         assert compactor.step() == "done"
-        assert compactor.pauses == 0
+        assert compactor.pause_s == 0.0
+        assert compactor.state()["failing"] is None
+
+
+def test_a_long_outage_never_ends_the_program() -> None:
+    """More passes than a doubled number can hold (2 ** 1024 is past a float)."""
+    from culture_chat.compact import main as program
+
+    with compact_run() as run_:
+        post_many(run_, 8)
+        compactor = run_.compactor(keep=2)
+        clock = compactor.attempts.clock = Clock()
+        failing = compactor.gateway = Failing(
+            compactor.gateway, "message number 0", status_error(404)
+        )
+        for _ in range(1100):
+            assert compactor.step() == "failed"
+            clock.now = compactor.paused_until
+        assert failing.calls == 1100
+        assert compactor.pause_s == program.PAUSE_MAX_S
+        compactor.gateway = failing.gateway
+        assert compactor.step() == "done"
+
+
+def test_a_pass_that_ends_another_way_starts_the_pause_over() -> None:
+    with compact_run() as run_:
+        post_many(run_, 8)
+        compactor = run_.compactor(keep=2)
+        clock = compactor.attempts.clock = Clock()
+        for status, wait in [(404, 30.0), (404, 60.0), (503, 0.0), (404, 30.0)]:
+            run_.fake.chat_status = status
+            assert compactor.step() == "failed"
+            assert compactor.pause_s == wait
+            clock.now = max(compactor.paused_until, clock.now) + attempts.FIRST_S
+
+
+def test_a_member_not_verified_yet_counts_nothing_and_keeps_the_ask() -> None:
+    from culture_chat.compact import asks
+
+    with compact_run() as run_:
+        post_many(run_, 8)
+        run_.fake.chat_status = 503
+        run_.fake.refusal_body = (
+            b'{"error": {"type": "role_unverified", "code": "role_unverified"}}'
+        )
+        compactor = run_.compactor(budget=Budget(1000, 1_000_000), keep=2)
+        clock = compactor.attempts.clock = Clock()
+        assert asks.ask(run_.asks_dir, run_.room, "operator")
+        for _ in range(attempts.MOST + 3):
+            assert compactor.step() == "failed"
+            clock.now = compactor.paused_until
+        assert compactor.attempts.troubles == {}
+        assert compactor.state()["set_aside"] == 0
+        assert "not verified yet" in compactor.state()["failing"]
+        assert [ask.room for ask in asks.pending(run_.asks_dir)] == [run_.room]
 
 
 def test_nothing_to_compact_is_said_once_until_the_load_changes() -> None:

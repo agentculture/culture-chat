@@ -106,6 +106,24 @@ def test_a_failing_gateway_counts_nothing_against_a_message(scene: Run, status: 
     assert len(scene.stored()) == len(TEXTS)
 
 
+def test_one_message_waiting_on_an_unverified_member_is_not_set_aside(scene: Run) -> None:
+    """One message is fewer than the streak that reads a 5xx as the gateway failing."""
+    scene.alice.post(scene.named, TEXTS[0])
+    scene.fake.embed_status = 503
+    scene.fake.refusal_body = b'{"error": {"code": "role_unverified"}}'
+    with scene.embedder() as embedder:
+        clock = _ledgered(embedder)
+        for _ in range(retry.MAX_ATTEMPTS * 3):
+            clock.now += retry.BACKOFF_MAX_S
+            embedder.step()
+        assert embedder.ledger.aside == {}
+        assert embedder.ledger.tries == {}
+        assert "not verified yet" in embedder.failing
+        scene.fake.embed_status = 200
+        embedder.step()
+    assert len(scene.stored()) == 1
+
+
 def test_a_vector_the_database_refuses_is_that_messages_failure(scene: Run) -> None:
     first, *others = _post_all(scene)
     with scene.embedder() as embedder:

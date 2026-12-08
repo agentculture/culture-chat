@@ -153,6 +153,45 @@ def test_each_status_says_what_it_blames(status: int, kind: str) -> None:
     assert error.permanent is (kind == gw.MESSAGE)
 
 
+UNVERIFIED = b'{"error": {"type": "role_unverified", "code": "role_unverified"}}'
+
+
+@pytest.mark.parametrize("status", [401, 403, 404])
+def test_a_refusal_over_the_key_or_the_route_is_not_the_requests(status: int) -> None:
+    assert gw.status_error(status).not_request
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "not_request"),
+    [
+        (503, UNVERIFIED, True),  # the member that serves the model is not verified yet
+        (503, b"{}", False),
+        (503, b"not json", False),
+        (503, b'{"error": "role_unverified"}', False),
+        (503, b'{"error": {"code": ["role_unverified"]}}', False),
+        (500, UNVERIFIED, False),  # the code is read for a 503 only
+        (400, UNVERIFIED, False),
+    ],
+)
+def test_a_503_is_about_the_route_only_when_its_code_says_so(status, body, not_request) -> None:
+    error = gw.status_error(status, body)
+    assert error.not_request is not_request
+    assert error.kind == (gw.WIDE if not_request else gw.status_error(status).kind)
+    assert "role_unverified" not in str(error)  # nothing of the body is in the text
+
+
+@pytest.mark.parametrize("status", [401, 404])
+def test_a_refusal_with_a_body_over_one_mebibyte_is_still_read_by_its_status(status: int) -> None:
+    with stand_in() as fake:
+        fake.embed_status = status
+        fake.refusal_body = b" " * (gw.MAX_BODY + 10)
+        gateway = gw.Gateway(fake.server.server_address[:2], _key())
+        with pytest.raises(gw.GatewayError) as caught:
+            gateway.embed("a text")
+    assert caught.value.not_request
+    assert caught.value.kind == gw.WIDE
+
+
 def test_a_missing_route_says_so() -> None:
     assert "no route for the model" in str(gw.status_error(404))
     assert "key was not accepted" in str(gw.status_error(401))

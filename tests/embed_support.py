@@ -56,6 +56,8 @@ class StandIn:
         self.embed_body: bytes | None = None
         self.trickle_s = 0.0
         self.status_for: dict[str, int] = {}
+        #: The body of every answer other than 200 to a model request.
+        self.refusal_body = b"{}"
         self.counts = Counts()
         self.lock = threading.Lock()
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), _handler(self))
@@ -141,7 +143,7 @@ def _handler(gateway: StandIn) -> type[BaseHTTPRequestHandler]:
                     return
                 status = gateway.status_for.get(str(body.get("input")), gateway.embed_status)
                 if self.path != "/v1/embeddings" or status != 200:
-                    self._send(status if status != 200 else 404, b"{}")
+                    self._send(status if status != 200 else 404, gateway.refusal_body)
                     return
                 self._send(200, gateway.embedding(body), gateway.trickle_s)
             finally:
@@ -150,7 +152,7 @@ def _handler(gateway: StandIn) -> type[BaseHTTPRequestHandler]:
 
         def _chat(self, body: dict) -> None:
             if gateway.chat_status != 200:
-                self._send(gateway.chat_status, b"{}")
+                self._send(gateway.chat_status, gateway.refusal_body)
                 return
             message = {"role": "assistant", "content": gateway.chat_text}
             answer = {"choices": [{"index": 0, "message": message}], "model": body.get("model")}

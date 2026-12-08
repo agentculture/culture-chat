@@ -16,7 +16,8 @@ first and last message ids, and kept across passes in memory:
   is keyed to the stretch too: the program does not ask again by itself for that same stretch,
   however many messages come after it; the operator's ask tries it again.
 
-A 401, 403 or 404 from the gateway is about the key or the model's route, not the stretch: it
+A 401, 403 or 404 from the gateway (or a 503 ``role_unverified``) is about the key or the
+model's route, not the stretch: it
 is not counted here at all, the pass ends and the program asks again after a pause
 (``main.PAUSE_S``).
 

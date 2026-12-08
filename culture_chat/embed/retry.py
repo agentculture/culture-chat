@@ -3,7 +3,7 @@
 A failure is either the gateway's as a whole or one message's (``gateway.GatewayError.kind``):
 
 - the gateway as a whole (unreachable, a hold, a status that cannot be read, a 429, a redirect,
-  or a 401, 403 or 404: the key, or no route for the model):
+  or a 401, 403, 404 or a 503 ``role_unverified``: the key, or no route for the model):
   nothing is counted against any message; the pass ends and the next one tries again;
 - one message's (an answer that is not 256 numbers in float32's range, an answer over 1 MiB, the
   database refusing that one vector): one attempt is counted against it, and it waits
