@@ -91,14 +91,20 @@ Messages are delivered whether it runs or not: the node never waits for it.
 - **Failures.** A failure of the gateway as a whole is told apart from a failure
   of one message:
   - the gateway as a whole (unreachable, a hold, a status that cannot be read, a
-    429, a redirect): nothing is counted against any message; the pass ends and
-    the next one tries again;
+    429, a redirect, or a 401, 403 or 404): nothing is counted against any
+    message; the pass ends and the next one tries again. A 401 or 403 is about the
+    key. A 404 is about the model: the gateway of a mesh answers it while the
+    machine that serves the model is away, and for a name it does not know. In
+    each case every message would get the same answer, so the messages wait and
+    `status` shows the reason as `failing` until a pass ends another way
+    (a message embedded, nothing to do, or the gateway saying hold);
   - one message (an answer that is not 256 finite numbers within float32's range,
     which pgvector stores; an answer over 1 MiB; the database refusing that one
     vector for its data): one attempt is counted against it, it waits 30 seconds
     (doubled after each attempt, at most 30 minutes) while the queue moves on to
-    the next message, and after 5 attempts it is set aside. A 4xx other than 429
-    (the gateway refusing that message) sets it aside at once;
+    the next message, and after 5 attempts it is set aside. Any other 4xx
+    (the gateway refusing that message, a 400 or a 422 for example) sets it aside
+    at once;
   - a 5xx, a deadline passed or an answer broken off may be either: it counts as
     that message's failure, unless 3 different messages in a row ended that way,
     which reads as the gateway failing: their attempts are forgotten and nothing

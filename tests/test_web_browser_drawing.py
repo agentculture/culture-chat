@@ -1,5 +1,8 @@
 """The drawing in a real headless browser: what reaches the cited script, and the page's policy.
 
+A page opened while it is not shown (a tab opened in the background) reads nothing, and reads at
+once when it is shown, not at its next poll.
+
 Acceptance (t14): the drawing's requests carry vectors and ids and no message text. Before the
 page loads, a script added over DevTools (outside the page's content security policy) records
 every ``fetch`` the page makes with the text of its answer, and every data set the page hands to
@@ -8,6 +11,9 @@ VERIFIED), like ``tests/test_web_browser.py``.
 """
 
 from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 import pytest
 
@@ -52,7 +58,18 @@ RECORD = """(() => {
 })()"""
 
 
-def test_the_drawing_is_given_ids_and_numbers_and_no_text(pg_conn, pg_dsn) -> None:
+#: Makes the page read as not shown until the test sets ``window.__hidden`` to false.
+NOT_SHOWN = """(() => {
+  window.__hidden = true;
+  Object.defineProperty(Document.prototype, 'hidden', {get() { return window.__hidden; }});
+})()"""
+COUNT = "document.getElementById('drawing-count').textContent"
+
+
+@contextmanager
+def _drawn_room(pg_conn, pg_dsn, *scripts: str) -> Iterator[tuple]:
+    """A browser on the drawing of a room of 3 embedded messages: the browser and their ids.
+    ``scripts`` are added before the page loads."""
     with web_on_node(pg_dsn, BEHIND_PROXY) as (node, web, _):
         alice = agent(node)
         room = alice.create_room("drawn")
@@ -68,23 +85,25 @@ def test_the_drawing_is_given_ids_and_numbers_and_no_text(pg_conn, pg_dsn) -> No
         assert form(web, "/join", ANN, cookie, {"room": room}, forwarded=True).status == 303
         rig = BrowserRig(BINARY, web.socket, ANN)
         try:
-            browser = rig.browser
-            browser.call("Page.addScriptToEvaluateOnNewDocument", {"source": RECORD})
-            browser.open(rig.url(f"/drawing?room={room}"))
-            browser.wait_for("document.body.dataset.view === 'drawing'")
-            counted = browser.wait_for(
-                "(document.getElementById('drawing-count').textContent.startsWith('3 of 3')"
-                " && document.getElementById('drawing-count').textContent)"
-            )
-            fetched = browser.eval("window.__fetched")
-            updates = browser.eval("window.__updates")
-            hidden = browser.eval(
-                "[...document.querySelectorAll('.tumbler-modes, .tumbler-provenance')]"
-                ".map((el) => getComputedStyle(el).display)"
-            )
-            problems = browser.problems()
+            for source in scripts:
+                rig.browser.call("Page.addScriptToEvaluateOnNewDocument", {"source": source})
+            rig.browser.open(rig.url(f"/drawing?room={room}"))
+            rig.browser.wait_for("document.body.dataset.view === 'drawing'")
+            yield rig.browser, ids
         finally:
             rig.close()
+
+
+def test_the_drawing_is_given_ids_and_numbers_and_no_text(pg_conn, pg_dsn) -> None:
+    with _drawn_room(pg_conn, pg_dsn, RECORD) as (browser, ids):
+        counted = browser.wait_for(f"({COUNT}.startsWith('3 of 3') && {COUNT})")
+        fetched = browser.eval("window.__fetched")
+        updates = browser.eval("window.__updates")
+        hidden = browser.eval(
+            "[...document.querySelectorAll('.tumbler-modes, .tumbler-provenance')]"
+            ".map((el) => getComputedStyle(el).display)"
+        )
+        problems = browser.problems()
     assert "gemma2-embed" in counted
     vectors = [f for f in fetched if "/api/vectors" in f["url"]]
     assert vectors
@@ -96,6 +115,21 @@ def test_the_drawing_is_given_ids_and_numbers_and_no_text(pg_conn, pg_dsn) -> No
     assert '"text_included":false' in updates[0]
     assert '{"floats":768}' in updates[0]  # 3 vectors of 256 numbers
     assert hidden == ["none", "none"]
+    assert problems == []
+
+
+def test_a_page_opened_while_not_shown_draws_as_soon_as_it_is_shown(pg_conn, pg_dsn) -> None:
+    with _drawn_room(pg_conn, pg_dsn, NOT_SHOWN, RECORD) as (browser, _):
+        browser.wait_for("document.readyState === 'complete'")
+        before = browser.eval("window.__fetched")
+        browser.eval(
+            "window.__hidden = false; document.dispatchEvent(new Event('visibilitychange'))"
+        )
+        # Well inside the 15 seconds between two polls: the reading starts when the page is shown.
+        counted = browser.wait_for(f"({COUNT}.startsWith('3 of 3') && {COUNT})", timeout_ms=5000)
+        problems = browser.problems()
+    assert [f for f in before if "/api/vectors" in f["url"]] == []
+    assert "gemma2-embed" in counted
     assert problems == []
 
 

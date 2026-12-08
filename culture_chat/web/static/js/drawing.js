@@ -2,7 +2,8 @@
 // script (vendor/embeddings-tumbler.js, loaded before this module). The program's /api/vectors
 // gives ids and numbers only, for the messages the person's own node session returned; no
 // message text reaches the drawing (every point's label is empty). The full set is read first,
-// then what the embed program writes is appended, every POLL_MS while the page is shown. The
+// then what the embed program writes is appended, every POLL_MS while the page is shown, and at
+// once when a page that was not shown (a tab opened in the background) is shown. The
 // cursor is the last row an answer gave; an answer that does not move it ends the reading, so a
 // page never asks again and again for the same part. Vectors of two models are two different
 // spaces: when an answer names another model than the drawing holds (the operator changed the
@@ -169,6 +170,9 @@ function start() {
   setInterval(() => {
     void poll();
   }, POLL_MS);
+  document.addEventListener("visibilitychange", () => {
+    void poll(); // a page opened while not shown has read nothing yet
+  });
 }
 
 start();

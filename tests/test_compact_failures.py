@@ -124,6 +124,54 @@ def test_a_permanent_refusal_holds_for_its_stretch_whatever_comes_after() -> Non
         assert run_.fake.counts.chats == 1
 
 
+@pytest.mark.parametrize("status", [404, 401])
+def test_no_route_for_the_model_counts_nothing_and_keeps_the_ask(status: int) -> None:
+    from culture_chat.compact import asks
+    from culture_chat.compact import main as program
+
+    with compact_run() as run_:
+        post_many(run_, 8)
+        run_.fake.chat_status = status
+        # A budget the room is under: only the operator's ask can start a compaction.
+        compactor = run_.compactor(budget=Budget(1000, 1_000_000), keep=2)
+        clock = compactor.attempts.clock = Clock()
+        assert asks.ask(run_.asks_dir, run_.room, "operator")
+        tries = attempts.MOST + 3
+        for _ in range(tries):
+            assert compactor.step() == "failed"
+            assert compactor.step() == "failed"  # within the pause: nothing is sent
+            clock.now += program.PAUSE_MAX_S
+        assert run_.fake.counts.chats == tries  # one request per pause, never one per pass
+        assert compactor.state()["set_aside"] == 0
+        assert compactor.attempts.refused == {}
+        assert compactor.attempts.troubles == {}
+        assert [ask.room for ask in asks.pending(run_.asks_dir)] == [run_.room]  # the ask waits
+        assert sum(str(status) in line for line in run_.lines) == 1  # said once
+        run_.fake.chat_status = 200
+        assert compactor.step() == "done"  # and is served once the gateway answers
+        assert len(run_.compactions()) == 1
+        assert asks.pending(run_.asks_dir) == []
+
+
+def test_the_pause_grows_and_ends_with_a_pass_that_is_not_failed() -> None:
+    from culture_chat.compact import main as program
+
+    with compact_run() as run_:
+        post_many(run_, 8)
+        run_.fake.chat_status = 404
+        compactor = run_.compactor(keep=2)
+        clock = compactor.attempts.clock = Clock()
+        waits = []
+        for _ in range(6):
+            compactor.step()
+            waits.append(compactor.paused_until - clock.now)
+            clock.now = compactor.paused_until
+        assert waits == [30.0, 60.0, 120.0, 240.0, program.PAUSE_MAX_S, program.PAUSE_MAX_S]
+        run_.fake.chat_status = 200
+        assert compactor.step() == "done"
+        assert compactor.pauses == 0
+
+
 def test_nothing_to_compact_is_said_once_until_the_load_changes() -> None:
     with compact_run() as run_:
         post_many(run_, 8)

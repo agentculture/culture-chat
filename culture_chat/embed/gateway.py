@@ -60,22 +60,36 @@ KEY_RULE = f"printable ASCII without spaces or control characters, at most {MAX_
 
 #: What a failure says about the gateway (``GatewayError.kind``):
 #: ``WIDE``, the gateway as a whole (unreachable, 429, a redirect, the program stopping, an
-#: unusable key): no message is to blame. ``SUSPECT``, a 5xx, a deadline passed or an answer
-#: broken off: that message or the gateway, told apart by the caller over several messages.
-#: ``MESSAGE``, the answer for that message cannot be used (not 256 numbers in float32's range,
-#: larger than ``MAX_BODY``, or a 4xx other than 429).
+#: unusable key, or a status of :data:`NOT_THE_REQUEST`): no message is to blame. ``SUSPECT``, a
+#: 5xx, a deadline passed or an answer broken off: that message or the gateway, told apart by the
+#: caller over several messages. ``MESSAGE``, the answer for that message cannot be used (not 256
+#: numbers in float32's range, larger than ``MAX_BODY``, or any other 4xx).
 WIDE, SUSPECT, MESSAGE = "gateway", "suspect", "message"
+#: The 4xx statuses that say nothing about the request's content, with what each means: the key
+#: was not accepted, or the gateway has no route for the model. A gateway of a mesh answers 404
+#: for a model while the machine that serves it is away, and for a name it does not know; either
+#: way the next message would get the same answer, so the work is kept and tried again, never
+#: set aside.
+NOT_THE_REQUEST = {
+    401: "the key was not accepted",
+    403: "the key was not accepted",
+    404: "no route for the model now, or the gateway does not know its name",
+}
 STOPPING = "the program is stopping"
 
 
 class GatewayError(Exception):
-    """A request failed. ``permanent``: the gateway refused this message (a 4xx other than 429),
-    so it is not tried again. ``kind``: :data:`WIDE`, :data:`SUSPECT` or :data:`MESSAGE`."""
+    """A request failed. ``permanent``: the gateway refused this message (a 4xx other than 429
+    and those of :data:`NOT_THE_REQUEST`), so it is not tried again. ``kind``: :data:`WIDE`,
+    :data:`SUSPECT` or :data:`MESSAGE`. ``status``: the answer's status, when there was one."""
 
-    def __init__(self, why: str, permanent: bool = False, kind: str = WIDE):
+    def __init__(
+        self, why: str, permanent: bool = False, kind: str = WIDE, status: int | None = None
+    ):
         super().__init__(why)
         self.permanent = permanent
         self.kind = MESSAGE if permanent else kind
+        self.status = status
 
 
 def key_ok(key: object) -> bool:
@@ -215,11 +229,13 @@ class Gateway:
 def status_error(status: int) -> GatewayError:
     """The failure an answer's status other than 200 stands for."""
     why = f"the gateway answered {status}"
+    if status in NOT_THE_REQUEST:
+        return GatewayError(f"{why} ({NOT_THE_REQUEST[status]})", status=status)
     if status == 429:
-        return GatewayError(why)
+        return GatewayError(why, status=status)
     if 400 <= status < 500:
-        return GatewayError(why, permanent=True)
-    return GatewayError(why, kind=SUSPECT if status >= 500 else WIDE)
+        return GatewayError(why, permanent=True, status=status)
+    return GatewayError(why, kind=SUSPECT if status >= 500 else WIDE, status=status)
 
 
 def _vector(body: bytes) -> list[float]:

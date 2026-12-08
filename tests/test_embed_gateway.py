@@ -143,7 +143,7 @@ def test_the_status_and_the_embedding_go_to_the_stand_in() -> None:
     assert fake.counts.auth == [f"Bearer {key}"]
 
 
-@pytest.mark.parametrize("status", [400, 404, 413, 422])
+@pytest.mark.parametrize("status", [400, 413, 422])
 def test_a_refused_message_is_permanent_and_the_error_holds_no_text(status: int) -> None:
     with stand_in() as fake:
         fake.embed_status = status
@@ -154,7 +154,7 @@ def test_a_refused_message_is_permanent_and_the_error_holds_no_text(status: int)
     assert "secret plan" not in str(caught.value)
 
 
-@pytest.mark.parametrize("status", [429, 500, 503])
+@pytest.mark.parametrize("status", [401, 403, 404, 429, 500, 503])
 def test_a_busy_or_broken_gateway_is_tried_again(status: int) -> None:
     with stand_in() as fake:
         fake.embed_status = status

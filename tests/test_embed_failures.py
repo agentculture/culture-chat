@@ -89,7 +89,7 @@ def test_a_refused_message_is_set_aside_at_once(scene: Run) -> None:
     assert len(scene.stored()) == len(TEXTS) - 1
 
 
-@pytest.mark.parametrize("status", [429, 503])
+@pytest.mark.parametrize("status", [429, 503, 404, 401])
 def test_a_failing_gateway_counts_nothing_against_a_message(scene: Run, status: int) -> None:
     _post_all(scene)
     scene.fake.embed_status = status

@@ -2,12 +2,13 @@
 
 A failure is either the gateway's as a whole or one message's (``gateway.GatewayError.kind``):
 
-- the gateway as a whole (unreachable, a hold, a status that cannot be read, a 429, a redirect):
+- the gateway as a whole (unreachable, a hold, a status that cannot be read, a 429, a redirect,
+  or a 401, 403 or 404: the key, or no route for the model):
   nothing is counted against any message; the pass ends and the next one tries again;
 - one message's (an answer that is not 256 numbers in float32's range, an answer over 1 MiB, the
   database refusing that one vector): one attempt is counted against it, and it waits
   :data:`BACKOFF_S` seconds (doubled after each attempt, at most :data:`BACKOFF_MAX_S`) while the
-  queue moves on; after :data:`MAX_ATTEMPTS` attempts, or at once for a 4xx other than 429 (the
+  queue moves on; after :data:`MAX_ATTEMPTS` attempts, or at once for any other 4xx (the
   gateway refused it), it is set aside;
 - a 5xx, a deadline passed or an answer broken off may be either: it counts as that message's
   failure, unless :data:`GATEWAY_STREAK` different messages in a row ended that way, which reads

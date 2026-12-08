@@ -134,10 +134,28 @@ def test_an_answer_over_one_mebibyte_is_that_messages_failure() -> None:
 
 @pytest.mark.parametrize(
     ("status", "kind"),
-    [(429, gw.WIDE), (500, gw.SUSPECT), (503, gw.SUSPECT), (302, gw.WIDE), (404, gw.MESSAGE)],
+    [
+        (429, gw.WIDE),
+        (500, gw.SUSPECT),
+        (503, gw.SUSPECT),
+        (302, gw.WIDE),
+        (401, gw.WIDE),  # the key
+        (403, gw.WIDE),
+        (404, gw.WIDE),  # no route for the model: the machine that serves it is away
+        (400, gw.MESSAGE),
+        (422, gw.MESSAGE),
+    ],
 )
 def test_each_status_says_what_it_blames(status: int, kind: str) -> None:
-    assert gw.status_error(status).kind == kind
+    error = gw.status_error(status)
+    assert error.kind == kind
+    assert error.status == status
+    assert error.permanent is (kind == gw.MESSAGE)
+
+
+def test_a_missing_route_says_so() -> None:
+    assert "no route for the model" in str(gw.status_error(404))
+    assert "key was not accepted" in str(gw.status_error(401))
 
 
 def test_an_unreachable_gateway_blames_no_message() -> None:

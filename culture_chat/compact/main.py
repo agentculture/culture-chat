@@ -33,11 +33,17 @@ from culture_chat.compact.config import REQUEST, Budgets
 from culture_chat.compact.gateway import CHAT_SECONDS, ChatGateway
 from culture_chat.compact.load import Budget, Context, Entry
 from culture_chat.compact.stretch import INSTRUCTIONS, clean, transcript
-from culture_chat.embed.gateway import GatewayError
+from culture_chat.embed.gateway import NOT_THE_REQUEST, GatewayError
 from culture_chat.observe.files import COMPACT_FILE, Reporter
 from culture_chat.query_client import QueryClient
 
 NODE_SECONDS = 30.0
+#: After a pass the gateway ended with a status of ``NOT_THE_REQUEST`` (the key, or no route for
+#: the model), the wait before the program sends anything again, in seconds: doubled after each
+#: such pass in a row, at most :data:`PAUSE_MAX_S`. A request holds a whole stretch, so it is
+#: not sent again every pass while the answer would be the same.
+PAUSE_S = 30.0
+PAUSE_MAX_S = 300.0
 
 
 @dataclass
@@ -75,6 +81,8 @@ class Compactor:
         self.reason = ""  # why the gateway said hold, while it does
         self.reporter: Reporter | None = None
         self.failing: str | None = None
+        #: The passes in a row the key or the model's route ended, and when the next may send.
+        self.pauses, self.paused_until = 0, 0.0
         #: Per room: failures that may pass and permanent refusals, by stretch (``attempts``).
         self.attempts = Attempts()
         #: Per room, the load when "nothing to compact" was last logged (said once).
@@ -86,6 +94,8 @@ class Compactor:
 
     def step(self) -> str:
         """One pass; returns ``done``, ``hold`` or ``failed``."""
+        if self.attempts.clock() < self.paused_until:
+            return "failed"  # waiting out the pause: ``failing`` still says why
         try:
             with QueryClient.connect(
                 self.settings.account,
@@ -97,7 +107,7 @@ class Compactor:
         except (ChatError, OSError) as err:  # OSError: no node, a lost one, a timeout
             return self._failed(f"the node could not be read: {type(err).__name__}")
         except GatewayError as err:
-            return self._failed(f"no compaction this pass, tried again on the next: {err}")
+            return self._failed(f"no compaction this pass, tried again {self._again(err)}: {err}")
         except Exception as err:  # any other: logged by its type, the loop goes on
             return self._failed(f"an unexpected {type(err).__name__}; tried again next pass")
         if outcome == "failed":
@@ -107,8 +117,18 @@ class Compactor:
         if self.failing is not None:
             self.log("working again")
             self.failing = None
+        self.pauses = 0
         self._report()
         return outcome
+
+    def _again(self, err: GatewayError) -> str:
+        """When the next pass sends, for the log; the pause is set for the key or the route."""
+        if err.status not in NOT_THE_REQUEST:
+            return "on the next"
+        self.pauses += 1
+        wait = min(PAUSE_MAX_S, PAUSE_S * 2 ** (self.pauses - 1))
+        self.paused_until = self.attempts.clock() + wait
+        return f"after a pause of at most {PAUSE_MAX_S:.0f} s"
 
     def state(self) -> dict:
         """What ``status`` and ``doctor`` are told: numbers, yes/no and short reasons."""
@@ -214,7 +234,11 @@ class Compactor:
             self._send(client, room, ask, stretch)
         except (Hold, ChatError, OSError):
             raise  # the gateway said hold, or the node's session is lost: the pass ends
-        except (GatewayError, Unread) as err:
+        except GatewayError as err:
+            if err.status in NOT_THE_REQUEST:
+                raise  # the key or the model's route, not this stretch: the pass ends
+            self._passing(room, ask, key, str(err))
+        except Unread as err:
             self._passing(room, ask, key, str(err))
         except Exception as err:  # unexpected: counted as one that may pass
             self._passing(room, ask, key, f"an unexpected {type(err).__name__}")
